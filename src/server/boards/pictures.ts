@@ -20,7 +20,8 @@ function storeHost(): string {
   return storeId ? `${storeId.toLowerCase()}.public.blob.vercel-storage.com` : "";
 }
 
-function inOurStore(url: string, folder: string): boolean {
+/** A file counts only if it is in our store, under the folder named. */
+export function inOurStore(url: string, folder: string): boolean {
   const parsed = URL.parse(url);
   return Boolean(parsed && parsed.protocol === "https:" && storeHost() !== "" && parsed.host === storeHost() && parsed.pathname.startsWith(`/${folder}`));
 }

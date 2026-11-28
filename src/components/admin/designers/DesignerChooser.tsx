@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { BoardOption } from "@/lib/boards";
 import DecisionPanel, { type Answer } from "./DecisionPanel";
 import DesignOption from "./DesignOption";
@@ -25,7 +25,7 @@ function revealPanel(panel: HTMLDivElement | null) {
  * The three designs for a business, then one question: is one good enough to build? A yes builds the picked design;
  * a no draws three new ones from the designer's notes.
  */
-export default function DesignerChooser({ boardId, options, actions }: { boardId: string; options: BoardOption[]; actions: DesignerBoardActions }) {
+export default function DesignerChooser({ boardId, options, actions, inspo }: { boardId: string; options: BoardOption[]; actions: DesignerBoardActions; inspo?: ReactNode }) {
   const [letter, setLetter] = useState<string | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [note, setNote] = useState("");
@@ -53,7 +53,7 @@ export default function DesignerChooser({ boardId, options, actions }: { boardId
         ))}
       </fieldset>
       <div ref={panel}>
-        <DecisionPanel answer={answer} onAnswer={answerWith} chosen={options.find((option) => option.letter === letter)} note={{ text: note, setText: setNote }} redraw={actions.redraw} />
+        <DecisionPanel answer={answer} onAnswer={answerWith} chosen={options.find((option) => option.letter === letter)} note={{ text: note, setText: setNote }} redraw={actions.redraw} inspo={inspo} />
       </div>
     </form>
   );

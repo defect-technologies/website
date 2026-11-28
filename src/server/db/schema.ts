@@ -382,6 +382,27 @@ export const brandFiles = pgTable(
   (table) => [index("brand_files_business").on(table.businessId, table.createdAt)],
 );
 
+/**
+ * A photo a founder or designer gave as a reference for the look of a lead's site: another site, a poster, a shop
+ * front. Every draw of the lead's designs and every build of its site looks at them; none is put on the site.
+ */
+export const inspoPhotos = pgTable(
+  "inspo_photos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id),
+    url: text("url").notNull(),
+    /** What to take from it, in the words of whoever added it: "the type", "this green". */
+    note: text("note").notNull().default(""),
+    size: integer("size").notNull(),
+    addedBy: text("added_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("inspo_photos_business").on(table.businessId, table.createdAt)],
+);
+
 export const expenseFrequency = pgEnum("expense_frequency", ["monthly", "annual"]);
 
 /** A cost that repeats. Each time it comes due it adds a row to expenses, which can then be edited on its own. */
@@ -711,6 +732,7 @@ export type RecurringExpense = typeof recurringExpenses.$inferSelect;
 export type ExpenseFrequency = RecurringExpense["frequency"];
 export type PortalAccount = typeof portalAccounts.$inferSelect;
 export type BrandFile = typeof brandFiles.$inferSelect;
+export type InspoPhoto = typeof inspoPhotos.$inferSelect;
 export type PreviewReview = typeof previewReviews.$inferSelect;
 export type TasteLesson = typeof tasteLessons.$inferSelect;
 export type DesignBoard = typeof designBoards.$inferSelect;

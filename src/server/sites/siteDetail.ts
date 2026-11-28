@@ -6,6 +6,7 @@ import { openFlags } from "../bots/flags";
 import { db } from "../db/client";
 import { clientSites, previewJobs, type Business, type ClientSite } from "../db/schema";
 import { recentSiteChanges } from "../integrations/siteChanges";
+import { inspoFor } from "../boards/inspo";
 import { brandFilesFor } from "../leads/brandFiles";
 import { threadFor } from "../mail/threads";
 import { buildFor, runnerStatus } from "../runner/status";
@@ -39,11 +40,12 @@ async function changesFor(slug: string, ownerEmails: string[]): Promise<HistoryI
 
 /** Everything about one business for its site page: the conversation, its build now and before, open flags and its history. */
 export async function siteDetail(business: Business) {
-  const [activity, thread, jobs, brand, site, flags, spotChecks, builds] = await Promise.all([
+  const [activity, thread, jobs, brand, inspo, site, flags, spotChecks, builds] = await Promise.all([
     activityFor(business.id),
     threadFor(business.id),
     jobsFor(business.id),
     brandFilesFor(business.id),
+    inspoFor(business.id),
     siteFor(business),
     openFlags(),
     openSpotChecks(),
@@ -65,6 +67,7 @@ export async function siteDetail(business: Business) {
     thread,
     jobs,
     brand,
+    inspo,
     site,
     flags: flags.filter((row) => row.flag.businessId === business.id),
     spotChecks: spotChecks.filter((row) => row.check.businessId === business.id),

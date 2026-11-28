@@ -67,10 +67,10 @@ function RedrawStep({ note, redraw }: { note: Note; redraw: (formData: FormData)
   );
 }
 
-type Props = { answer: Answer | null; onAnswer: (answer: Answer) => void; chosen: BoardOption | undefined; note: Note; redraw: (formData: FormData) => Promise<void> };
+type Props = { answer: Answer | null; onAnswer: (answer: Answer) => void; chosen: BoardOption | undefined; note: Note; redraw: (formData: FormData) => Promise<void>; inspo?: ReactNode };
 
 /** The one question a designer answers about the three designs, and what follows from a yes or a no. */
-export default function DecisionPanel({ answer, onAnswer, chosen, note, redraw }: Props) {
+export default function DecisionPanel({ answer, onAnswer, chosen, note, redraw, inspo }: Props) {
   return (
     <Card className="flex scroll-mb-6 flex-col gap-5 p-5 lg:p-6">
       <h2 className="text-2xl font-semibold text-balance">Are any of these good enough to build?</h2>
@@ -84,6 +84,7 @@ export default function DecisionPanel({ answer, onAnswer, chosen, note, redraw }
       </div>
       {answer === "build" && <BuildStep chosen={chosen} note={note} />}
       {answer === "redraw" && <RedrawStep note={note} redraw={redraw} />}
+      {answer && inspo}
     </Card>
   );
 }

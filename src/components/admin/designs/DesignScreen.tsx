@@ -1,6 +1,8 @@
 import { ArrowLeft, ArrowSquareOut } from "@phosphor-icons/react/dist/ssr";
 import { ButtonLink } from "@/components/Button";
+import InspoPhotos from "@/components/admin/inspo/InspoPhotos";
 import { PageHeader } from "@/components/admin/ui";
+import { inspoFor } from "@/server/boards/inspo";
 import { type BoardWithLead, revisionOf } from "@/server/boards/store";
 import { deciders } from "@/server/designers/people";
 import { businessById } from "@/server/leads/businesses";
@@ -38,7 +40,8 @@ export default async function DesignScreen({ board, actions, close }: Props) {
       </>
     );
   }
-  const revision = await revisionOf(board);
+  const [revision, photos] = await Promise.all([revisionOf(board), inspoFor(board.businessId)]);
+  const inspo = (heading: "h2" | "h3") => <InspoPhotos leadId={board.businessId} photos={photos.map(({ id, url, note }) => ({ id, url, note }))} heading={heading} />;
   // A phone gets the chooser made for a thumb; a wide screen gets the three options side by side.
   return (
     <>
@@ -50,11 +53,13 @@ export default async function DesignScreen({ board, actions, close }: Props) {
         revision={revision ? { letter: revision.option.letter, name: revision.option.name, feedback: revision.feedback } : null}
         actions={actions}
         close={close}
+        inspo={inspo("h3")}
       />
       <div className="flex flex-col gap-8 max-lg:hidden">
         {header}
         <RevisionNote revision={revision} />
         <BoardChooser boardId={board.id} options={board.options} actions={actions} />
+        {inspo("h2")}
       </div>
     </>
   );
