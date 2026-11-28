@@ -19,6 +19,7 @@ import { ownedLead } from "../bots/leads";
 import { asClause } from "@/lib/emailTemplate";
 import { CriticNotesField } from "../review/criticNotes";
 import { choiceForJob, choiceWaitsFor, countBoardsWaiting, newestBoardFor, noteBehindBoards, redrawFor, type BoardChoice } from "../boards/store";
+import { inspoForRunner } from "../boards/inspo";
 import { brandFilesFor } from "../leads/brandFiles";
 import { buildBrief } from "../leads/buildCommand";
 import { welcomeLink } from "../outreach/compose";
@@ -51,6 +52,8 @@ function idle(reason: string) {
 }
 
 /** Why the runner may not build previews right now, or null if it may. */
+type Inspo = Awaited<ReturnType<typeof inspoForRunner>>[number];
+
 type Limits = { settings: RunnerSettings; noBuilds: string | null; paused: boolean };
 
 /**
@@ -110,13 +113,14 @@ const OWNER_HAS_SEEN: Business["stage"][] = ["sent", "clicked", "replied", "paid
 
 /**
  * brandFiles are the owner's artwork; the runner downloads them into the lead's folder before the builder starts.
+ * inspo are photos a founder or designer gave as references for the look, each with what to take from it and who gave it.
  * `boards` tells the runner to stop a first build once it has made the lead's design boards, and `board` is the option
  * a founder chose from them, which this build is held to. `boardsAgain` tells it to draw three new options, with what
  * the founder said about the three they turned down. `repair` tells it to make the note's changes on the built
  * site as it is, and `repairNotes` are the founder's notes it pictures before and after. A founder's choice is always
  * built, so its job is never a repair.
  */
-function jobPayload(job: PreviewJob, lead: Business, checkoutUrl: string, brand: BrandFile[], boards: { on: boolean; choice: BoardChoice | null; redraw: BoardRedraw | null }, repair: { on: boolean; notes: RepairNotes | null }) {
+function jobPayload(job: PreviewJob, lead: Business, checkoutUrl: string, files: { brand: BrandFile[]; inspo: Inspo[] }, boards: { on: boolean; choice: BoardChoice | null; redraw: BoardRedraw | null }, repair: { on: boolean; notes: RepairNotes | null }) {
   return {
     job: { id: job.id, attempt: job.attempts, note: job.note, kind: job.kind },
     ...(job.kind === "preview" && boards.on ? { boards: true } : {}),
@@ -134,7 +138,8 @@ function jobPayload(job: PreviewJob, lead: Business, checkoutUrl: string, brand:
       // The preview the owner has been shown, once one was sent: their notes are changes to it, not a new design.
       ownerPreviewUrl: OWNER_HAS_SEEN.includes(lead.stage) ? lead.previewUrl : "",
       checkoutUrl,
-      brandFiles: brand.map(({ url, name }) => ({ url, name })),
+      brandFiles: files.brand.map(({ url, name }) => ({ url, name })),
+      inspo: files.inspo,
     },
     ...launchPayload(job, lead),
     // The preview the redeploy puts back: the runner deploys the site only if it still holds that design.
@@ -263,7 +268,8 @@ export async function claimNext(key: BotKey, request: Request) {
   await record(ACTOR, CLAIMED[job.kind as JobKind], { businessId: lead.id, detail: `${runnerName}, attempt ${job.attempts}` });
   const { boards, repair } = await designAndRepairFor(job, lead);
   // A client who has paid already has their plan, so their previews carry no "Make it live" button.
-  return jobPayload(job, lead, lead.paidAt ? "" : welcomeLink(lead), await brandFilesFor(lead.id), boards, repair);
+  const files = { brand: await brandFilesFor(lead.id), inspo: await inspoForRunner(lead.id) };
+  return jobPayload(job, lead, lead.paidAt ? "" : welcomeLink(lead), files, boards, repair);
 }
 
 async function claimedJob(id: string): Promise<PreviewJob> {

@@ -7,6 +7,7 @@ import { cache } from "react";
 import { buttonClasses } from "@/components/Button";
 import BrandFiles from "@/components/admin/BrandFiles";
 import BuiltFrom from "@/components/admin/designs/BuiltFrom";
+import InspoPhotos from "@/components/admin/inspo/InspoPhotos";
 import BuildProgress, { clockTime } from "@/components/admin/BuildProgress";
 import Conversation from "@/components/admin/Conversation";
 import FlagCard from "@/components/admin/FlagCard";
@@ -195,6 +196,7 @@ function Details({ business, detail }: { business: Business; detail: SiteDetail 
         <LeadForm business={business} />
       </Card>
       <BrandFiles leadId={business.id} files={detail.brand} canUpload={Boolean(env.brandFilesToken())} />
+      <InspoPhotos leadId={business.id} photos={detail.inspo.map(({ id, url, note }) => ({ id, url, note }))} />
     </div>
   );
 }

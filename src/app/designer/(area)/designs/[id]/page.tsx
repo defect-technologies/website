@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import BusinessBrief from "@/components/admin/designers/BusinessBrief";
 import DesignerChooser, { type DesignerBoardActions } from "@/components/admin/designers/DesignerChooser";
 import { Decided } from "@/components/admin/designs/DecidedBoard";
+import InspoPhotos from "@/components/admin/inspo/InspoPhotos";
 import { DESIGNER_HOME, requireDesigner } from "@/server/auth/designerSession";
+import { inspoFor } from "@/server/boards/inspo";
 import { type BoardWithLead, boardById, notesBehind } from "@/server/boards/store";
 import { ownerOf } from "@/server/designers/claims";
 import { deciders } from "@/server/designers/people";
@@ -46,7 +48,12 @@ export default async function DesignerDesignPage({ params }: { params: Promise<{
   return (
     <>
       {brief}
-      <DesignerChooser boardId={board.id} options={board.options} actions={DESIGNER_BOARD_ACTIONS} />
+      <DesignerChooser
+        boardId={board.id}
+        options={board.options}
+        actions={DESIGNER_BOARD_ACTIONS}
+        inspo={<InspoPhotos leadId={board.businessId} photos={(await inspoFor(board.businessId)).map(({ id, url, note }) => ({ id, url, note }))} heading="h3" />}
+      />
     </>
   );
 }

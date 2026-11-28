@@ -2,7 +2,7 @@
 
 import { ArrowsClockwise, ArrowSquareOut, Hammer, Keyboard, PencilSimpleLine, X } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { type ReactNode, useRef, useState, useTransition } from "react";
 import { appendPhrase, useDictation } from "@/hooks/useDictation";
 import type { BoardLetter, BoardOption } from "@/lib/boards";
 import { DOCK_CARD, DockAction, DockConfirm, DockMic, DockSideButton, DockSpoken, DockTypeField, useCloseOnTouchElsewhere } from "../dock";
@@ -18,7 +18,7 @@ type Slide = BoardLetter | typeof NEW;
 type Revision = { letter: string; name: string; feedback: string };
 
 /** `close` is where the chooser's close button goes, with what it says to a screen reader. */
-type Props = { boardId: string; businessName: string; website: string; options: BoardOption[]; revision: Revision | null; actions: BoardActions; close: { href: string; label: string } };
+type Props = { boardId: string; businessName: string; website: string; options: BoardOption[]; revision: Revision | null; actions: BoardActions; close: { href: string; label: string }; inspo?: ReactNode };
 
 /** A screen starts under the floating top bar, so the bar never covers the logo and menu of a first screen. */
 const BELOW_TOP_BAR = "pt-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)]";
@@ -74,13 +74,14 @@ function WholeBoard({ option, name }: { option: BoardOption; name: string }) {
   return <WidePicture src={option.pictures.board} alt={alt} madeAt={DRAWN_AT.board} />;
 }
 
-function NewSlide({ businessName }: { businessName: string }) {
+function NewSlide({ businessName, inspo }: { businessName: string; inspo?: ReactNode }) {
   return (
     <section aria-label="Three new designs" className={`grid w-full shrink-0 snap-center place-items-center overflow-y-auto px-6 pb-44 ${BELOW_TOP_BAR}`}>
       <div className="flex max-w-sm flex-col gap-3">
         <ArrowsClockwise size={40} aria-hidden="true" className="text-ink-soft" />
         <h2 className="text-2xl font-semibold text-balance">Three new designs</h2>
         <p className="text-ink-soft text-pretty">The builder draws three more for {businessName}. It follows what you say or type first.</p>
+        {inspo && <div className="mt-4">{inspo}</div>}
       </div>
     </section>
   );
@@ -171,7 +172,7 @@ function useSlides(slides: Segment<Slide>[]) {
  * shows it, then its idea, colours, type and the wide pictures. The dock's button asks to confirm the option in view,
  * with what the founder said or typed, and only the confirm builds it. The last screen asks for three new designs.
  */
-export default function PhoneChooser({ boardId, businessName, website, options, revision, actions, close }: Props) {
+export default function PhoneChooser({ boardId, businessName, website, options, revision, actions, close, inspo }: Props) {
   const slides = slidesOf(options);
   const { track, slide, show, onScroll } = useSlides(slides);
   const [note, setNote] = useState("");
@@ -206,7 +207,7 @@ export default function PhoneChooser({ boardId, businessName, website, options, 
         {options.map((option) => (
           <OptionSlide key={option.letter} option={option} website={website} revision={revision} />
         ))}
-        <NewSlide businessName={businessName} />
+        <NewSlide businessName={businessName} inspo={inspo} />
       </div>
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {typing && (

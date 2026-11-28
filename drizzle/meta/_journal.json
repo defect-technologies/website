@@ -183,6 +183,13 @@
       "when": 1795066676039,
       "tag": "0025_client_cancellations",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795893014729,
+      "tag": "0026_inspo_photos",
+      "breakpoints": true
     }
   ]
 }
