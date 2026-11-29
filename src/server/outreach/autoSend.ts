@@ -64,7 +64,9 @@ export async function nextEmails(): Promise<QueueItem[]> {
   const unsent = [...queue.requested, ...queue.firstEmails];
   const approved = isApproved(await approvedPreviews(unsent.map((item) => item.business.id)));
   const coldRoomLeft = queue.sentToday < queue.settings.dailyLimit;
-  const cold = coldRoomLeft ? [...queue.followUps, ...queue.firstEmails.filter(approved)] : [];
+  // A business a founder answers themselves gets no follow-up by itself.
+  const followUps = queue.followUps.filter((item) => !item.business.founderAnswers);
+  const cold = coldRoomLeft ? [...followUps, ...queue.firstEmails.filter(approved)] : [];
   return [...queue.requested.filter(approved), ...cold].filter(isReady);
 }
 

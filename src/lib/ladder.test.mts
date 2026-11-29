@@ -27,6 +27,7 @@ const lead = (facts: Partial<LadderFacts> = {}): LadderFacts => ({
   lastMessage: null,
   flagged: false,
   requestOpen: false,
+  founderAnswers: false,
   ...facts,
 });
 
@@ -109,6 +110,14 @@ test("after the first email the stage places the business", () => {
   assert.equal(causeOf(lead({ stage: "live", paid: true })), "live_ok");
   assert.equal(causeOf(lead({ stage: "live", paid: true, requestOpen: true })), "live_request");
   assert.equal(causeOf(lead({ stage: "live", paid: true, cancelled: true })), "live_cancelled");
+});
+
+test("a business a founder answers waits for that founder when the owner wrote last", () => {
+  assert.equal(causeOf(lead({ stage: "replied", founderAnswers: true, lastMessage: "in" })), "yours_to_answer");
+  assert.equal(causeOf(lead({ stage: "replied", founderAnswers: true, lastMessage: "out" })), "founder_handles");
+  assert.deepEqual(placeOf(lead({ stage: "paid", paid: true, founderAnswers: true }), SETTINGS), { step: "setting_up", cause: "founder_handles" });
+  assert.equal(causeOf(lead({ stage: "paid", paid: true, founderAnswers: true, job: job("running", { kind: "launch" }) })), "setup_launching");
+  assert.equal(causeOf(lead({ stage: "live", paid: true, founderAnswers: true, lastMessage: "in" })), "yours_to_answer");
 });
 
 test("a closed business says how it closed", () => {

@@ -387,7 +387,27 @@ function closedCard({ row, detail }: StepContext): CardParts {
   };
 }
 
+function founderCard({ row }: StepContext): CardParts {
+  const waits = row.place.cause === "yours_to_answer";
+  return {
+    say: waits ? "Their email waits for your answer" : "A founder answers them",
+    sub: "You took over the emails of this business. Its bot sends it nothing.",
+    actions: (
+      <>
+        {waits && (
+          <a href={`#write-${row.business.id}`} className={buttonClasses("solid")}>
+            Write the answer
+          </a>
+        )}
+        <PreviewLink business={row.business} />
+      </>
+    ),
+  };
+}
+
 const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardParts> = {
+  yours_to_answer: founderCard,
+  founder_handles: founderCard,
   found_waiting: foundCard,
   found_no_email: foundCard,
   found_idle: foundCard,

@@ -136,9 +136,10 @@ export async function today() {
   return { rows, machineWaits, built: day.built, buildCap: day.settings.dailyCap, sent, sendLimit: queue.settings.dailyLimit, readAt: Date.now() };
 }
 
-/** People who wait for a founder's answer: someone who asked us for a website, or wrote to us with something no bot answers. */
+/** People who wait for a founder's answer: someone who wrote to us, and a business whose emails a founder took over. */
 export async function inboxWaiting(): Promise<number> {
-  return (await openFromPeople(["request", "founder", "unsorted"])).length;
+  const [requests, { rows }] = await Promise.all([openFromPeople(["request", "founder", "unsorted"]), pipeline()]);
+  return requests.length + rows.filter((row) => row.place.cause === "yours_to_answer").length;
 }
 
 /** The tabs' badges. Today counts what a founder has to do; Inbox counts who waits for their answer. */

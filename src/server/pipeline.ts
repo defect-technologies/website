@@ -122,6 +122,7 @@ function ownFacts(business: Business) {
     opened: Boolean(business.clickedAt),
     paid: Boolean(business.paidAt),
     cancelled: Boolean(business.cancelledAt),
+    founderAnswers: business.founderAnswers,
   };
 }
 

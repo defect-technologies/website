@@ -77,6 +77,8 @@ export const businesses = pgTable(
     source: text("source").$type<LeadSource>().notNull().default("lead_finder"),
     /** For a business with no website: what the owner told us about it, which the builder works from instead of a crawl. */
     brief: text("brief").notNull().default(""),
+    /** A founder answers this business themselves: the bots send it no email, and no follow-up goes out by itself. */
+    founderAnswers: boolean("founder_answers").notNull().default(false),
 
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

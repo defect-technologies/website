@@ -1,6 +1,7 @@
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { BOT_LABEL, ownerOfStage } from "@/lib/bots";
 import { passAction } from "@/app/admin/(panel)/pipeline/actions";
 import { builtDesignFor } from "@/server/boards/builtDesign";
 import type { Business } from "@/server/db/schema";
@@ -27,6 +28,7 @@ import SpotCheckCard from "../SpotCheckCard";
 import SubmitButton from "../SubmitButton";
 import { OptOutButton } from "../ThreadControls";
 import { KeyValue, Notice, When } from "../ui";
+import BotSwitch from "./BotSwitch";
 import NextStep, { type StepContext } from "./NextStep";
 import WriteBox from "./WriteBox";
 
@@ -158,6 +160,8 @@ export default async function BusinessPanel({ row, emailsOpen = false }: { row: 
   if (emailsOpen) await markThreadRead(business.id);
   const emailTo = business.stage === "opted_out" ? null : replyAddress(business, detail) || null;
   const emails = detail.thread.length;
+  // A bot writes to a business only once it has had its first email, so the switch starts there.
+  const bot = business.firstSentAt || business.paidAt ? ownerOfStage(business.stage) : null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -175,6 +179,7 @@ export default async function BusinessPanel({ row, emailsOpen = false }: { row: 
       )}
       <Events detail={detail} />
       <WriteBox businessId={business.id} emailTo={emailTo} />
+      {bot && <BotSwitch businessId={business.id} botName={BOT_LABEL[bot]} founderAnswers={business.founderAnswers} />}
       <Details business={business} detail={detail} />
     </div>
   );
