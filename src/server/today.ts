@@ -8,7 +8,7 @@ import { openFromPeople } from "./inbound/requests";
 import type { QueueItem } from "./outreach/queue";
 import { sentToday } from "./outreach/queue";
 import { runnerDay } from "./overview";
-import { pipeline, type PipelineRow } from "./pipeline";
+import { pipeline, sitesToCheck, type PipelineRow } from "./pipeline";
 import { flagsOnce, queueOnce, spotChecksOnce, threadsOnce } from "./requestCache";
 import { runnerStatus } from "./runner/status";
 import type { SpotCheckRow } from "./spotChecks";
@@ -91,7 +91,8 @@ async function designRow(): Promise<TodayRow | null> {
 }
 
 async function siteRow(): Promise<TodayRow | null> {
-  const sites = (await waitingTurns()).filter((turn) => turn.kind !== "design");
+  const [turns, toCheck] = await Promise.all([waitingTurns(), sitesToCheck()]);
+  const sites = turns.filter((turn) => turn.kind !== "design" && toCheck.includes(turn.id));
   return sites.length ? { lane: "sites", label: "Check sites", count: sites.length, unit: plural(sites.length, "site", "sites"), href: sites[0].href } : null;
 }
 

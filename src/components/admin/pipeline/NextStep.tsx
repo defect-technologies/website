@@ -220,7 +220,7 @@ function checkCard({ row }: StepContext): CardParts {
 function expiredCard({ row }: StepContext): CardParts {
   return {
     say: "The preview expired",
-    sub: `A preview is deleted after ${PREVIEW_DAYS_KEPT} days. The runner puts this one back, and then it continues from here.`,
+    sub: `This preview was deleted: an owner's ${PREVIEW_DAYS_KEPT} days with it were over, or it was built before previews were kept until the first email. The runner puts it back up, and then it continues from here.`,
     more: <NoteBuild business={row.business} label="Rebuild with this note" />,
   };
 }
@@ -232,7 +232,7 @@ function goneCard({ row, detail }: StepContext): CardParts {
     say: "The preview is gone",
     sub: (
       <>
-        <p>It was deleted after {PREVIEW_DAYS_KEPT} days, and the runner could not put it back up. A new build draws new designs first.</p>
+        <p>It was deleted, and the runner could not put it back up. A new build draws new designs first.</p>
         {reason && <p className="text-ink-faint line-clamp-3 text-sm">{reason}</p>}
       </>
     ),

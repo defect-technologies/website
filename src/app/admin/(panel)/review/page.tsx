@@ -7,6 +7,7 @@ import QueuedStudio from "@/components/admin/review/QueuedStudio";
 import type { StudioActions, StudioPaths } from "@/components/admin/review/StudioContext";
 import { TURN_PATH } from "@/lib/turn";
 import { pointingUpdatesUnderway, queuePointingUpdates } from "@/server/review/pointingUpdates";
+import { sitesToCheck } from "@/server/pipeline";
 import { reviewQueue } from "@/server/review/queue";
 import { runnerSettings } from "@/server/runner/settings";
 import { addPointingAction, answerProposalAction, approveReviewAction, reviewAsksAction, sendReviewAction, splitSpokenNotesAction } from "./studioActions";
@@ -21,8 +22,10 @@ const FOUNDER_PATHS: StudioPaths = { close: "/admin", closeLabel: "Close and go 
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ id?: string }> }) {
   await requireFounder();
   const { id } = await searchParams;
-  const firstLook = await reviewQueue();
-  const queue = (await queuePointingUpdates(firstLook)) ? await reviewQueue() : firstLook;
+  // The sites Pipeline lists under Check, so the count here is the count there.
+  const toCheck = await sitesToCheck();
+  const firstLook = await reviewQueue(60, toCheck);
+  const queue = (await queuePointingUpdates(firstLook)) ? await reviewQueue(60, toCheck) : firstLook;
   if (!queue.length) {
     const [updating, { designBoards }] = await Promise.all([pointingUpdatesUnderway(), runnerSettings()]);
     if (updating) {

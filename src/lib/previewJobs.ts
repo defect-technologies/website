@@ -71,8 +71,9 @@ export const JOB_KINDS = ["preview", "launch", "redeploy"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 /**
- * How long a preview deployment stays up. engine/ops/cleanup_previews.py reads this number from the admin and deletes
- * unpaid leads' previews older than it, so no email may link to one past this age.
+ * How long an owner has their preview, counted from the first email to them. engine/ops/cleanup_previews.py reads this
+ * number from the admin with the previews to keep (server/leads/previewExpiry.ts) and deletes every other preview
+ * deployment older than it, so no email may link to one that was deleted.
  */
 export const PREVIEW_DAYS_KEPT = 30;
 

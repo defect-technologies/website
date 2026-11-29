@@ -246,6 +246,16 @@ export type Pipeline = Awaited<ReturnType<typeof pipeline>>;
 
 export const stepRows = (groups: StepGroup[]): PipelineRow[] => groups.flatMap((group) => group.rows);
 
+const WAITS_FOR_A_CHECK: Cause[] = ["check_repair", "check_held", "check_waiting"];
+
+/**
+ * The businesses whose built site waits for a founder's check. One that also has new designs waiting is not among
+ * them: its site is about to be replaced, so the founder is asked about the designs alone.
+ */
+export async function sitesToCheck(): Promise<string[]> {
+  return (await pipeline()).rows.filter((row) => WAITS_FOR_A_CHECK.includes(row.place.cause)).map((row) => row.business.id);
+}
+
 /** One business with its place, or null when it's gone. */
 export async function pipelineRow(businessId: string): Promise<PipelineRow | null> {
   return (await pipeline()).rows.find((row) => row.business.id === businessId) ?? null;
