@@ -75,7 +75,7 @@ export const businesses = pgTable(
     dnsBackup: text("dns_backup").notNull().default(""),
     /** Where the site launches when it isn't the domain of the lead's old website, such as a defect.tech subdomain. Set by a founder. */
     launchDomain: text("launch_domain").notNull().default(""),
-    /** "lead_finder" for leads we found, "request" for businesses that asked us through the form or by email. */
+    /** Where the lead came from (see LeadSource). Only "request" gets the request email; the rest get cold email. */
     source: text("source").$type<LeadSource>().notNull().default("lead_finder"),
     /** For a business with no website: what the owner told us about it, which the builder works from instead of a crawl. */
     brief: text("brief").notNull().default(""),
@@ -623,7 +623,11 @@ export const prospects = pgTable(
   ],
 );
 
-export type LeadSource = "lead_finder" | "request";
+/**
+ * "lead_finder" for leads it found, "queued" for a business a founder or Claude queued by its website, and "request"
+ * only for a business that asked us itself, through the form on defect.tech or by email to hello@.
+ */
+export type LeadSource = "lead_finder" | "queued" | "request";
 
 /** A student designer who chooses designs and reviews builds in the founders' place. Emails are stored lowercased. */
 export const designers = pgTable(

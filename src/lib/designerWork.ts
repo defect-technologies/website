@@ -65,7 +65,7 @@ const DAY_MS = 86_400_000;
  */
 export function noReply(facts: Pick<WorkFacts, "source" | "firstSentAt" | "followUpSentAt" | "repliedAt">, followUpAfterDays: number, now: number): boolean {
   if (facts.repliedAt || !facts.firstSentAt) return false;
-  const followUpDue = facts.source === "lead_finder" && !facts.followUpSentAt;
+  const followUpDue = facts.source !== "request" && !facts.followUpSentAt;
   const lastEmail = facts.followUpSentAt ?? facts.firstSentAt;
   return !followUpDue && now - lastEmail.getTime() >= followUpAfterDays * DAY_MS;
 }

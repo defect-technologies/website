@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { cache } from "react";
 import type { OutreachSettings, TemplateValues } from "@/lib/emailTemplate";
 import { db } from "../db/client";
@@ -58,7 +58,7 @@ async function dueForFollowUp(settings: OutreachSettings) {
         lte(businesses.firstSentAt, cutoff),
         isNull(businesses.followUpSentAt),
         isNull(businesses.repliedAt),
-        eq(businesses.source, "lead_finder"),
+        ne(businesses.source, "request"),
         or(eq(businesses.stage, "sent"), eq(businesses.stage, "clicked")),
       ),
     )

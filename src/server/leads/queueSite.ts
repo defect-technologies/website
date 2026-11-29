@@ -5,7 +5,7 @@ import { record } from "../activity";
 import { domainOf } from "../mail/mime";
 import { requestPreview } from "../runner/jobs";
 import { newLinkCode, uniqueSlug } from "./import";
-import { INBOUND_PRICE_ARM } from "@/lib/inbound";
+import { ensurePriceArm } from "./priceArm";
 
 export interface QueueSiteInput {
   website: string;
@@ -28,8 +28,8 @@ function nameFromDomain(domain: string): string {
 }
 
 /**
- * Queues a business's preview build by its website: the lead with that website's domain, or a new one. New leads
- * come in as requests (a founder or Claude asked for them, so they get the request email, not the cold one).
+ * Queues a business's preview build by its website: the lead with that website's domain, or a new one. The business
+ * never asked us, so a new lead is "queued" and gets the cold email, priced by the niche's alternation like any other.
  */
 export async function queueSite(input: QueueSiteInput): Promise<QueueSiteResult> {
   const database = await db();
@@ -46,14 +46,14 @@ export async function queueSite(input: QueueSiteInput): Promise<QueueSiteResult>
         linkCode: newLinkCode(),
         businessName,
         website: input.website,
-        source: "request",
-        priceArm: INBOUND_PRICE_ARM,
+        source: "queued",
         foundDate: new Date().toISOString().slice(0, 10),
         note: `Queued by ${input.requestedBy}.`,
       })
       .returning();
     await record(input.requestedBy, "added a lead", { businessId: lead.id, detail: input.website });
   }
+  lead = await ensurePriceArm(lead);
   const { job, created } = await requestPreview(lead, input.requestedBy, input.note ?? "");
   return { lead, job, createdLead, createdJob: created };
 }

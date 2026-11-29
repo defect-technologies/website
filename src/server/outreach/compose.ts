@@ -49,7 +49,7 @@ const TEMPLATE: Record<EmailKind, (settings: OutreachSettings) => string> = {
 
 export const templateFor = (kind: EmailKind, settings: OutreachSettings) => TEMPLATE[kind](settings);
 
-/** A business we found gets the cold email; one that asked us gets the request email. */
+/** Only a business that asked us (the form or an email to hello@) gets the request email; every other lead gets the cold one. */
 export const firstKindFor = (business: Business): EmailKind => (business.source === "request" ? "requested" : "first");
 
 export function composeBody(kind: EmailKind, business: Business, settings: OutreachSettings, problem?: string) {
