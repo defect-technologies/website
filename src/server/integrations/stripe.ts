@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { and, eq, gte, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
+import { keptFor } from "@/lib/keptFor";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, clientSites, messages, settings, type Business } from "../db/schema";
@@ -39,9 +40,12 @@ function monthlyCents({ price, quantity = 1 }: { price: Price; quantity?: number
 
 export type StripeSummary = { active: number; monthlyRevenue: number; yearly: number };
 
+/** Kept for a minute: Money shows the income on each view, and a subscription changes a few times a month. */
+const activeSubscriptions = keptFor(60, () => stripe<{ data: Subscription[] }>("/subscriptions?status=active&limit=100"));
+
 export function stripeSummary() {
   return integration({ STRIPE_API_KEY: env.stripeKey() }, async (): Promise<StripeSummary> => {
-    const { data } = await stripe<{ data: Subscription[] }>("/subscriptions?status=active&limit=100");
+    const { data } = await activeSubscriptions();
     const items = data.flatMap((subscription) => subscription.items.data);
     return {
       active: data.length,

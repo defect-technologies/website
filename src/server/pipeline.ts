@@ -56,7 +56,7 @@ type BoardFacts = { waitingId: string | null; waitingSince: Date | null; decided
  * Each lead's boards, read once: the newest that waits for a choice (the one a founder is asked about), how long the
  * lead has waited, and the last decision made about any of its boards.
  */
-async function boardFacts(): Promise<Map<string, BoardFacts>> {
+async function readBoardFacts(): Promise<Map<string, BoardFacts>> {
   const rows = await (await db())
     .select({ id: designBoards.id, businessId: designBoards.businessId, chosenAt: designBoards.chosenAt, chosenLetter: designBoards.chosenLetter, builtJobId: designBoards.builtJobId, createdAt: designBoards.createdAt })
     .from(designBoards)
@@ -73,6 +73,13 @@ async function boardFacts(): Promise<Map<string, BoardFacts>> {
     });
   }
   return facts;
+}
+
+const boardFacts = cache(readBoardFacts);
+
+/** How many businesses have designs that wait for a choice, from the boards a page has read already. */
+export async function businessesWithWaitingDesigns(): Promise<number> {
+  return [...(await boardFacts()).values()].filter((facts) => facts.waitingId).length;
 }
 
 /** The newest verdict on the preview each business has now. */

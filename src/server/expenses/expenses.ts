@@ -4,7 +4,7 @@ import { FOUNDER_EMAILS } from "@/lib/founders";
 import { monthlyBalances } from "@/lib/settleUp";
 import { db } from "../db/client";
 import { expenses, settlements, type Expense } from "../db/schema";
-import { addAllDueRows, allRecurring } from "./recurring";
+import { addAllDueRows } from "./recurring";
 
 export async function allExpenses() {
   return (await db()).select().from(expenses).orderBy(desc(expenses.spentOn), desc(expenses.createdAt));
@@ -40,8 +40,8 @@ function balancesOf(expenseRows: Expense[], settlementRows: SettlementRow[]) {
 
 /** Every expense by month, with repeating expenses brought up to date first. */
 export async function balances() {
-  await addAllDueRows();
-  const [expenseRows, settlementRows, recurring] = await Promise.all([allExpenses(), allSettlements(), allRecurring()]);
+  const recurring = await addAllDueRows();
+  const [expenseRows, settlementRows] = await Promise.all([allExpenses(), allSettlements()]);
   return { expenses: expenseRows, recurring, months: balancesOf(expenseRows, settlementRows) };
 }
 

@@ -6,13 +6,12 @@ import { BOARD_LETTERS } from "@/lib/boards";
 import { BOT_LABEL, type Bot } from "@/lib/bots";
 import { causeSpec, LADDER, type LadderStep } from "@/lib/ladder";
 import { BOARDS_STEP, SKIPPED_STEP } from "@/lib/previewJobs";
-import { countBoardsWaiting } from "./boards/store";
 import { lastCheckIns } from "./bots/watch";
 import { db } from "./db/client";
 import { businesses, designBoards, messages, previewJobs, previewReviews } from "./db/schema";
 import { sentToday } from "./outreach/queue";
 import { runnerDay } from "./overview";
-import { pipeline, type StepGroup } from "./pipeline";
+import { businessesWithWaitingDesigns, pipeline, type StepGroup } from "./pipeline";
 import { researchSettings } from "./research";
 import { runnerStatus } from "./runner/status";
 import { outreachSettingsOnce } from "./requestCache";
@@ -60,7 +59,7 @@ function buildWorker({ day, building, late }: RunnerFacts, now: Date): Worker {
 
 async function readWorkers(): Promise<Record<LadderStep, Worker>> {
   const now = new Date();
-  const [research, outreach, sent, day, waiting, status, checkIns] = await Promise.all([researchSettings(), outreachSettingsOnce(), sentToday(), runnerDay(), countBoardsWaiting(), runnerStatus(), lastCheckIns()]);
+  const [research, outreach, sent, day, waiting, status, checkIns] = await Promise.all([researchSettings(), outreachSettingsOnce(), sentToday(), runnerDay(), businessesWithWaitingDesigns(), runnerStatus(), lastCheckIns()]);
   const runnerSeen = checkIns.get("runner");
   const runner: RunnerFacts = { day, waiting, building: status.current.length, late: runnerSeen && isLate("runner", runnerSeen, now) ? runnerSeen : null };
   return {

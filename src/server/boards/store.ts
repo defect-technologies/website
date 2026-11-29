@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or } from "drizzle-orm";
+import { cache } from "react";
 import { BOARD_LETTERS, type BoardDecision, type BoardLetter, type BoardOption, type BoardPick, type BoardRedraw, CLEARED, isRedrawn, redrawnMark, REPLACED, revisedLetter, revisingMark, UNJUDGED, verdictOf } from "@/lib/boards";
 import { founderNote } from "@/lib/previewJobs";
 import { db } from "../db/client";
@@ -34,10 +35,13 @@ export async function boardById(id: string): Promise<BoardWithLead | null> {
 }
 
 /** Boards no founder has chosen from yet, the one that has waited longest first. */
-export async function boardsWaiting(): Promise<BoardWithLead[]> {
+async function readBoardsWaiting(): Promise<BoardWithLead[]> {
   const rows = await (await db()).select(WITH_LEAD).from(designBoards).innerJoin(businesses, eq(businesses.id, designBoards.businessId)).where(isNull(designBoards.chosenAt)).orderBy(asc(designBoards.createdAt));
   return rows.map(withLead);
 }
+
+/** Read once for each page: Today's count, the tab's badge and the list of designs to choose all use it. */
+export const boardsWaiting = cache(readBoardsWaiting);
 
 /** The newest boards for every business, decided or not: what the next composer is told not to repeat. */
 export async function newestBoards(limit: number): Promise<BoardWithLead[]> {

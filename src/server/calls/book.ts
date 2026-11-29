@@ -1,6 +1,7 @@
 import "server-only";
 import { eq, or } from "drizzle-orm";
 import { bookingRange, callDays, isOpenSlot, type CallDay } from "@/lib/callSlots";
+import { keptFor } from "@/lib/keptFor";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses } from "../db/schema";
@@ -8,12 +9,21 @@ import { addCall, busyTimes, callSetup, type CallRequest } from "./calendar";
 
 export const CALLS_ACTOR = "defect.tech/call";
 
+/**
+ * The busy times that defect.tech/call shows, kept for a minute: the page is opened more often than a calendar
+ * changes. Null when the calendars are not set up. A booking reads the calendars again, so two owners cannot get one
+ * time, and it drops this copy.
+ */
+const shownBusyTimes = keptFor(60, async () => {
+  const setup = await callSetup();
+  return setup ? busyTimes(setup, bookingRange(Date.now())) : null;
+});
+
 /** The days and times owners can book now, or null when defect.tech/call can't book and should forward instead. */
 export async function openCallDays(now = Date.now()): Promise<CallDay[] | null> {
-  const setup = await callSetup();
-  if (!setup) return null;
   try {
-    return callDays(now, await busyTimes(setup, bookingRange(now)));
+    const busy = await shownBusyTimes();
+    return busy ? callDays(now, busy) : null;
   } catch (error) {
     console.error("[call]", error);
     return null;
@@ -37,6 +47,7 @@ export async function bookCall(call: CallRequest, now = Date.now()): Promise<Boo
   if (!setup) return { booked: false, reason: "unavailable" };
   try {
     const busy = await busyTimes(setup, bookingRange(now));
+    shownBusyTimes.forget();
     if (!isOpenSlot(call.start, now, busy)) return { booked: false, reason: "taken", days: callDays(now, busy) };
     await addCall(setup, call);
   } catch (error) {

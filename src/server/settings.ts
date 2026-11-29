@@ -1,14 +1,25 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { cache } from "react";
 import { DEFAULT_SETTINGS, type OutreachSettings } from "@/lib/emailTemplate";
 import { db } from "./db/client";
 import { settings } from "./db/schema";
 
 const OUTREACH_KEY = "outreach";
 
+/**
+ * Every stored setting. A page shows several kinds of settings, and the table is a few rows, so a page reads all of it
+ * one time. Outside a page (an action, a route) nothing is kept: each call reads the table again.
+ */
+const storedSettings = cache(async () => (await db()).select({ key: settings.key, value: settings.value }).from(settings));
+
+/** What is stored under one key, or nothing when it was never saved. */
+export async function storedSetting<Value>(key: string): Promise<Partial<Value>> {
+  const row = (await storedSettings()).find((stored) => stored.key === key);
+  return (row?.value as Partial<Value>) ?? {};
+}
+
 export async function outreachSettings(): Promise<OutreachSettings> {
-  const [row] = await (await db()).select().from(settings).where(eq(settings.key, OUTREACH_KEY));
-  return { ...DEFAULT_SETTINGS, ...((row?.value as Partial<OutreachSettings>) ?? {}) };
+  return { ...DEFAULT_SETTINGS, ...(await storedSetting<OutreachSettings>(OUTREACH_KEY)) };
 }
 
 export async function saveOutreachSettings(value: OutreachSettings, updatedBy: string) {

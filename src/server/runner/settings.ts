@@ -1,14 +1,13 @@
 import "server-only";
-import { eq } from "drizzle-orm";
 import { DEFAULT_RUNNER_SETTINGS, type RunnerSettings } from "@/lib/previewJobs";
 import { db } from "../db/client";
 import { settings } from "../db/schema";
+import { storedSetting } from "../settings";
 
 const RUNNER_KEY = "runner";
 
 export async function runnerSettings(): Promise<RunnerSettings> {
-  const [row] = await (await db()).select().from(settings).where(eq(settings.key, RUNNER_KEY));
-  return { ...DEFAULT_RUNNER_SETTINGS, ...((row?.value as Partial<RunnerSettings>) ?? {}) };
+  return { ...DEFAULT_RUNNER_SETTINGS, ...(await storedSetting<RunnerSettings>(RUNNER_KEY)) };
 }
 
 export async function updateRunnerSettings(patch: Partial<RunnerSettings>, updatedBy: string): Promise<RunnerSettings> {

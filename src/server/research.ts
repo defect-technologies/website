@@ -1,16 +1,15 @@
 import "server-only";
-import { eq } from "drizzle-orm";
 import { DEFAULT_RESEARCH, searchKey, type ResearchSettings, type Search } from "@/lib/research";
 import { db } from "./db/client";
 import { settings } from "./db/schema";
 import { addLeadRows } from "./leads/import";
 import type { ProspectInput } from "./prospects";
+import { storedSetting } from "./settings";
 
 const RESEARCH_KEY = "research";
 
 export async function researchSettings(): Promise<ResearchSettings> {
-  const [row] = await (await db()).select().from(settings).where(eq(settings.key, RESEARCH_KEY));
-  return { ...DEFAULT_RESEARCH, ...((row?.value as Partial<ResearchSettings>) ?? {}) };
+  return { ...DEFAULT_RESEARCH, ...(await storedSetting<ResearchSettings>(RESEARCH_KEY)) };
 }
 
 export async function updateResearchSettings(patch: Partial<ResearchSettings>, updatedBy: string): Promise<ResearchSettings> {
