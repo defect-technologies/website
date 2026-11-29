@@ -1,5 +1,6 @@
 import "server-only";
 import { asClause, fillTemplate, offerSentence, unfilledPlaceholders, type OutreachSettings, type TemplateValues } from "@/lib/emailTemplate";
+import { nameProblem, nameProblemFix } from "@/lib/businessName";
 import { coldSenderFor, type ColdMailbox } from "@/lib/coldSender";
 import { replySubject } from "@/lib/emailLinks";
 import { PREVIEW_DAYS_KEPT } from "@/lib/previewJobs";
@@ -100,10 +101,21 @@ function coldSenderProblem(business: Business, { mailboxes }: SendContext, kind:
   return coldSenderFor(mailboxes, kind === "follow_up" ? business.mailboxId : null).problem ?? null;
 }
 
+/**
+ * Why the business's name can't go in an email: it is a placeholder, or nobody has vouched for it before the first email.
+ * A follow-up repeats a name already sent, and a founder who writes the email themselves has read the name.
+ */
+export function businessNameProblem(business: Business, { kind = "first", edited = false }: CheckOptions = {}): string | null {
+  const problem = nameProblem(business.businessName, business);
+  if (problem) return nameProblemFix(business.businessName, problem);
+  if (kind === "follow_up" || edited || business.nameConfirmedBy) return null;
+  return `Check that "${business.businessName}" is the business's real name, then confirm it in Details. No build or founder has confirmed it yet.`;
+}
+
 export function failingChecks(business: Business, settings: OutreachSettings, context: SendContext, options: CheckOptions = {}): string[] {
   const failing = CHECKS.filter((check) => applies(check, options) && check.failed(business, settings, context)).map((check) => check.fix);
-  const sender = coldSenderProblem(business, context, options.kind ?? "first");
-  return sender ? [...failing, sender] : failing;
+  const dynamic = [businessNameProblem(business, options), coldSenderProblem(business, context, options.kind ?? "first")];
+  return [...failing, ...dynamic.filter((problem): problem is string => Boolean(problem))];
 }
 
 export function blockers(business: Business, settings: OutreachSettings, context: SendContext, body: string, options: CheckOptions = {}): string[] {

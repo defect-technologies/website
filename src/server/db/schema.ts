@@ -26,6 +26,8 @@ export const businesses = pgTable(
     slug: text("slug").notNull(),
     linkCode: text("link_code").notNull(),
     businessName: text("business_name").notNull(),
+    /** Who vouched that businessName is the business's real name: "runner" (read off its site by a build), "owner", or a founder's email. Empty until someone does. */
+    nameConfirmedBy: text("name_confirmed_by").notNull().default(""),
     website: text("website").notNull().default(""),
     email: text("email").notNull().default(""),
     ownerFirstName: text("owner_first_name").notNull().default(""),

@@ -204,6 +204,13 @@
       "when": 1795996029935,
       "tag": "0028_studio_inbox_never_cold_sender",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795996191889,
+      "tag": "0029_business_name_confirmed",
+      "breakpoints": true
     }
   ]
 }

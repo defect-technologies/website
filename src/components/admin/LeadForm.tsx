@@ -7,6 +7,7 @@ import { STAGE_LABEL, STAGES } from "@/lib/stages";
 import type { Business } from "@/server/db/schema";
 import { SelectField, TextAreaField, TextField } from "./fields";
 import SubmitButton from "./SubmitButton";
+import Switch from "./Switch";
 import { Notice } from "./ui";
 
 export default function LeadForm({ business }: { business: Business }) {
@@ -15,7 +16,10 @@ export default function LeadForm({ business }: { business: Business }) {
     <form action={action} className="flex flex-col gap-6">
       <fieldset className="grid gap-4 sm:grid-cols-2">
         <legend className="sr-only">Outreach</legend>
-        <TextField label="Business name" name="businessName" defaultValue={business.businessName} required />
+        <div className="flex flex-col gap-1">
+          <TextField label="Business name" name="businessName" defaultValue={business.businessName} required />
+          {!business.nameConfirmedBy && <Switch name="confirmName" label="This is the business's real name" />}
+        </div>
         <TextField label="Owner's first name" name="ownerFirstName" defaultValue={business.ownerFirstName} placeholder="Hi there" />
         <TextField label="Email" name="email" type="email" defaultValue={business.email} />
         <SelectField label="Price" name="priceArm" defaultValue={business.priceArm ? String(business.priceArm) : ""}>

@@ -54,7 +54,7 @@ const TUESDAY_MORNING = new Date("2026-11-24T18:30:00Z");
 async function addLead(slug: string, email: string) {
   const [{ id }] = await database
     .insert(businesses)
-    .values({ slug, linkCode: `code-${slug}`, businessName: slug, email, previewUrl: `https://${slug}.preview.example`, priceArm: 59, problemSummary: "the site is slow", stage: "preview_built" })
+    .values({ slug, linkCode: `code-${slug}`, businessName: `Marigold Bakery ${slug}`, nameConfirmedBy: "runner", email, previewUrl: `https://${slug}.preview.example`, priceArm: 59, problemSummary: "the site is slow", stage: "preview_built" })
     .returning({ id: businesses.id });
   return id;
 }

@@ -2,10 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { nameProblem, nameProblemFix } from "@/lib/businessName";
 import { asClause } from "@/lib/emailTemplate";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
-import { STAGES } from "@/server/db/schema";
+import { STAGES, type Business } from "@/server/db/schema";
 import { BRAND_FILE_TYPES, MAX_BRAND_FILE_BYTES } from "@/lib/brandFiles";
 import { isUploadFor, removeBrandFile, saveBrandFile } from "@/server/leads/brandFiles";
 import { businessById, updateBusiness } from "@/server/leads/businesses";
@@ -42,7 +43,16 @@ const LeadEdit = z.object({
   siteUrl: optionalUrl,
   vercelProjectId: z.string().trim().max(100),
   note: z.string().max(4000),
+  confirmName: z.literal("on").optional(),
 });
+
+/** A founder vouches for the name by writing a new one or ticking the box, unless it still reads as a placeholder. */
+function nameConfirmation(business: Business, name: string, ticked: boolean, founder: string): { nameConfirmedBy: string; warning: string } {
+  const problem = nameProblem(name, business);
+  if (problem) return { nameConfirmedBy: "", warning: ` ${nameProblemFix(name, problem)}` };
+  const vouched = ticked || name !== business.businessName;
+  return { nameConfirmedBy: vouched ? founder : business.nameConfirmedBy, warning: "" };
+}
 
 export async function saveLeadAction(id: string, _previous: FormResult, form: FormData): Promise<FormResult> {
   const founder = await requireFounder();
@@ -50,12 +60,14 @@ export async function saveLeadAction(id: string, _previous: FormResult, form: Fo
   if (!business) return { ok: false, message: "That business no longer exists." };
   const parsed = LeadEdit.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, message: z.prettifyError(parsed.error) };
-  const fields = { ...parsed.data, emailProblem: parsed.data.emailProblem ? asClause(parsed.data.emailProblem) : "" };
+  const { confirmName, ...edited } = parsed.data;
+  const fields = { ...edited, emailProblem: edited.emailProblem ? asClause(edited.emailProblem) : "" };
+  const { nameConfirmedBy, warning } = nameConfirmation(business, fields.businessName, Boolean(confirmName), founder.email);
   const launched = fields.stage === "live" && !business.launchedAt ? { launchedAt: new Date() } : {};
-  await updateBusiness(id, { ...fields, ...launched });
+  await updateBusiness(id, { ...fields, nameConfirmedBy, ...launched });
   await record(founder.email, "edited lead", { businessId: id });
   revalidatePath("/admin", "layout");
-  return { ok: true, message: "Saved." };
+  return { ok: true, message: `Saved.${warning}` };
 }
 
 /** Queues a build on the preview runner, optionally with a founder's note for a rebuild. */

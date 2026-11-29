@@ -77,7 +77,8 @@ beforeEach(async () => {
     .values({
       slug: "shop",
       linkCode: "abc123",
-      businessName: "Shop",
+      businessName: "Sunrise Bakery",
+      nameConfirmedBy: "runner",
       email: "owner@shop.example",
       previewUrl: "https://shop.preview.example",
       priceArm: 59,
@@ -85,6 +86,19 @@ beforeEach(async () => {
       stage: "preview_built",
     })
     .returning({ id: businesses.id });
+});
+
+describe("the business's name", () => {
+  it("refuses to email a placeholder name, and an unconfirmed one before the first email", async () => {
+    deliverImpl = async () => delivered("never");
+    await database.update(businesses).set({ businessName: "Los Angeles, CA" }).where(eq(businesses.id, businessId));
+    const placeholder = await sendOutreach("first", businessId, founder);
+    assert.match(placeholder.ok ? "" : placeholder.error, /is a place/);
+    await database.update(businesses).set({ businessName: "Sunrise Bakery", nameConfirmedBy: "" }).where(eq(businesses.id, businessId));
+    const unconfirmed = await sendOutreach("first", businessId, founder);
+    assert.match(unconfirmed.ok ? "" : unconfirmed.error, /real name/);
+    assert.equal((await savedBusiness()).firstSentAt, null);
+  });
 });
 
 describe("the inbox a cold email goes from", () => {
@@ -155,7 +169,7 @@ describe("the daily limit at the moment of sending", () => {
     await saveOutreachSettings({ ...DEFAULT_SETTINGS, mailingAddress: "1 Main St, Los Angeles, CA", senderName: "Boris", dailyLimit: 1 }, "test");
     const [{ id: otherId }] = await database
       .insert(businesses)
-      .values({ slug: "other", linkCode: "def456", businessName: "Other", email: "owner@other.example", previewUrl: "https://other.preview.example", priceArm: 59, problemSummary: "the site is slow", stage: "preview_built" })
+      .values({ slug: "other", linkCode: "def456", businessName: "Marigold Florist", nameConfirmedBy: "runner", email: "owner@other.example", previewUrl: "https://other.preview.example", priceArm: 59, problemSummary: "the site is slow", stage: "preview_built" })
       .returning({ id: businesses.id });
     let sends = 0;
     deliverImpl = async () => {
