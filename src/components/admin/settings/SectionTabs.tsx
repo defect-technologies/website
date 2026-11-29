@@ -1,9 +1,7 @@
 "use client";
 
-import { SETTINGS_SECTIONS, settingsPath, type SettingsSection } from "@/lib/adminPaths";
+import { SECTION_LABEL, SETTINGS_SECTIONS, settingsPath, type SettingsSection } from "@/lib/adminPaths";
 import AdminLink, { PendingReport, usePendingChoice } from "../shell/AdminLink";
-
-export const SECTION_LABEL: Record<SettingsSection, string> = { automation: "Automation", emails: "Emails", money: "Money", team: "Team", connections: "Connections", activity: "Activity" };
 
 /** The six sections as a row of tabs. Each is a link, so a section has its own address and the Back button works. */
 export default function SectionTabs({ current }: { current: SettingsSection }) {
