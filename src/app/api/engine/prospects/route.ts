@@ -9,7 +9,7 @@ import { addLeadsFromProspects } from "@/server/research";
  * The lead finder posts every business it audited here, up to 200 at a time, whether or
  * not it became a lead. Businesses already stored (by place ID, else website domain) are
  * refreshed. Rows that don't parse are skipped and counted, so one bad row never loses a batch. With the nightly search on
- * in Setup > Outreach, each business that needs a redesign and shows an email also becomes a lead.
+ * in Settings > Automation, each business that needs a redesign and shows an email also becomes a lead.
  */
 export async function POST(request: Request) {
   if (!hasBearer(request, env.engineToken())) return NextResponse.json({ error: "Wrong or missing ENGINE_TOKEN." }, { status: 401 });

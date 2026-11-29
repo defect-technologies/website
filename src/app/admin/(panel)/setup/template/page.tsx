@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** The email template is on Outreach. */
+/** The emails are a section of Settings. */
 export default function Moved() {
-  redirect("/admin/setup/outreach");
+  redirect("/admin/settings?s=emails");
 }

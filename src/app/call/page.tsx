@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-/** The bots send owners here. Until our calendars are set up, or when Google can't answer, it forwards to the booking page in Setup > Outreach. */
+/** The bots send owners here. Until our calendars are set up, or when Google can't answer, it forwards to the booking page in Settings > Automation. */
 export default async function CallPage() {
   const days = await openCallDays();
   if (!days) {

@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 export default function Fold({ title, children, open = false, className = "" }: { title: ReactNode; children: ReactNode; open?: boolean; className?: string }) {
   return (
     <details open={open} className={className}>
-      <summary className="text-ink-soft hover:text-ink focus-visible:outline-ink flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-md text-base font-medium focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
+      <summary className="text-ink-soft hover:text-ink focus-visible:outline-ink flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-md py-1.5 text-base font-medium focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">{title}</span>
         <Plus size={18} weight="bold" className="shrink-0 [details[open]>summary>&]:hidden" aria-hidden="true" />
         <Minus size={18} weight="bold" className="hidden shrink-0 [details[open]>summary>&]:block" aria-hidden="true" />

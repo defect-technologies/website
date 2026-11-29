@@ -75,13 +75,13 @@ async function whyNotNow(now: Date): Promise<string | null> {
 }
 
 /**
- * Sends the next due email when Setup > Outreach has automatic sending on. Vercel Cron calls it every few minutes; each
+ * Sends the next due email when Settings > Automation has automatic sending on. Vercel Cron calls it every few minutes; each
  * call sends one email at most. An email that fails is logged and the next one is tried, so one bad lead can't hold
  * the queue.
  */
 export async function sendNextApprovedEmail(now = new Date()): Promise<AutoSendOutcome> {
   const settings = await outreachSettings();
-  if (!settings.autoSend) return { skipped: "Automatic sending is off in Setup > Outreach." };
+  if (!settings.autoSend) return { skipped: "Automatic sending is off in Settings > Automation." };
   const notNow = await whyNotNow(now);
   if (notNow) return { skipped: notNow };
   const sender: Founder = { email: AUTO_SENDER_EMAIL, name: settings.senderName };

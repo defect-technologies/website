@@ -33,7 +33,7 @@ export default function Conversation({ business, thread, heading = true }: { bus
         {heading && (
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-2xl font-semibold">
-              <Link href={`/admin/sites/${business.id}`} className="hover:underline focus-visible:outline-2 focus-visible:outline-ink">
+              <Link href={`/admin/business/${business.id}`} className="hover:underline focus-visible:outline-2 focus-visible:outline-ink">
                 {business.businessName}
               </Link>
             </h2>

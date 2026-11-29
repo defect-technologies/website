@@ -29,7 +29,7 @@ describe("botWatchChanges", () => {
 
 describe("bot watch emails", () => {
   it("names each bot and when it last checked in", () => {
-    const email = stoppedEmail(["outreach", "onboarding"], new Map<Bot, Date>([["outreach", minutesAgo(80)], ["onboarding", minutesAgo(90)]]), "https://defect.tech/admin/setup/bots");
+    const email = stoppedEmail(["outreach", "onboarding"], new Map<Bot, Date>([["outreach", minutesAgo(80)], ["onboarding", minutesAgo(90)]]), "https://defect.tech/admin/settings?s=connections");
     assert.equal(email.subject, "Outreach and Onboarding stopped checking in");
     assert.match(email.body, /- Outreach: last checked in Nov 27, 2026, 10:40 AM Pacific/);
     assert.equal(recoveredEmail(["runner"], "x").subject, "Preview runner checking in again");

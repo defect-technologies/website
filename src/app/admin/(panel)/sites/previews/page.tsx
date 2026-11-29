@@ -2,9 +2,9 @@ import { requireFounder } from "@/server/auth/session";
 import type { Metadata } from "next";
 import FilterBar from "@/components/admin/FilterBar";
 import IntegrationPanel from "@/components/admin/IntegrationPanel";
-import PageTabs, { SITE_TABS } from "@/components/admin/PageTabs";
 import PreviewList, { BUILT_WITHIN, NO_DESIGNER, PREVIEW_STATUSES, type PreviewFilters } from "@/components/admin/PreviewList";
-import { Card, PageHeader } from "@/components/admin/ui";
+import StepPageTop from "@/components/admin/shell/StepPageTop";
+import { Card } from "@/components/admin/ui";
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { businesses, designerClaims } from "@/server/db/schema";
@@ -36,8 +36,7 @@ export default async function PreviewsPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title="Businesses" />
-      <PageTabs label="Businesses views" tabs={SITE_TABS} current="/admin/sites/previews" />
+      <StepPageTop title="Built previews" step="check" />
       <Card className="flex flex-col gap-4 p-5">
         <IntegrationPanel result={previews}>
           {(data) => (

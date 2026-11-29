@@ -20,7 +20,7 @@ const { businesses, previewJobs, previewReviews } = await import("../db/schema")
 const { claimNext, reportDone } = await import("./api");
 const { expiredPreviewIds, oldPreviewsToPutBack } = await import("../leads/previewExpiry");
 const { reviewQueue } = await import("../review/queue");
-const { leadStatus } = await import("@/lib/leadStatus");
+const { pipeline } = await import("../pipeline");
 const { NEW_DESIGN_NOTE } = await import("@/lib/previewJobs");
 const database = await db();
 
@@ -62,8 +62,9 @@ test("a preview past the cleanup's age is expired: not sendable, not on Review, 
   assert.ok(!expired.has(fresh.id));
   const reviewed = (await reviewQueue()).map((item) => item.id);
   assert.ok(reviewed.includes(fresh.id) && !reviewed.includes(old.id));
-  assert.equal(leadStatus("preview_built", "done", "", true), "preview_expired");
-  assert.equal(leadStatus("sent", "done", "", true), "waiting");
+  const { rows } = await pipeline();
+  assert.equal(rows.find((row) => row.business.id === old.id)?.place.cause, "check_expired");
+  assert.equal(rows.find((row) => row.business.id === fresh.id)?.place.cause, "check_waiting");
 });
 
 test("a preview the runner didn't deploy never expires: the cleanup doesn't touch it", async () => {

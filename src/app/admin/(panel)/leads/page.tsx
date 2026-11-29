@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Leads and clients are one list on Businesses. */
+/** Every business is in Pipeline. */
 export default function Moved() {
-  redirect("/admin/sites");
+  redirect("/admin/pipeline");
 }

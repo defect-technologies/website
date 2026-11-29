@@ -17,7 +17,7 @@ export const SETTINGS_HREF = "/admin/settings";
 const REACHES: [TabId, string[]][] = [
   ["pipeline", ["/admin/pipeline", "/admin/sites", "/admin/builds"]],
   ["inbox", ["/admin/inbox", "/admin/messages"]],
-  ["settings", ["/admin/settings", "/admin/setup", "/admin/money"]],
+  ["settings", ["/admin/settings"]],
 ];
 
 export function tabOf(pathname: string): TabId {

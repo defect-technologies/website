@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Inboxes are on Outreach, and health checks on Runner. */
+/** The inboxes and the health checks are in Settings. */
 export default function Moved() {
-  redirect("/admin/setup/outreach");
+  redirect("/admin/settings?s=connections");
 }

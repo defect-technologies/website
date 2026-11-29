@@ -4,10 +4,10 @@ import type { Metadata } from "next";
 import { ButtonLink } from "@/components/Button";
 import FilterBar from "@/components/admin/FilterBar";
 import IntegrationPanel from "@/components/admin/IntegrationPanel";
-import PageTabs, { SITE_TABS } from "@/components/admin/PageTabs";
 import { BUILT_WITHIN } from "@/components/admin/PreviewList";
 import SiteChangeList, { CHANGE_AUTHORS, type ChangeFilters, type SiteInfo } from "@/components/admin/SiteChangeList";
-import { Card, PageHeader } from "@/components/admin/ui";
+import StepPageTop from "@/components/admin/shell/StepPageTop";
+import { Card } from "@/components/admin/ui";
 import { db } from "@/server/db/client";
 import { businesses } from "@/server/db/schema";
 import { recentSiteChanges } from "@/server/integrations/siteChanges";
@@ -57,12 +57,11 @@ export default async function SiteChangesPage({ searchParams }: { searchParams: 
 
   return (
     <>
-      <PageHeader title="Businesses">
+      <StepPageTop title="Site changes" step="live">
         <ButtonLink href="/admin/sites/new" size="sm" variant="soft" icon={<Plus size={16} weight="bold" aria-hidden="true" />}>
           Add a live site
         </ButtonLink>
-      </PageHeader>
-      <PageTabs label="Businesses views" tabs={SITE_TABS} current="/admin/sites/changes" />
+      </StepPageTop>
       <Card className="flex flex-col gap-4 p-5">
           <IntegrationPanel result={changes}>
             {(data) => (

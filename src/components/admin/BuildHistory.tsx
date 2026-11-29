@@ -25,7 +25,7 @@ const OUTCOME_LOOK: Record<BuildOutcome, { icon: Icon; tone: StatusTone }> = {
 
 export function SiteLink({ job }: { job: JobRow }) {
   return (
-    <Link href={`/admin/sites/${job.businessId}`} className="font-semibold hover:underline">
+    <Link href={`/admin/business/${job.businessId}`} className="font-semibold hover:underline">
       {job.businessName}
     </Link>
   );

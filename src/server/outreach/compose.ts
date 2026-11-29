@@ -17,7 +17,7 @@ export function previewLink(business: Business) {
 }
 
 /** Where an owner who wants to go ahead learns how it works and signs up: the video, what's included and checkout. */
-/** Where an owner books a call with us. It forwards to the booking page set in Setup > Outreach. */
+/** Where an owner books a call with us. It forwards to the booking page set in Settings > Automation. */
 export function callLink() {
   return new URL("/call", env.siteUrl()).toString();
 }
@@ -74,8 +74,8 @@ const CHECKS: Check[] = [
   { failed: (b, _s, { expired }) => expired.has(b.id), fix: `This preview was deleted after ${PREVIEW_DAYS_KEPT} days. Wait for the runner to put it back up, or rebuild it.` },
   { failed: (b) => !b.priceArm, fix: "Pick $59 or $79 for this lead." },
   { failed: (b) => !(b.emailProblem || b.problemSummary), fix: "Write the problem line.", coldOnly: true, fixedByEditing: true },
-  { failed: (_b, s) => !s.mailingAddress, fix: "Add the mailing address in Setup > Outreach." },
-  { failed: (_b, s) => !s.senderName, fix: "Add the sender's name in Setup > Outreach.", coldOnly: true },
+  { failed: (_b, s) => !s.mailingAddress, fix: "Add the mailing address in Settings > Emails." },
+  { failed: (_b, s) => !s.senderName, fix: "Add the sender's name in Settings > Emails.", coldOnly: true },
 ];
 
 const OPT_OUT_NOTICE = /no thanks|unsubscribe|opt out/i;

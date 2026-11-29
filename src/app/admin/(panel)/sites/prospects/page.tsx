@@ -6,10 +6,10 @@ import type { ReactNode } from "react";
 import { buttonClasses } from "@/components/Button";
 import EmptyState from "@/components/admin/EmptyState";
 import FilterBar from "@/components/admin/FilterBar";
-import PageTabs, { SITE_TABS } from "@/components/admin/PageTabs";
 import Pager, { pageFrom } from "@/components/admin/Pager";
 import { controlClass } from "@/components/admin/fields";
-import { Card, KeyValue, PageHeader, When } from "@/components/admin/ui";
+import StepPageTop from "@/components/admin/shell/StepPageTop";
+import { Card, KeyValue, When } from "@/components/admin/ui";
 import { scoreTone, signalLabel } from "@/lib/prospects";
 import type { Prospect } from "@/server/db/schema";
 import { PROSPECT_SORTS, PROSPECTS_PER_PAGE, prospectFacets, searchProspects, type ProspectFilters, type ProspectSort } from "@/server/prospects";
@@ -203,7 +203,7 @@ function ProspectRow({ prospect }: { prospect: Prospect }) {
         <div className="flex flex-col gap-3 px-4 pt-1 pb-4 ps-[34px]">
           <KeyValue rows={facts(prospect)} />
           {prospect.businessId && (
-            <Link href={`/admin/sites/${prospect.businessId}`} className={buttonClasses("soft", "sm", "w-fit")}>
+            <Link href={`/admin/business/${prospect.businessId}`} className={buttonClasses("soft", "sm", "w-fit")}>
               Open the lead
             </Link>
           )}
@@ -227,8 +227,7 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <PageHeader title="Businesses" />
-      <PageTabs label="Businesses views" tabs={SITE_TABS} current="/admin/sites/prospects" />
+      <StepPageTop title="Searched businesses" step="found" />
       <FilterBar
         action="/admin/sites/prospects"
         search={{ name: "q", value: filters.q, placeholder: "Name, website, email, phone, address…", label: "Search prospects" }}
