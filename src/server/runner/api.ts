@@ -388,7 +388,7 @@ function buildKindOf(note: string): BuildKind {
   return written === POINTING_NOTE ? "updated" : "rebuilt";
 }
 
-/** The email that a built preview waits. One the owner must not see yet is answered on To do, where its flag is. */
+/** The email that a built preview waits. One the owner must not see yet is answered on Today, where its flag is. */
 async function tellFoundersPreviewWaits(job: PreviewJob, lead: Business, wait: PreviewWait) {
   const onToday = wait === "owner";
   const email = (adminUrl: string) => previewWaitsEmail({ business: lead.businessName, build: buildKindOf(job.note), wait, link: onToday ? adminUrl : `${adminUrl}/review?id=${lead.id}`, list: onToday ? null : adminUrl });

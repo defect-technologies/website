@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Requests are on To do now. */
+/** Requests are in Inbox now. */
 export default function Moved() {
-  redirect("/admin");
+  redirect("/admin/inbox");
 }

@@ -212,6 +212,8 @@ function draftTarget(draft: Draft, section: NoteAnchor | null, openQuestion: Rev
 function Studio({ item, ...queue }: Props) {
   const router = useRouter();
   const { actions, paths } = useStudio();
+  // After a verdict: on to the next site that waits, or back to the list when this was the last one.
+  const afterVerdict = queue.nextId ? reviewHref(paths, queue.nextId) : paths.done;
   const frame = useRef<HTMLIFrameElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -294,8 +296,7 @@ function Studio({ item, ...queue }: Props) {
       if (!outcome.ok) return;
       dictation.stop();
       saveNotes(item.id, item.previewUrl, []);
-      // Back to To do, which lists what waits next: another site, or a design to choose.
-      router.replace(paths.done);
+      router.replace(afterVerdict);
       router.refresh();
     });
   };

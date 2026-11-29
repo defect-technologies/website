@@ -17,6 +17,7 @@ const PLACES = [
   { href: "/admin/builds", label: "Builds", about: "Every build that finished" },
   { href: "/admin/sites", label: "Old business list", about: "Previews, site changes, prospects and the lead import" },
   { href: "/admin/setup/activity", label: "Activity", about: "Everything that anyone did" },
+  { href: "/admin/designs", label: "Chosen designs", about: "Every design that a founder or a designer chose" },
 ];
 
 /** Where the settings pages are until Settings becomes one page. */
