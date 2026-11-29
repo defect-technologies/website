@@ -165,7 +165,7 @@ function CardMeta({ row }: { row: FlagRow }) {
       {flag.priority === "urgent" && <span className="bg-bad text-paper rounded-full px-2.5 py-0.5 font-medium">Urgent</span>}
       {flag.needs === "fix" && <span className="text-ink font-medium">{FIXER_LABEL[flag.fixer as Fixer]}</span>}
       {flag.businessId && (
-        <Link href={`/admin/sites/${flag.businessId}`} className="hover:text-ink hover:underline">
+        <Link href={`/admin/business/${flag.businessId}`} className="hover:text-ink hover:underline">
           {businessName ?? "Lead"}
         </Link>
       )}

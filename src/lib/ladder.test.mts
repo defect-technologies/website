@@ -90,6 +90,14 @@ test("a redeploy of an expired preview moves the business nowhere", () => {
   assert.equal(causeOf(built({ previewExpired: true, job: job("queued", { kind: "redeploy" }) })), "check_expired");
 });
 
+test("an expired preview the runner could not put back is gone, and waits for a founder", () => {
+  const failed = job("failed", { kind: "redeploy", step: "Failed" });
+  assert.equal(causeOf(built({ previewExpired: true, job: failed })), "check_gone");
+  assert.equal(causeOf(built({ previewExpired: true, review: "approved", job: failed })), "send_gone");
+  // A failed redeploy of a preview that is up again says nothing about the business.
+  assert.equal(causeOf(built({ job: failed })), "check_waiting");
+});
+
 test("after the first email the stage places the business", () => {
   assert.equal(causeOf(lead({ stage: "sent", firstSent: true })), "emailed_waiting");
   assert.equal(causeOf(lead({ stage: "sent", firstSent: true, followedUp: true })), "emailed_followed_up");

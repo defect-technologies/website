@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     jobId: job.id,
     jobStatus: job.status,
     queued: createdJob,
-    admin: new URL(`/admin/sites/${lead.id}`, env.siteUrl()).toString(),
+    admin: new URL(`/admin/business/${lead.id}`, env.siteUrl()).toString(),
   });
 }
 

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Clients are a filter on Businesses. */
+/** Clients are the Live step of Pipeline. */
 export default function Moved() {
-  redirect("/admin/sites?status=live");
+  redirect("/admin/pipeline/live");
 }

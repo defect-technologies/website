@@ -2,7 +2,6 @@ import { Check, FloppyDisk, Question, ShieldCheck, X } from "@phosphor-icons/rea
 import { saveCriticSettingsAction } from "@/app/admin/(panel)/setup/bots/actions";
 import SubmitButton from "@/components/admin/SubmitButton";
 import Switch from "@/components/admin/Switch";
-import { Card, Section } from "@/components/admin/ui";
 import { acceptedShare, CRITIC_KINDS, type CriticKind, type CriticSettings as Settings, hasEarnedTrust, KIND_LABEL, type KindTally } from "@/lib/critics";
 
 const ROW_GRID = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_9rem_repeat(3,4.5rem)_auto]";
@@ -61,29 +60,25 @@ function ColumnHeads() {
   );
 }
 
-/** Which kinds of critic note the founders agree with, and which the builder may apply alone. */
+/**
+ * Which kinds of critic note the founders agree with, and which the builder may apply alone. Whether critics run at all
+ * is the switch beside this list in Settings.
+ */
 export default function CriticSettings({ settings, tallies }: { settings: Settings; tallies: Record<CriticKind, KindTally> }) {
   return (
-    <Section title="Critics">
-      <p className="text-ink-soft max-w-prose text-pretty">
-        Critics are automatic reviewers that propose notes on each build. Switch a kind on under Apply and the builder makes those changes without waiting for a founder.
-      </p>
-      <form action={saveCriticSettingsAction} className="flex flex-col gap-6">
-        <Card className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 p-5">
-          <Switch name="enabled" defaultChecked={settings.enabled} label="Run critics on every build" />
-        </Card>
-        <Card className="overflow-hidden py-4">
-          <ColumnHeads />
-          <ul className="divide-ink/8 divide-y">
-            {CRITIC_KINDS.map((kind) => (
-              <KindRow key={kind} kind={kind} tally={tallies[kind]} applied={settings.apply.includes(kind)} />
-            ))}
-          </ul>
-        </Card>
-        <SubmitButton className="w-fit" icon={<FloppyDisk size={18} aria-hidden="true" />}>
-          Save critics
-        </SubmitButton>
-      </form>
-    </Section>
+    <form action={saveCriticSettingsAction} className="flex flex-col gap-4">
+      <p className="text-ink-soft max-w-prose text-sm text-pretty">Critics propose notes on each build. Switch a kind on, and the builder makes those changes without a founder.</p>
+      <div className="bg-paper-shade/40 overflow-hidden rounded-xl py-3">
+        <ColumnHeads />
+        <ul className="divide-ink/8 divide-y">
+          {CRITIC_KINDS.map((kind) => (
+            <KindRow key={kind} kind={kind} tally={tallies[kind]} applied={settings.apply.includes(kind)} />
+          ))}
+        </ul>
+      </div>
+      <SubmitButton size="sm" className="w-fit" icon={<FloppyDisk size={16} aria-hidden="true" />}>
+        Save
+      </SubmitButton>
+    </form>
   );
 }

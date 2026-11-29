@@ -30,18 +30,6 @@ export async function revokeBotKeyAction(form: FormData) {
   revalidatePath("/admin", "layout");
 }
 
-const RunnerForm = z.object({ dailyCap: z.coerce.number().int().min(0).max(100), outreachPicksPreviews: z.boolean(), autoQueue: z.boolean(), designBoards: z.boolean(), tellFounders: z.boolean(), mostDesignsWaiting: z.coerce.number().int().min(1).max(100) });
-
-/** The daily build cap, how many designs may wait for a choice, whether new leads are built automatically, whether a first build stops for a founder to choose its design, whether the founders are emailed when something waits for them, and whether the Outreach bot may queue previews. */
-export async function saveRunnerSettingsAction(form: FormData) {
-  const founder = await requireFounder();
-  const parsed = RunnerForm.safeParse({ dailyCap: form.get("dailyCap"), outreachPicksPreviews: form.get("outreachPicksPreviews") === "on", autoQueue: form.get("autoQueue") === "on", designBoards: form.get("designBoards") === "on", tellFounders: form.get("tellFounders") === "on", mostDesignsWaiting: form.get("mostDesignsWaiting") });
-  if (!parsed.success) return;
-  await updateRunnerSettings(parsed.data, founder.email);
-  await record(founder.email, "changed preview runner settings", { detail: `${parsed.data.dailyCap} builds a day; Outreach ${parsed.data.outreachPicksPreviews ? "can" : "can't"} request previews; new leads ${parsed.data.autoQueue ? "are" : "aren't"} built automatically; design boards ${parsed.data.designBoards ? "on" : "off"}, at most ${parsed.data.mostDesignsWaiting} waiting; emails when something waits ${parsed.data.tellFounders ? "on" : "off"}` });
-  revalidatePath("/admin", "layout");
-}
-
 /** Lifts the pause set when Claude's usage limit was hit. */
 export async function resumeRunnerAction() {
   const founder = await requireFounder();
@@ -50,14 +38,14 @@ export async function resumeRunnerAction() {
   revalidatePath("/admin", "layout");
 }
 
-const CriticSwitches = CriticSettingsInput.pick({ enabled: true, apply: true });
+const CriticKinds = CriticSettingsInput.pick({ apply: true });
 
-/** The master switch and the kinds the builder applies without a founder. */
+/** The kinds of critic note the builder applies without a founder. */
 export async function saveCriticSettingsAction(form: FormData) {
   const founder = await requireFounder();
-  const parsed = CriticSwitches.safeParse({ enabled: form.get("enabled") === "on", apply: form.getAll("apply") });
+  const parsed = CriticKinds.safeParse({ apply: form.getAll("apply") });
   if (!parsed.success) return;
   await updateCriticSettings(parsed.data, founder.email);
-  await record(founder.email, "changed critic settings", { detail: `${parsed.data.enabled ? "On" : "Off"}; applies without a founder: ${parsed.data.apply.join(", ") || "nothing"}` });
-  revalidatePath("/admin/setup/bots");
+  await record(founder.email, "changed critic settings", { detail: `Applies without a founder: ${parsed.data.apply.join(", ") || "nothing"}` });
+  revalidatePath("/admin", "layout");
 }

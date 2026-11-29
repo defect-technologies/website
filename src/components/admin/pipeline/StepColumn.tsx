@@ -165,6 +165,18 @@ function WorkerLine({ step, worker }: { step: Step; worker: Worker }) {
   );
 }
 
+/** The pages that list everything a step ever made, past the businesses that are on it now. */
+const MORE: Partial<Record<Step, { href: string; label: string }[]>> = {
+  found: [{ href: "/admin/sites/prospects", label: "Every business that the search looked at" }],
+  design: [{ href: "/admin/designs", label: "Every design that was chosen" }],
+  build: [{ href: "/admin/builds", label: "Every finished build" }],
+  check: [{ href: "/admin/sites/previews", label: "Every built preview" }],
+  live: [
+    { href: "/admin/sites/changes", label: "Changes that clients made to their sites" },
+    { href: "/admin/sites/new", label: "Add a live site by hand" },
+  ],
+};
+
 type Props = {
   step: Step;
   groups: StepGroup[];
@@ -206,11 +218,17 @@ export default function StepColumn({ step, groups, worker, period, opened, moved
       {groups.map((group) => (
         <Group key={group.cause} group={group} shared={shared} />
       ))}
-      {step === "build" && (
-        <Link href="/admin/builds" className={`text-ink-soft hover:text-ink focus-visible:outline-ink inline-flex min-h-11 w-fit items-center gap-1.5 rounded-md text-sm font-medium focus-visible:outline-2 ${quiet}`}>
-          Every finished build
-          <CaretRight size={14} weight="bold" aria-hidden="true" />
-        </Link>
+      {(MORE[step] ?? []).length > 0 && (
+        <ul className={`divide-ink/8 divide-y ${quiet}`}>
+          {(MORE[step] ?? []).map((page) => (
+            <li key={page.href}>
+              <Link href={page.href} className="text-ink-soft hover:text-ink focus-visible:outline-ink flex min-h-12 items-center justify-between gap-3 rounded-md text-sm font-medium focus-visible:outline-2">
+                {page.label}
+                <CaretRight size={14} weight="bold" className="shrink-0" aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

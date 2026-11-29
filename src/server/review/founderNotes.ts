@@ -40,7 +40,7 @@ async function reviewNotes(email: string): Promise<FounderNote[]> {
     .orderBy(desc(previewReviews.reviewedAt))
     .limit(NOTES_READ);
   return rows.flatMap((row) =>
-    row.notes.map((note: ReviewNote) => ({ id: `review:${row.id}:${note.id}`, text: note.text, at: row.at, business: row.business, about: "Preview sent back", href: `/admin/sites/${row.businessId}` })),
+    row.notes.map((note: ReviewNote) => ({ id: `review:${row.id}:${note.id}`, text: note.text, at: row.at, business: row.business, about: "Preview sent back", href: `/admin/business/${row.businessId}` })),
   );
 }
 
@@ -52,7 +52,7 @@ async function spotCheckNotes(email: string): Promise<FounderNote[]> {
     .where(and(eq(spotChecks.reviewedBy, email), ne(spotChecks.note, "")))
     .orderBy(desc(spotChecks.reviewedAt))
     .limit(NOTES_READ);
-  return rows.map((row) => ({ id: `spot:${row.id}`, text: row.text, at: row.at ?? new Date(0), business: row.business, about: "Spot check", href: "/admin/setup/spot-checks" }));
+  return rows.map((row) => ({ id: `spot:${row.id}`, text: row.text, at: row.at ?? new Date(0), business: row.business, about: "Spot check", href: "/admin/settings#check" }));
 }
 
 /**

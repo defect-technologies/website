@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Expenses are on Money. */
+/** Expenses are in Settings. */
 export default function Moved() {
-  redirect("/admin/money");
+  redirect("/admin/settings?s=money");
 }

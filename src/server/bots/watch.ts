@@ -45,7 +45,7 @@ async function recordEach(bots: Bot[], action: string) {
 export async function watchBots(now = new Date()) {
   const checkIns = await lastCheckIns();
   const { stopped, recovered } = botWatchChanges(checkIns, await reportedBots(), now);
-  const botsPage = `${env.siteUrl()}/admin/setup/bots`;
+  const botsPage = `${env.siteUrl()}/admin/settings?s=connections`;
   if (stopped.length) {
     const email = stoppedEmail(stopped, checkIns, botsPage);
     await emailFounders(email.subject, email.body);

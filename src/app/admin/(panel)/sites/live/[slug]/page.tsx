@@ -1,13 +1,15 @@
 import { requireFounder } from "@/server/auth/session";
-import { ArrowLeft, ArrowSquareOut, EnvelopeSimple, UserSwitch, WarningCircle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowSquareOut, EnvelopeSimple, UserSwitch, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import OpenEditorButton from "@/components/admin/OpenEditorButton";
+import PathBar from "@/components/admin/shell/PathBar";
 import SiteEditors from "@/components/admin/SiteEditors";
 import SubmitButton from "@/components/admin/SubmitButton";
 import { TextField } from "@/components/admin/fields";
 import { Card, KeyValue, Notice, SectionHeading, StatusMark, When } from "@/components/admin/ui";
+import { businessPath, pipelinePath } from "@/lib/adminPaths";
 import { LINK_MINUTES, editorReady, linksReady } from "@/server/editor/signInLinks";
 import { clientSite, type ClientSiteRow } from "@/server/sites/clientSites";
 import { editorsOf } from "@/server/sites/siteEditors";
@@ -32,7 +34,7 @@ function facts(site: ClientSiteRow): [string, React.ReactNode][] {
     ],
     ["Slug", <span key="slug" className="font-mono">{site.slug}</span>],
     ["Repo", <span key="repo" className="font-mono">site-{site.slug}</span>],
-    ["Client", site.businessId ? <Link key="client" href={`/admin/sites/${site.businessId}`} className="underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{site.businessName}</Link> : "Not linked"],
+    ["Client", site.businessId ? <Link key="client" href={businessPath(site.businessId)} className="underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{site.businessName}</Link> : "Not linked"],
     ["Added", <span key="added">{site.createdBy}, <When date={site.createdAt} /></span>],
   ];
 }
@@ -80,9 +82,7 @@ export default async function SitePage({ params, searchParams }: Props) {
 
   return (
     <>
-      <Link href="/admin/sites?status=live" className="text-ink-soft hover:text-ink inline-flex w-fit items-center gap-1.5 text-sm">
-        <ArrowLeft size={16} aria-hidden="true" /> Sites
-      </Link>
+      <PathBar always crumbs={[{ label: "Pipeline", href: pipelinePath() }, { label: "Live", href: site.businessId ? businessPath(site.businessId) : pipelinePath("live") }]} />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="font-display text-5xl leading-none font-black break-words">{new URL(site.url).host}</h1>
         <OpenEditorButton slug={site.slug} label="Open editor" variant="solid" disabled={!editorReady()} />

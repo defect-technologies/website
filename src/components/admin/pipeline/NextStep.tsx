@@ -225,6 +225,22 @@ function expiredCard({ row }: StepContext): CardParts {
   };
 }
 
+/** Nothing puts this preview back: the runner tried and failed, so the site has to be built again. */
+function goneCard({ row, detail }: StepContext): CardParts {
+  const reason = detail.history.find((item) => item.text.startsWith("couldn't put an expired preview back up"))?.text.split(": ").slice(1).join(": ");
+  return {
+    say: "The preview is gone",
+    sub: (
+      <>
+        <p>It was deleted after {PREVIEW_DAYS_KEPT} days, and the runner could not put it back up. A new build draws new designs first.</p>
+        {reason && <p className="text-ink-faint line-clamp-3 text-sm">{reason}</p>}
+      </>
+    ),
+    actions: startNow(row.business, "Build it again"),
+    more: <NoteBuild business={row.business} label="Build with this note" />,
+  };
+}
+
 const SEND_SAY: Partial<Record<Cause, string>> = { send_blocked: "The email cannot go out", send_manual: "It waits for you to send", send_ready: "Approved. It goes out in work hours" };
 
 function sendCard({ row, queueItem, limitReached, outreach }: StepContext): CardParts {
@@ -394,9 +410,11 @@ const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardPa
   check_repair: checkCard,
   check_held: checkCard,
   check_waiting: checkCard,
+  check_gone: goneCard,
   check_expired: expiredCard,
   send_blocked: sendCard,
   send_manual: sendCard,
+  send_gone: goneCard,
   send_expired: expiredCard,
   send_ready: sendCard,
   emailed_opened: emailedCard,

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Critic settings are on Runner. */
+/** The critics are in the Build block of Settings. */
 export default function Moved() {
-  redirect("/admin/setup/bots");
+  redirect("/admin/settings#build");
 }

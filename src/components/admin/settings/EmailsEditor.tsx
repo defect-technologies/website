@@ -1,0 +1,169 @@
+"use client";
+
+import { CheckCircle, FloppyDisk, PaperPlaneTilt, Warning } from "@phosphor-icons/react";
+import { useActionState, useRef, useState, useTransition } from "react";
+import { saveEmailsAction, sendTestEmailAction, type SettingResult } from "@/app/admin/(panel)/settings/actions";
+import { fillTemplate, PLACEHOLDERS, type OutreachSettings, type Placeholder, type TemplateValues } from "@/lib/emailTemplate";
+import { Button } from "../../Button";
+import { controlClass, TextField } from "../fields";
+import Fold from "../Fold";
+import Letter from "../Letter";
+import Segmented from "../Segmented";
+import SubmitButton from "../SubmitButton";
+import { Notice } from "../ui";
+
+type Which = "first" | "follow" | "asked";
+
+const WHICH: { value: Which; label: string }[] = [
+  { value: "first", label: "First email" },
+  { value: "follow", label: "Follow-up" },
+  { value: "asked", label: "Asked us" },
+];
+
+const OPT_OUT = /no thanks|unsubscribe|opt out/i;
+
+/** What the law asks of every sales email, checked the way the send checks it: on the text with the address filled in. */
+function missingFrom(body: string, address: string): string[] {
+  const missing = [];
+  const filled = fillTemplate(body, { address });
+  if (address.trim() && !filled.includes(address.trim())) missing.push("The mailing address is not in this email. Put {address} in it.");
+  if (!OPT_OUT.test(body)) missing.push('This email does not say how to stop the emails. Add a line such as: Reply "no thanks" and we won\'t email again.');
+  return missing;
+}
+
+function LegalCheck({ body, address }: { body: string; address: string }) {
+  const missing = missingFrom(body, address);
+  if (missing.length === 0) {
+    return (
+      <p className="text-good flex items-center gap-1.5 text-sm font-medium">
+        <CheckCircle size={16} weight="fill" aria-hidden="true" />
+        The opt-out line and the address are there.
+      </p>
+    );
+  }
+  return (
+    <ul className="text-warn flex flex-col gap-1 text-sm font-medium">
+      {missing.map((problem) => (
+        <li key={problem} className="flex items-start gap-1.5">
+          <Warning size={16} weight="fill" className="mt-0.5 shrink-0" aria-hidden="true" />
+          {problem}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The email's text, with a button for each variable that drops it in where the cursor is. */
+function Body({ id, value, onChange }: { id: string; value: string; onChange: (next: string) => void }) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  const insert = (name: Placeholder) => {
+    const element = area.current;
+    const token = `{${name}}`;
+    const start = element?.selectionStart ?? value.length;
+    const end = element?.selectionEnd ?? value.length;
+    onChange(value.slice(0, start) + token + value.slice(end));
+    requestAnimationFrame(() => {
+      element?.focus();
+      element?.setSelectionRange(start + token.length, start + token.length);
+    });
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-sm font-medium">
+        Text
+      </label>
+      <textarea ref={area} id={id} value={value} onChange={(event) => onChange(event.target.value)} rows={10} className={`${controlClass} resize-y leading-relaxed`} />
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Put a variable in the text">
+        {(Object.keys(PLACEHOLDERS) as Placeholder[]).map((name) => (
+          <button
+            key={name}
+            type="button"
+            onClick={() => insert(name)}
+            aria-label={`Insert {${name}}: ${PLACEHOLDERS[name]}`}
+            title={PLACEHOLDERS[name]}
+            className="bg-paper-shade hover:bg-ink/10 focus-visible:outline-ink min-h-8 rounded-md px-2 font-mono text-sm focus-visible:outline-2"
+          >
+            {`{${name}}`}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TestButton({ subject, body }: { subject: string; body: string }) {
+  const [pending, startTransition] = useTransition();
+  const [result, setResult] = useState<SettingResult | null>(null);
+  const send = () => startTransition(async () => setResult(await sendTestEmailAction({ subject, body })));
+  return (
+    <>
+      <Button variant="soft" onClick={send} disabled={pending} aria-busy={pending} icon={<PaperPlaneTilt size={18} aria-hidden="true" />}>
+        Send me a test
+      </Button>
+      {result && (
+        <Notice tone={result.ok ? "good" : "bad"} className="basis-full">
+          {result.message}
+        </Notice>
+      )}
+    </>
+  );
+}
+
+type Props = { settings: OutreachSettings; sample: TemplateValues; sampleName: string };
+
+/**
+ * The three emails the admin writes from a template: the first email, the follow-up, and the one to a business that
+ * asked us. One of them shows at a time, and Save keeps all three with the sender's name and address.
+ */
+export default function EmailsEditor({ settings, sample, sampleName }: Props) {
+  const [state, action] = useActionState(saveEmailsAction, { ok: false, message: "" } as SettingResult);
+  const [which, setWhich] = useState<Which>("first");
+  const [subject, setSubject] = useState(settings.subject);
+  const [firstEmail, setFirstEmail] = useState(settings.firstEmail);
+  const [followUp, setFollowUp] = useState(settings.followUp);
+  const [requestSubject, setRequestSubject] = useState(settings.requestSubject);
+  const [requestEmail, setRequestEmail] = useState(settings.requestEmail);
+  const [senderName, setSenderName] = useState(settings.senderName);
+  const [address, setAddress] = useState(settings.mailingAddress);
+  const values = { ...sample, sender: senderName, address: address || "{address}" };
+
+  const EMAIL = {
+    first: { when: "It goes out after a site is approved.", subject, setSubject, body: firstEmail, setBody: setFirstEmail },
+    follow: { when: `It goes out ${settings.followUpAfterDays} days after the first email, if they did not reply. Its subject is the first subject with "Re:".`, subject: `Re: ${subject}`, setSubject: null, body: followUp, setBody: setFollowUp },
+    asked: { when: "It goes out from hello@defect.tech to a business that asked us, after its site is approved.", subject: requestSubject, setSubject: setRequestSubject, body: requestEmail, setBody: setRequestEmail },
+  }[which];
+
+  return (
+    <form action={action} className="flex max-w-2xl flex-col gap-5">
+      {/* Every email is saved together, so the two that don't show still go with the form. */}
+      <input type="hidden" name="subject" value={subject} />
+      <input type="hidden" name="firstEmail" value={firstEmail} />
+      <input type="hidden" name="followUp" value={followUp} />
+      <input type="hidden" name="requestSubject" value={requestSubject} />
+      <input type="hidden" name="requestEmail" value={requestEmail} />
+
+      <div className="flex flex-col gap-2">
+        <Segmented label="Which email" options={WHICH} value={which} onChange={setWhich} />
+        <p className="text-ink-soft text-sm text-pretty">{EMAIL.when}</p>
+      </div>
+      <TextField label="Subject" id="email-subject" value={EMAIL.subject} readOnly={!EMAIL.setSubject} onChange={(event) => EMAIL.setSubject?.(event.target.value)} className={EMAIL.setSubject ? "" : "text-ink-soft bg-paper-shade/50"} />
+      <Body id="email-body" value={EMAIL.body} onChange={EMAIL.setBody} />
+      <LegalCheck body={EMAIL.body} address={address} />
+      <Fold title={`Preview as ${sampleName} gets it`}>
+        <Letter subject={fillTemplate(EMAIL.subject, values)} template={EMAIL.body} values={values} />
+      </Fold>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField label="Sender name" name="senderName" value={senderName} onChange={(event) => setSenderName(event.target.value)} required />
+        <TextField label="Mailing address" name="mailingAddress" value={address} onChange={(event) => setAddress(event.target.value)} />
+      </div>
+      {state.message && <Notice tone={state.ok ? "good" : "bad"}>{state.message}</Notice>}
+      <div className="flex flex-wrap items-center gap-2">
+        <SubmitButton variant="solid" icon={<FloppyDisk size={18} aria-hidden="true" />}>
+          Save
+        </SubmitButton>
+        <TestButton subject={EMAIL.subject} body={EMAIL.body} />
+      </div>
+    </form>
+  );
+}

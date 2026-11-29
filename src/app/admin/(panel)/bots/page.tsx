@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Moved to Setup > Bots. */
+/** The bots are in Settings. */
 export default function Moved() {
-  redirect("/admin/setup/bots");
+  redirect("/admin/settings?s=connections");
 }

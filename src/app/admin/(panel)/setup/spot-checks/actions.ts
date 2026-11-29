@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
-import { saveSpotCheckReview, saveSpotCheckSettings, skipSpotCheck } from "@/server/spotChecks";
+import { saveSpotCheckReview, skipSpotCheck } from "@/server/spotChecks";
 
 const Rating = z.coerce.number().int().min(1).max(5);
 const Review = z.object({
@@ -39,17 +39,5 @@ export async function skipSpotCheckAction(form: FormData) {
   const founder = await requireFounder();
   const skipped = await skipSpotCheck(String(form.get("id") ?? ""), founder.email);
   if (skipped) await record(founder.email, "skipped a spot check", { businessId: skipped.businessId, detail: skipped.previewUrl });
-  revalidatePath("/admin", "layout");
-}
-
-const SettingsForm = z.object({ percent: z.coerce.number().min(0).max(100) });
-
-/** The share of finished previews picked for a spot check. */
-export async function saveSpotCheckSettingsAction(form: FormData) {
-  const founder = await requireFounder();
-  const parsed = SettingsForm.safeParse({ percent: form.get("percent") });
-  if (!parsed.success) return;
-  await saveSpotCheckSettings({ share: parsed.data.percent / 100 }, founder.email);
-  await record(founder.email, "changed spot check settings", { detail: `${parsed.data.percent}% of finished previews are picked` });
   revalidatePath("/admin", "layout");
 }

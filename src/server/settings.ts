@@ -18,3 +18,10 @@ export async function saveOutreachSettings(value: OutreachSettings, updatedBy: s
     .values({ key: OUTREACH_KEY, value, updatedBy, updatedAt: now })
     .onConflictDoUpdate({ target: settings.key, set: { value, updatedBy, updatedAt: now } });
 }
+
+/** Changes some of the outreach settings and keeps the rest as they are. */
+export async function updateOutreachSettings(patch: Partial<OutreachSettings>, updatedBy: string): Promise<OutreachSettings> {
+  const value = { ...(await outreachSettings()), ...patch };
+  await saveOutreachSettings(value, updatedBy);
+  return value;
+}

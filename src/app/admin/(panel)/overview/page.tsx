@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** The Overview's sheets moved to Businesses. */
+/** Every business is in Pipeline. */
 export default function Moved() {
-  redirect("/admin/sites");
+  redirect("/admin/pipeline");
 }

@@ -5,7 +5,9 @@ import BuildHistory, { SiteLink } from "@/components/admin/BuildHistory";
 import BuildProgress, { clockTime, minutesText } from "@/components/admin/BuildProgress";
 import LiveRefresh from "@/components/admin/overview/LiveRefresh";
 import { pageFrom } from "@/components/admin/Pager";
+import PathBar from "@/components/admin/shell/PathBar";
 import SubmitButton from "@/components/admin/SubmitButton";
+import { pipelinePath } from "@/lib/adminPaths";
 import { Card, PageHeader, Section, StatusMark, When } from "@/components/admin/ui";
 import { requestSentence, stepParts } from "@/lib/buildStatus";
 import { hiddenOutcomes } from "@/lib/previewJobs";
@@ -141,6 +143,7 @@ export default async function BuildsPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
+      <PathBar always crumbs={[{ label: "Pipeline", href: pipelinePath() }, { label: "Build", href: pipelinePath("build") }]} />
       <PageHeader title="Builds">
         <span className="text-ink-soft text-sm tabular-nums" title={`A build usually takes ${minutesText(status.minutes)}.`}>
           {day.built} of {day.settings.dailyCap} today

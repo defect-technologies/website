@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import EmptyState from "@/components/admin/EmptyState";
 import { BoardPicture, Letter } from "@/components/admin/designs/parts";
-import { Card, PageHeader, Section, When } from "@/components/admin/ui";
+import StepPageTop from "@/components/admin/shell/StepPageTop";
+import { Card, Section, When } from "@/components/admin/ui";
 import { type BoardDecision, pickAgreement } from "@/lib/boards";
 import { requireFounder } from "@/server/auth/session";
-import { boardsDecided, boardsWaiting, decisionsOf, type BoardWithLead } from "@/server/boards/store";
+import { boardsDecided, boardsToChoose, decisionsOf, type BoardWithLead } from "@/server/boards/store";
 import { claimNames } from "@/server/designers/claims";
 import { deciders } from "@/server/designers/people";
 
@@ -72,11 +73,11 @@ function Agreement({ decided }: { decided: BoardDecision[] }) {
 /** Every lead's three designs: the ones that wait for a founder first, then what was chosen. */
 export default async function DesignsPage() {
   await requireFounder();
-  const [waiting, decided] = await Promise.all([boardsWaiting(), boardsDecided()]);
+  const [waiting, decided] = await Promise.all([boardsToChoose(), boardsDecided()]);
   const [claimed, deciderOf] = await Promise.all([claimNames(waiting.map((board) => board.businessId)), deciders()]);
   return (
     <>
-      <PageHeader title="Designs" />
+      <StepPageTop title="Designs" step="design" />
       <Section title="Waiting for a choice" count={waiting.length}>
         {waiting.length ? (
           <ul className="grid gap-5 xl:grid-cols-2">

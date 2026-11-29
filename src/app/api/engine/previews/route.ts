@@ -33,5 +33,5 @@ export async function POST(request: Request) {
   const { slug, preview_url, problem, promote } = parsed.data;
   const recorded = await recordBuiltPreview({ slug, previewUrl: preview_url, problem, promote, actor: "preview builder" });
   if (!recorded.found) return NextResponse.json({ error: `No lead has the slug ${slug}. Import leads.csv first.` }, { status: 404 });
-  return NextResponse.json({ ok: true, admin: new URL(`/admin/sites/${recorded.businessId}`, env.siteUrl()).toString() });
+  return NextResponse.json({ ok: true, admin: new URL(`/admin/business/${recorded.businessId}`, env.siteUrl()).toString() });
 }

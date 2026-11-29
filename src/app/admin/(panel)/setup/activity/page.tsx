@@ -1,18 +1,6 @@
-import { requireFounder } from "@/server/auth/session";
-import type { Metadata } from "next";
-import ActivitySheet from "@/components/admin/overview/ActivitySheet";
-import { PageHeader } from "@/components/admin/ui";
-import { recentActivity } from "@/server/overview";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Activity log" };
-
-export default async function ActivityPage() {
-  await requireFounder();
-  const rows = await recentActivity();
-  return (
-    <>
-      <PageHeader title="Activity log" />
-      <ActivitySheet rows={rows} />
-    </>
-  );
+/** The activity log is a section of Settings. */
+export default function Moved() {
+  redirect("/admin/settings?s=activity");
 }
