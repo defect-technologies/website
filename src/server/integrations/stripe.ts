@@ -8,6 +8,7 @@ import { db } from "../db/client";
 import { businesses, clientSites, messages, settings, type Business } from "../db/schema";
 import { env } from "../env";
 import { advanceStage, businessById } from "../leads/businesses";
+import { ensurePriceArm } from "../leads/priceArm";
 import { openPortal } from "../sites/clientSites";
 import { sendWelcome } from "../onboarding/welcome";
 import { stagesBefore } from "@/lib/stages";
@@ -218,7 +219,10 @@ async function monthlyPriceFor(dollars: number): Promise<string> {
   return price.id;
 }
 
-/** The monthly price a lead signs up at: its price arm, or our regular price for a lead without one. */
+/**
+ * The monthly price a lead signs up at: its price arm. Every lead with a preview has one (set before its first build),
+ * and checkout sets it the same way if it is missing, so the regular price here is never what a lead is charged.
+ */
 export function monthlyPriceOf(business: Business) {
   return business.priceArm ?? REGULAR_MONTHLY_PRICE;
 }
@@ -232,7 +236,7 @@ export async function startWelcomeCheckout(business: Business, returnUrl: string
   const created = await stripePost<{ client_secret: string }>("/checkout/sessions", {
     ui_mode: "embedded_page",
     mode: "subscription",
-    "line_items[0][price]": await monthlyPriceFor(monthlyPriceOf(business)),
+    "line_items[0][price]": await monthlyPriceFor((await ensurePriceArm(business)).priceArm),
     "line_items[0][quantity]": "1",
     client_reference_id: business.id,
     allow_promotion_codes: "true",

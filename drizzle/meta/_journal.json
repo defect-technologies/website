@@ -211,6 +211,13 @@
       "when": 1795996191889,
       "tag": "0029_business_name_confirmed",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795996427646,
+      "tag": "0030_price_arm_before_first_build",
+      "breakpoints": true
     }
   ]
 }

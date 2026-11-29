@@ -22,6 +22,7 @@ import { choiceForJob, choiceWaitsFor, countBoardsWaiting, newestBoardFor, noteB
 import { inspoForRunner } from "../boards/inspo";
 import { brandFilesFor } from "../leads/brandFiles";
 import { buildBrief } from "../leads/buildCommand";
+import { ensurePriceArm, type PricedLead } from "../leads/priceArm";
 import { welcomeLink } from "../outreach/compose";
 import { updateBusiness } from "../leads/businesses";
 import { BuildName, withBuildName } from "./naming";
@@ -120,7 +121,7 @@ const OWNER_HAS_SEEN: Business["stage"][] = ["sent", "clicked", "replied", "paid
  * site as it is, and `repairNotes` are the founder's notes it pictures before and after. A founder's choice is always
  * built, so its job is never a repair.
  */
-function jobPayload(job: PreviewJob, lead: Business, checkoutUrl: string, files: { brand: BrandFile[]; inspo: Inspo[] }, boards: { on: boolean; choice: BoardChoice | null; redraw: BoardRedraw | null }, repair: { on: boolean; notes: RepairNotes | null }) {
+function jobPayload(job: PreviewJob, lead: PricedLead, checkoutUrl: string, files: { brand: BrandFile[]; inspo: Inspo[] }, boards: { on: boolean; choice: BoardChoice | null; redraw: BoardRedraw | null }, repair: { on: boolean; notes: RepairNotes | null }) {
   return {
     job: { id: job.id, attempt: job.attempts, note: job.note, kind: job.kind },
     ...(job.kind === "preview" && boards.on ? { boards: true } : {}),
@@ -134,7 +135,7 @@ function jobPayload(job: PreviewJob, lead: Business, checkoutUrl: string, files:
       businessName: lead.businessName,
       website: lead.website,
       brief: buildBrief(lead),
-      priceArm: lead.priceArm ?? 59,
+      priceArm: lead.priceArm,
       // The preview the owner has been shown, once one was sent: their notes are changes to it, not a new design.
       ownerPreviewUrl: OWNER_HAS_SEEN.includes(lead.stage) ? lead.previewUrl : "",
       checkoutUrl,
@@ -264,7 +265,7 @@ export async function claimNext(key: BotKey, request: Request) {
   const limits = await limitsNow();
   const job = await claimWork(runnerName, search, limits);
   if (!job) return idle(await whyIdle(limits));
-  const lead = await leadForJob(job);
+  const lead = await ensurePriceArm(await leadForJob(job));
   await record(ACTOR, CLAIMED[job.kind as JobKind], { businessId: lead.id, detail: `${runnerName}, attempt ${job.attempts}` });
   const { boards, repair } = await designAndRepairFor(job, lead);
   // A client who has paid already has their plan, so their previews carry no "Make it live" button.

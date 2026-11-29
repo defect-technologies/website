@@ -12,9 +12,13 @@ export function buildBrief(business: Business): string {
   return business.website ? "" : JSON.stringify({ businessName: business.businessName, about: business.brief });
 }
 
-/** What to run in core/engine to build this lead's preview at its price, and report it back here. */
-export function buildCommand(business: Business): string {
-  const price = business.priceArm ?? 59;
+/**
+ * What to run in core/engine to build this lead's preview at its price, and report it back here. A lead with no price
+ * yet gets one when a build is queued, so it has no command until then.
+ */
+export function buildCommand(business: Business): string | null {
+  const price = business.priceArm;
+  if (!price) return null;
   const source = business.website ? shellQuote(business.website) : `--brief ${shellQuote(buildBrief(business))}`;
   return [
     `PRICE=${price}`,
