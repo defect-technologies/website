@@ -11,6 +11,7 @@ import { advanceStage, businessById } from "../leads/businesses";
 import { ensurePriceArm } from "../leads/priceArm";
 import { openPortal } from "../sites/clientSites";
 import { sendWelcome } from "../onboarding/welcome";
+import { flagPaidStepFailed, flagUnlaunchedClients, tellFoundersOfPayment } from "../alerts/money";
 import { stagesBefore } from "@/lib/stages";
 import { getJson, integration, OUTSIDE_CALL_TIMEOUT_MS } from "./result";
 
@@ -19,13 +20,15 @@ const SYNC_KEY = "sync.stripe";
 
 type Price = { unit_amount: number | null; recurring: { interval: "month" | "year" } | null };
 type Subscription = { id: string; customer: string; items: { data: { price: Price; quantity?: number }[] } };
+/** A checkout's subscription, expanded: Stripe creates it the moment the checkout completes. */
+type CreatedSubscription = { id: string; created: number };
 type CheckoutSession = {
   id: string;
   created: number;
   status: "open" | "complete" | "expired";
   client_reference_id: string | null;
   customer: string | null;
-  subscription: string | null;
+  subscription: string | CreatedSubscription | null;
   amount_total: number | null;
   customer_details: { email: string | null } | null;
 };
@@ -93,9 +96,20 @@ async function finishPaidFollowUps(business: Business, ownerEmail: string) {
     try {
       await run();
     } catch (error) {
-      await record("stripe sync", `paid follow-up failed: ${name}`, { businessId: business.id, detail: (error as Error).message, priority: "urgent" });
+      await record("stripe sync", `paid follow-up failed: ${name}`, { businessId: business.id, detail: (error as Error).message });
+      await flagPaidStepFailed(business, name, error as Error);
     }
   }
+}
+
+const subscriptionIdOf = ({ subscription }: CheckoutSession) => (typeof subscription === "string" ? subscription : (subscription?.id ?? null));
+
+/**
+ * When the checkout completed. A session records only when it opened, so this is when Stripe created its subscription,
+ * which happens on completion. Without one, it is the moment we saw it complete.
+ */
+export function completedAt({ subscription }: Pick<CheckoutSession, "subscription">, now = new Date()): Date {
+  return subscription && typeof subscription === "object" ? new Date(subscription.created * 1000) : now;
 }
 
 /**
@@ -108,10 +122,10 @@ async function markPaid(session: CheckoutSession, business: Business) {
   const claimed = await (await db())
     .update(businesses)
     .set({
-      paidAt: new Date(session.created * 1000),
+      paidAt: completedAt(session),
       plan: planFor(session.amount_total),
       stripeCustomerId: session.customer,
-      stripeSubscriptionId: session.subscription,
+      stripeSubscriptionId: subscriptionIdOf(session),
       // The welcome page asks for the account email before checkout, so the payer's email is the owner's.
       ownerEmail: payerEmail || business.ownerEmail,
       updatedAt: new Date(),
@@ -120,6 +134,7 @@ async function markPaid(session: CheckoutSession, business: Business) {
     .returning({ id: businesses.id });
   if (claimed.length === 0) return;
   await record("stripe sync", "paid", { businessId: business.id, detail: planFor(session.amount_total) });
+  await tellFoundersOfPayment(business, planFor(session.amount_total));
   await finishPaidFollowUps(business, payerEmail || business.ownerEmail);
 }
 
@@ -171,7 +186,7 @@ async function completedCheckoutsSince(since: number): Promise<CheckoutSession[]
   for (;;) {
     const cursor = startingAfter ? `&starting_after=${startingAfter}` : "";
     const page = await stripe<{ data: CheckoutSession[]; has_more: boolean }>(
-      `/checkout/sessions?status=complete&limit=${CHECKOUT_PAGE_SIZE}&created[gte]=${since - CHECKOUT_LOOKBACK_SECONDS}${cursor}`,
+      `/checkout/sessions?status=complete&limit=${CHECKOUT_PAGE_SIZE}&created[gte]=${since - CHECKOUT_LOOKBACK_SECONDS}&expand[]=data.subscription${cursor}`,
     );
     sessions.push(...page.data);
     const last = page.data.at(-1);
@@ -205,7 +220,8 @@ export function syncPayments() {
     for (const session of data) if (await recordCheckout(session, all)) matched += 1;
     await saveSync(startedAt);
     const recovered = await recoverPaidFollowUps();
-    return { checkouts: data.length, newClients: matched, recovered };
+    const lateLaunches = await flagUnlaunchedClients();
+    return { checkouts: data.length, newClients: matched, recovered, lateLaunches };
   });
 }
 
@@ -255,7 +271,7 @@ export async function startWelcomeCheckout(business: Business, returnUrl: string
 /** Where a welcome-page checkout stands once Stripe sends the owner back, recording the payment if it went through. */
 export async function finishWelcomeCheckout(sessionId: string, business: Business): Promise<CheckoutSession["status"] | "unknown"> {
   if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId) || !env.stripeKey()) return "unknown";
-  const session = await stripe<CheckoutSession>(`/checkout/sessions/${sessionId}`).catch(() => null);
+  const session = await stripe<CheckoutSession>(`/checkout/sessions/${sessionId}?expand[]=subscription`).catch(() => null);
   if (!session || session.client_reference_id !== business.id) return "unknown";
   if (session.status === "complete" && !business.paidAt) await markPaid(session, business);
   return session.status;

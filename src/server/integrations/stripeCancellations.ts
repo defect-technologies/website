@@ -5,12 +5,15 @@ import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses } from "../db/schema";
 import { env } from "../env";
+import { flagCancellation, flagPastDueClients } from "../alerts/money";
 import { integration } from "./result";
 import { stripe } from "./stripe";
 
 type ListedSubscription = SubscriptionCancelState & { id: string };
 
 const PAGE_SIZE = 100;
+/** Stripe's statuses for a plan whose last charge failed. */
+const PAST_DUE = ["past_due", "unpaid"];
 
 async function everySubscription(): Promise<Map<string, ListedSubscription>> {
   const found = new Map<string, ListedSubscription>();
@@ -32,7 +35,7 @@ export function syncCancellations() {
   return integration({ STRIPE_API_KEY: env.stripeKey() }, async () => {
     const database = await db();
     const clients = await database
-      .select({ id: businesses.id, subscriptionId: businesses.stripeSubscriptionId, cancelledAt: businesses.cancelledAt })
+      .select({ id: businesses.id, businessName: businesses.businessName, slug: businesses.slug, subscriptionId: businesses.stripeSubscriptionId, cancelledAt: businesses.cancelledAt })
       .from(businesses)
       .where(isNotNull(businesses.stripeSubscriptionId));
     if (!clients.length) return { changed: 0 };
@@ -45,8 +48,11 @@ export function syncCancellations() {
       if (sameMoment(next, client.cancelledAt)) continue;
       await database.update(businesses).set({ cancelledAt: next, updatedAt: new Date() }).where(eq(businesses.id, client.id));
       await record("stripe sync", next ? "client cancelled" : "client resumed their plan", { businessId: client.id });
+      if (next) await flagCancellation(client);
       changed += 1;
     }
-    return { changed };
+    const pastDue = clients.filter((client) => PAST_DUE.includes(subscriptions.get(client.subscriptionId ?? "")?.status ?? ""));
+    await flagPastDueClients(pastDue, clients.filter((client) => !pastDue.includes(client)).map((client) => client.id));
+    return { changed, pastDue: pastDue.length };
   });
 }

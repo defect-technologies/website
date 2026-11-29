@@ -49,7 +49,8 @@ async function alreadyWelcomed(business: Business) {
 
 /**
  * Sent once, right after Stripe reports the checkout, and never again for a business that has the email on record.
- * It always comes from the studio inbox, where the Onboarding bot follows up. A failure raises a flag, and the next sync tries again.
+ * It always comes from the studio inbox, where the Onboarding bot follows up. A failure is thrown to the payment's
+ * follow-ups, which flag it for the founders, and the next sync tries again.
  */
 export async function sendWelcome(business: Business, to: string) {
   if (await alreadyWelcomed(business)) return;
@@ -75,6 +76,7 @@ export async function sendWelcome(business: Business, to: string) {
     });
     await record("stripe sync", "sent welcome email", { businessId: business.id, detail: to });
   } catch (error) {
-    await record("stripe sync", "welcome email failed", { businessId: business.id, detail: (error as Error).message, priority: "urgent" });
+    await record("stripe sync", "welcome email failed", { businessId: business.id, detail: (error as Error).message });
+    throw error;
   }
 }
