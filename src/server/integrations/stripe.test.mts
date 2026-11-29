@@ -132,6 +132,17 @@ describe("syncPayments", () => {
     assert.equal((await welcomesOf(lead.id)).length, 1);
   });
 
+  it("puts the plan's price, its monthly renewal and how to cancel in the welcome email", async () => {
+    const lead = await addLead({ priceArm: 79 });
+    checkoutPages = [[{ id: "cs_1", created: nowSeconds(), reference: lead.id }]];
+
+    await syncPayments();
+
+    const [welcome] = await welcomesOf(lead.id);
+    assert.match(welcome.body, /\$79 a month and renews every month until you cancel/);
+    assert.match(welcome.body, /cancel online anytime from Billing in your portal: \S+\/portal\/billing/);
+  });
+
   it("reads every page of completed checkouts before moving on", async () => {
     const first = await addLead();
     const second = await addLead();

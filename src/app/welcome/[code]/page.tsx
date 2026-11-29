@@ -19,7 +19,7 @@ import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
 import type { Business } from "@/server/db/schema";
 import { env } from "@/server/env";
 import { freeLaunchAddress, launchDomainOf } from "@/server/integrations/domain";
-import { monthlyPriceOf } from "@/server/integrations/stripe";
+import { monthlyPriceOf } from "@/server/leads/priceArm";
 import { businessByLinkCode } from "@/server/leads/businesses";
 
 /** The metadata and the page both need this row; one request reads it once. */
@@ -89,7 +89,7 @@ function CheckoutArea({ business, code }: { business: Business; code: string }) 
       </Notice>
     );
   }
-  return <PlanCheckout code={code} publishableKey={publishableKey} suggestedEmail={business.ownerEmail || business.email} />;
+  return <PlanCheckout code={code} publishableKey={publishableKey} suggestedEmail={business.ownerEmail || business.email} monthlyPrice={monthlyPriceOf(business)} />;
 }
 
 export default async function WelcomePage({ params }: Props) {

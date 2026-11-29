@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
 import { PRICE_ARMS, type PriceArm } from "@/lib/stages";
 import { record } from "../activity";
 import { db } from "../db/client";
@@ -45,4 +46,12 @@ export async function ensurePriceArm(lead: Business): Promise<PricedLead> {
   const [current] = await (await db()).select().from(businesses).where(eq(businesses.id, lead.id));
   if (!current || !isPriced(current)) throw new Error(`Couldn't set a price for lead ${lead.id}.`);
   return current;
+}
+
+/**
+ * The monthly price a lead signs up at: its price arm. Every lead with a preview has one (set before its first build),
+ * and checkout sets it the same way if it is missing, so the regular price here is never what a lead is charged.
+ */
+export function monthlyPriceOf(business: Business) {
+  return business.priceArm ?? REGULAR_MONTHLY_PRICE;
 }

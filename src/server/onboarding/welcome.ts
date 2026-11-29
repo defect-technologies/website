@@ -4,6 +4,7 @@ import { record } from "../activity";
 import { db } from "../db/client";
 import { messages, type Business } from "../db/schema";
 import { env } from "../env";
+import { monthlyPriceOf } from "../leads/priceArm";
 import { connectedMailboxes, deliver } from "../mail/outbox";
 import { TEAM_SIGNATURE_TEXT, withTeamSignatureHtml } from "../mail/teamSignature";
 
@@ -19,6 +20,12 @@ export async function studioMailboxId() {
   return studio.id;
 }
 
+/** The plan's terms, as the checkout page said them: the price, that it renews each month, and how to cancel. */
+function planTerms(business: Business) {
+  const billing = new URL("/portal/billing", env.siteUrl()).toString();
+  return `Your plan is $${monthlyPriceOf(business)} a month and renews every month until you cancel. You can cancel online anytime from Billing in your portal: ${billing}`;
+}
+
 function welcomeBody(business: Business) {
   const portal = new URL(`/portal/sign-in?site=${encodeURIComponent(business.slug)}`, env.siteUrl()).toString();
   return [
@@ -29,6 +36,8 @@ function welcomeBody(business: Business) {
     `Your portal is ready: ${portal}`,
     "",
     "Sign in with this email address to see each step to putting your new website live, including connecting your domain. It's also where you'll manage your plan.",
+    "",
+    planTerms(business),
     "",
     "Someone from the Defect Technologies team will email you soon about anything you'd like changed.",
     "",

@@ -1,7 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { and, eq, gte, inArray, isNotNull, isNull, lt } from "drizzle-orm";
-import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
 import { keptFor } from "@/lib/keptFor";
 import { record } from "../activity";
 import { db } from "../db/client";
@@ -233,14 +232,6 @@ async function monthlyPriceFor(dollars: number): Promise<string> {
   const price = data.find((candidate) => candidate.unit_amount === dollars * 100 && candidate.recurring?.interval === "month");
   if (!price) throw new Error(`Stripe has no active $${dollars} monthly price.`);
   return price.id;
-}
-
-/**
- * The monthly price a lead signs up at: its price arm. Every lead with a preview has one (set before its first build),
- * and checkout sets it the same way if it is missing, so the regular price here is never what a lead is charged.
- */
-export function monthlyPriceOf(business: Business) {
-  return business.priceArm ?? REGULAR_MONTHLY_PRICE;
 }
 
 /**
