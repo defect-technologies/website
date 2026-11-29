@@ -1,5 +1,6 @@
 import "server-only";
 import { asClause, fillTemplate, offerSentence, unfilledPlaceholders, type OutreachSettings, type TemplateValues } from "@/lib/emailTemplate";
+import { coldSenderFor, type ColdMailbox } from "@/lib/coldSender";
 import { replySubject } from "@/lib/emailLinks";
 import { PREVIEW_DAYS_KEPT } from "@/lib/previewJobs";
 import type { Business } from "../db/schema";
@@ -60,8 +61,11 @@ export function composeSubject(kind: EmailKind, business: Business, settings: Ou
   return fillTemplate(settings.subject, templateValues(business, settings));
 }
 
-/** Who can't be emailed (opted-out addresses and domains), and which leads' previews the cleanup has deleted. */
-export type SendContext = { blocked: Set<string>; expired: Set<string> };
+/**
+ * Who can't be emailed (opted-out addresses and domains), which leads' previews the cleanup has deleted, and the
+ * connected inboxes a cold email could go out from (null on a laptop with no inbox, where mail is only recorded).
+ */
+export type SendContext = { blocked: Set<string>; expired: Set<string>; mailboxes: ColdMailbox[] | null };
 
 /** fixedByEditing marks what the founder covers by writing the email themselves: the address and the problem line. */
 type Check = { failed: (b: Business, s: OutreachSettings, context: SendContext) => boolean; fix: string; coldOnly?: boolean; fixedByEditing?: boolean };
@@ -90,8 +94,16 @@ type CheckOptions = { kind?: EmailKind; edited?: boolean };
 
 const applies = (check: Check, { kind = "first", edited = false }: CheckOptions) => !(kind === "requested" && check.coldOnly) && !(edited && check.fixedByEditing);
 
+/** Why no inbox may send this cold email, or null when one may. A request email goes from hello@ and needs none. */
+function coldSenderProblem(business: Business, { mailboxes }: SendContext, kind: EmailKind): string | null {
+  if (kind === "requested" || !mailboxes) return null;
+  return coldSenderFor(mailboxes, kind === "follow_up" ? business.mailboxId : null).problem ?? null;
+}
+
 export function failingChecks(business: Business, settings: OutreachSettings, context: SendContext, options: CheckOptions = {}): string[] {
-  return CHECKS.filter((check) => applies(check, options) && check.failed(business, settings, context)).map((check) => check.fix);
+  const failing = CHECKS.filter((check) => applies(check, options) && check.failed(business, settings, context)).map((check) => check.fix);
+  const sender = coldSenderProblem(business, context, options.kind ?? "first");
+  return sender ? [...failing, sender] : failing;
 }
 
 export function blockers(business: Business, settings: OutreachSettings, context: SendContext, body: string, options: CheckOptions = {}): string[] {

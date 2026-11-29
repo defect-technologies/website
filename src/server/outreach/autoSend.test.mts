@@ -21,13 +21,16 @@ mock.module("next/headers", { namedExports: { cookies: async () => ({}) } });
 mock.module("next/cache", { namedExports: { revalidatePath: () => {} } });
 
 let sentTo: string[] = [];
+async function recordDelivery(compose: (from: null) => { to: string; from: { email: string }; subject: string; body: string }) {
+  const email = compose(null);
+  sentTo.push(email.to);
+  return { gmailId: `g-${sentTo.length}`, threadId: `t-${sentTo.length}`, headerMessageId: `<${sentTo.length}@x>`, mailbox: null, email };
+}
 mock.module("../mail/outbox", {
   namedExports: {
-    deliver: async (compose: (from: null) => { to: string; from: { email: string }; subject: string; body: string }) => {
-      const email = compose(null);
-      sentTo.push(email.to);
-      return { gmailId: `g-${sentTo.length}`, threadId: `t-${sentTo.length}`, headerMessageId: `<${sentTo.length}@x>`, mailbox: null, email };
-    },
+    deliver: recordDelivery,
+    deliverCold: recordDelivery,
+    coldMailboxes: async () => null,
     connectedMailboxes: async () => [],
     sendingMailbox: async () => null,
     NoSendingInbox: class extends Error {},

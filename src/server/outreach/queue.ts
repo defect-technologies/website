@@ -5,6 +5,7 @@ import type { OutreachSettings, TemplateValues } from "@/lib/emailTemplate";
 import { db } from "../db/client";
 import { businesses, messages, type Business } from "../db/schema";
 import { blockedContacts } from "../leads/businesses";
+import { coldMailboxes } from "../mail/outbox";
 import { outreachSettings } from "../settings";
 import { requestThreads } from "../inbound/threads";
 import { PACIFIC_MIDNIGHT } from "./pacificDay";
@@ -91,8 +92,8 @@ function toItem(kind: EmailKind, business: Business, { settings, send, firstSubj
 
 export async function outreachQueue() {
   const settings = await outreachSettings();
-  const [ready, due, blocked, sent, expired] = await Promise.all([readyForFirstEmail(), dueForFollowUp(settings), blockedContacts(), sentToday(), everyExpiredPreview()]);
-  const send = { blocked, expired };
+  const [ready, due, blocked, sent, expired, mailboxes] = await Promise.all([readyForFirstEmail(), dueForFollowUp(settings), blockedContacts(), sentToday(), everyExpiredPreview(), coldMailboxes()]);
+  const send = { blocked, expired, mailboxes };
   const requested = ready.filter((b) => firstKindFor(b) === "requested");
   const [subjects, threads] = await Promise.all([firstSubjects(due.map((b) => b.id)), requestThreads(requested.map((b) => b.id))]);
   return {
