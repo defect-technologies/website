@@ -45,40 +45,6 @@ export function Term({ children }: { children: ReactNode }) {
   return <strong>&ldquo;{children}&rdquo;</strong>;
 }
 
-/** A disclosure table. On a phone it scrolls sideways, and the clipped column shows there's more. */
-export function Table({ caption, head, rows }: { caption: string; head: string[]; rows: ReactNode[][] }) {
-  return (
-    <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <table className="w-full min-w-[40rem] border-collapse text-left text-sm leading-normal">
-        <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr className="border-ink border-b-2">
-            {head.map((label) => (
-              <th key={label} scope="col" className="py-2 pr-4 align-bottom font-semibold">
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-ink/10 divide-y">
-          {rows.map((cells, row) => (
-            <tr key={row}>
-              {cells.map((cell, column) => {
-                const Cell = column === 0 ? "th" : "td";
-                return (
-                  <Cell key={column} scope={column === 0 ? "row" : undefined} className={`py-3 pr-4 align-top ${column === 0 ? "font-semibold" : "text-ink-soft"}`}>
-                    {cell}
-                  </Cell>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 /** Sections are numbered, as a contract's are, so they can be cited. */
 const sectionLabel = (section: LegalSection, index: number) => `${index + 1}. ${section.title}`;
 
