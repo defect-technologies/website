@@ -15,6 +15,9 @@ import { getJson, integration, OUTSIDE_CALL_TIMEOUT_MS } from "./result";
 
 const API = "https://api.stripe.com/v1";
 const SYNC_KEY = "sync.stripe";
+const CHECKOUT_SESSION_ID = /^cs_[A-Za-z0-9_]+$/;
+/** The checkout's metadata key that holds when the owner agreed to the Terms of Service. */
+export const TERMS_ACCEPTED_KEY = "terms_accepted_at";
 
 type Price = { unit_amount: number | null; recurring: { interval: "month" | "year" } | null };
 type Subscription = { id: string; customer: string; items: { data: { price: Price; quantity?: number }[] } };
@@ -224,13 +227,14 @@ export function monthlyPriceOf(business: Business) {
 }
 
 /**
- * A checkout for the welcome page, embedded in it, tagged with the lead's ID so the payment is
- * matched back to it. The account email the owner chose fills Stripe's email field, and a code that makes it free skips the card. Returns the client secret the page mounts Stripe's form with.
+ * A checkout for the welcome page, tagged with the lead's ID so the payment is matched back to it. The page draws the
+ * form itself around Stripe's card fields, so the email, the terms box and the promo code are the page's own. A code
+ * that makes it free skips the card. Returns the client secret the page loads the checkout with.
  */
-export async function startWelcomeCheckout(business: Business, returnUrl: string, accountEmail: string): Promise<string> {
+export async function startWelcomeCheckout(business: Business, returnUrl: string): Promise<string> {
   if (!env.stripeKey()) throw new Error("STRIPE_API_KEY isn't set.");
   const created = await stripePost<{ client_secret: string }>("/checkout/sessions", {
-    ui_mode: "embedded_page",
+    ui_mode: "elements",
     mode: "subscription",
     "line_items[0][price]": await monthlyPriceFor(monthlyPriceOf(business)),
     "line_items[0][quantity]": "1",
@@ -238,19 +242,25 @@ export async function startWelcomeCheckout(business: Business, returnUrl: string
     allow_promotion_codes: "true",
     payment_method_collection: "if_required",
     "excluded_payment_method_types[0]": "klarna",
-    "consent_collection[terms_of_service]": "required",
-    "custom_text[terms_of_service_acceptance][message]": `I agree to the [Terms of Service](${new URL("/terms", env.siteUrl())}).`,
     "subscription_data[metadata][lead_id]": business.id,
     return_url: returnUrl,
-    customer_email: accountEmail,
   });
   if (!created.ok) throw new Error(`Stripe refused the checkout: ${created.body.error?.message ?? "no reason given"}`);
   return created.body.client_secret;
 }
 
+/** The owner ticked the terms box: the time goes in the checkout's metadata, as the record of it. */
+export async function recordTermsAccepted(sessionId: string, business: Business, acceptedAt = new Date()): Promise<void> {
+  if (!CHECKOUT_SESSION_ID.test(sessionId)) throw new Error("That isn't a checkout.");
+  const session = await stripe<CheckoutSession>(`/checkout/sessions/${sessionId}`);
+  if (session.client_reference_id !== business.id) throw new Error("That checkout is for another business.");
+  const updated = await stripePost<object>(`/checkout/sessions/${sessionId}`, { [`metadata[${TERMS_ACCEPTED_KEY}]`]: acceptedAt.toISOString() });
+  if (!updated.ok) throw new Error(`Stripe didn't keep the terms answer: ${updated.body.error?.message ?? "no reason given"}`);
+}
+
 /** Where a welcome-page checkout stands once Stripe sends the owner back, recording the payment if it went through. */
 export async function finishWelcomeCheckout(sessionId: string, business: Business): Promise<CheckoutSession["status"] | "unknown"> {
-  if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId) || !env.stripeKey()) return "unknown";
+  if (!CHECKOUT_SESSION_ID.test(sessionId) || !env.stripeKey()) return "unknown";
   const session = await stripe<CheckoutSession>(`/checkout/sessions/${sessionId}`).catch(() => null);
   if (!session || session.client_reference_id !== business.id) return "unknown";
   if (session.status === "complete" && !business.paidAt) await markPaid(session, business);
