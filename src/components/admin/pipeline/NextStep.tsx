@@ -1,5 +1,4 @@
 import { ArrowCounterClockwise, ArrowLineUp, ArrowRight, ArrowsClockwise, ArrowUUpLeft, Eye, Globe, Hammer, PaperPlaneTilt, RocketLaunch, WarningCircle, XCircle } from "@phosphor-icons/react/dist/ssr";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { putBackAction, retryBuildAction } from "@/app/admin/(panel)/pipeline/actions";
 import { approvePreviewAction, launchSiteAction, requestPreviewAction, runNextAction, settleAbandonedJobAction } from "@/app/admin/(panel)/sites/actions";
@@ -21,6 +20,7 @@ import QueueCard from "../QueueCard";
 import SubmitButton from "../SubmitButton";
 import { StatusMark, When } from "../ui";
 import SendNow from "./SendNow";
+import AdminLink from "@/components/admin/shell/AdminLink";
 
 /** Everything a card may need about the open business, read once by the panel. */
 export type StepContext = {
@@ -197,10 +197,10 @@ function checkCard({ row }: StepContext): CardParts {
     sub: "You approve it, or you send notes to the builder. The first email goes out only after an approval.",
     actions: (
       <>
-        <Link href={`/admin/review?id=${business.id}`} className={buttonClasses("solid")}>
+        <AdminLink href={`/admin/review?id=${business.id}`} className={buttonClasses("solid")}>
           Check the site
           <ArrowRight size={18} aria-hidden="true" />
-        </Link>
+        </AdminLink>
         <PreviewLink business={business} />
       </>
     ),
@@ -415,10 +415,10 @@ const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardPa
     say: "Three designs wait for you",
     sub: "The runner builds the one that you choose.",
     actions: row.boardId && (
-      <Link href={`/admin/designs/${row.boardId}`} className={buttonClasses("solid")}>
+      <AdminLink href={`/admin/designs/${row.boardId}`} className={buttonClasses("solid")}>
         Choose a design
         <ArrowRight size={18} aria-hidden="true" />
-      </Link>
+      </AdminLink>
     ),
   }),
   design_drawing: (context) => buildInWork(context, true),

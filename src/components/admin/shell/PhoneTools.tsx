@@ -1,11 +1,11 @@
 "use client";
 
 import { GearSix, MagnifyingGlass, X } from "@phosphor-icons/react";
-import Link from "next/link";
 import { useState } from "react";
 import { buttonClasses, Button } from "../../Button";
 import SearchBox from "../SearchBox";
 import { SETTINGS_HREF } from "./tabs";
+import AdminLink from "@/components/admin/shell/AdminLink";
 
 /** Search and Settings on a phone, where no sidebar holds them. Search opens its box below the page's title. */
 export default function PhoneTools({ settings = true }: { settings?: boolean }) {
@@ -17,10 +17,10 @@ export default function PhoneTools({ settings = true }: { settings?: boolean }) 
           {searching ? "Close" : "Search"}
         </Button>
         {settings && (
-          <Link href={SETTINGS_HREF} className={buttonClasses("soft", "sm")}>
+          <AdminLink href={SETTINGS_HREF} className={buttonClasses("soft", "sm")}>
             <GearSix size={16} aria-hidden="true" />
             Settings
-          </Link>
+          </AdminLink>
         )}
       </div>
       {searching && (

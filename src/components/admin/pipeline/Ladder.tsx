@@ -1,8 +1,10 @@
-import { CaretRight } from "@phosphor-icons/react/dist/ssr";
-import Link from "next/link";
+"use client";
+
+import { CaretRight } from "@phosphor-icons/react";
 import { pipelinePath } from "@/lib/adminPaths";
 import { STEP_LABEL, type LadderStep, type Step } from "@/lib/ladder";
 import type { LadderRow } from "@/server/pipelineHealth";
+import AdminLink, { LinkArrow, PendingReport, usePendingChoice } from "../shell/AdminLink";
 
 const NOTE_TONE = { bad: "text-bad", warn: "text-warn" };
 
@@ -11,16 +13,21 @@ const STARTS_A_RUN: LadderStep[] = ["design", "send", "setting_up"];
 
 const ROW = "focus-visible:outline-ink grid min-h-14 grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-2 transition-colors duration-150 focus-visible:outline-2";
 
-function StepRow({ step, count, phrase, phraseClass, selected, period, faint = false }: { step: Step; count: number; phrase: string; phraseClass: string; selected: boolean; period: string | null; faint?: boolean }) {
+type Clicked = (step: Step | null, pending: boolean) => void;
+
+function StepRow({ step, count, phrase, phraseClass, selected, period, clicked, faint = false }: { step: Step; count: number; phrase: string; phraseClass: string; selected: boolean; period: string | null; clicked: Clicked; faint?: boolean }) {
   return (
-    <Link href={pipelinePath(step, { period })} aria-current={selected ? "true" : undefined} className={`${ROW} ${selected ? "bg-surface shadow-card" : "hover:bg-paper-shade"}`}>
+    <AdminLink href={pipelinePath(step, { period })} aria-current={selected ? "true" : undefined} className={`${ROW} ${selected ? "bg-surface shadow-card" : "hover:bg-paper-shade"}`}>
       <span className={`font-display text-right text-3xl leading-none font-black tabular-nums ${faint || count === 0 ? "text-ink-faint" : "text-ink"}`}>{count}</span>
       <span className="flex min-w-0 flex-col">
         <span className={`truncate text-lg ${selected ? "font-semibold" : "font-medium"} ${faint ? "text-ink-soft" : ""}`}>{STEP_LABEL[step]}</span>
         {phrase && <span className={`truncate text-sm ${phraseClass}`}>{phrase}</span>}
       </span>
-      <CaretRight size={16} weight="bold" className="text-ink-faint shrink-0" aria-hidden="true" />
-    </Link>
+      <LinkArrow className="text-ink-faint">
+        <CaretRight size={16} weight="bold" aria-hidden="true" />
+      </LinkArrow>
+      <PendingReport choice={step} report={clicked} />
+    </AdminLink>
   );
 }
 
@@ -34,14 +41,14 @@ function Period({ period, selected }: { period: string | null; selected: Step | 
       {options.map((option) => {
         const on = option.value === period;
         return (
-          <Link
+          <AdminLink
             key={option.label}
             href={pipelinePath(selected, { period: option.value })}
             aria-current={on ? "true" : undefined}
             className={`focus-visible:outline-ink inline-flex min-h-9 items-center rounded-control-inset px-3 text-sm font-medium whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-2 ${on ? "bg-surface text-ink shadow-card" : "text-ink-soft hover:text-ink"}`}
           >
             {option.label}
-          </Link>
+          </AdminLink>
         );
       })}
     </div>
@@ -53,6 +60,7 @@ function Period({ period, selected }: { period: string | null; selected: Step | 
  * changes the counts to what each step produced in the last 30 days.
  */
 export default function Ladder({ rows, closed, selected, period }: { rows: LadderRow[]; closed: number; selected: Step | null; period: string | null }) {
+  const [marked, clicked] = usePendingChoice(selected);
   return (
     <nav aria-label="Steps" className="flex flex-col gap-4">
       <Period period={period} selected={selected} />
@@ -64,14 +72,15 @@ export default function Ladder({ rows, closed, selected, period }: { rows: Ladde
               count={result ? result.count : count}
               phrase={result ? result.label : (note?.text ?? "")}
               phraseClass={result ? "text-ink-soft" : `font-medium ${NOTE_TONE[note?.tone ?? "warn"]}`}
-              selected={selected === step}
+              selected={marked === step}
               period={period}
+              clicked={clicked}
             />
           </li>
         ))}
         {!period && (
           <li className="mt-3">
-            <StepRow step="closed" count={closed} phrase="" phraseClass="" selected={selected === "closed"} period={period} faint />
+            <StepRow step="closed" count={closed} phrase="" phraseClass="" selected={marked === "closed"} period={period} clicked={clicked} faint />
           </li>
         )}
       </ol>

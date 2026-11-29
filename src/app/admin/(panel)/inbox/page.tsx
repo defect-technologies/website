@@ -6,7 +6,9 @@ import EmptyState from "@/components/admin/EmptyState";
 import Fold from "@/components/admin/Fold";
 import { FounderEmailCard, RequestCard, type MatchedLead } from "@/components/admin/InboundCards";
 import { EmailRow, PastRow, ResortButtons } from "@/components/admin/InboundRows";
+import { FreshOnArrival } from "@/components/admin/overview/LiveRefresh";
 import BusinessPanel from "@/components/admin/pipeline/BusinessPanel";
+import AdminLink, { PendingFill } from "@/components/admin/shell/AdminLink";
 import PageTop from "@/components/admin/shell/PageTop";
 import PathBar from "@/components/admin/shell/PathBar";
 import { CheckMailButton } from "@/components/admin/ThreadControls";
@@ -18,6 +20,7 @@ import type { InboundRequest } from "@/server/db/schema";
 import { inbox, type InboxItem } from "@/server/inbox";
 import { leadMatcher } from "@/server/inbound/requests";
 import { pipelineRow } from "@/server/pipeline";
+import { readStarted } from "@/server/requestCache";
 
 export const metadata: Metadata = { title: "Inbox" };
 
@@ -39,7 +42,7 @@ function Views({ all, waiting }: { all: boolean; waiting: number }) {
   return (
     <div role="group" aria-label="Which conversations show" className="bg-paper-shade flex w-fit rounded-control p-1">
       {options.map((option) => (
-        <Link
+        <AdminLink
           key={option.label}
           href={option.href}
           aria-current={option.on ? "true" : undefined}
@@ -47,7 +50,7 @@ function Views({ all, waiting }: { all: boolean; waiting: number }) {
         >
           {option.label}
           {option.count > 0 && <span className="tabular-nums">{option.count}</span>}
-        </Link>
+        </AdminLink>
       ))}
     </div>
   );
@@ -56,10 +59,11 @@ function Views({ all, waiting }: { all: boolean; waiting: number }) {
 function ItemRow({ item, all, selected }: { item: InboxItem; all: boolean; selected: boolean }) {
   const fresh = item.unread > 0 || (item.kind === "request" && item.waits);
   return (
-    <Link
+    <AdminLink
       href={inboxPath(all, item)}
+      load={false}
       aria-current={selected ? "true" : undefined}
-      className={`focus-visible:outline-ink -mx-2 flex flex-col gap-0.5 rounded-xl px-3 py-2.5 transition-colors duration-150 focus-visible:outline-2 ${selected ? "lg:bg-surface lg:shadow-card" : "hover:bg-paper-shade"}`}
+      className={`focus-visible:outline-ink relative isolate -mx-2 flex flex-col gap-0.5 rounded-xl px-3 py-2.5 transition-colors duration-150 focus-visible:outline-2 ${selected ? "lg:bg-surface lg:shadow-card" : "hover:bg-paper-shade"}`}
     >
       <span className="flex items-center gap-2">
         {fresh && !selected && <span className="bg-vermilion size-2 shrink-0 rounded-full" aria-hidden="true" />}
@@ -73,7 +77,8 @@ function ItemRow({ item, all, selected }: { item: InboxItem; all: boolean; selec
         {item.preview}
       </span>
       {fresh && <span className="sr-only">Not read yet</span>}
-    </Link>
+      <PendingFill className="bg-surface shadow-card max-lg:bg-paper-shade max-lg:shadow-none" />
+    </AdminLink>
   );
 }
 
@@ -165,6 +170,7 @@ function Past({ requests }: { requests: InboundRequest[] }) {
  */
 export default async function InboxPage({ searchParams }: { searchParams: Promise<Query> }) {
   await requireFounder();
+  const readAt = readStarted();
   const query = await searchParams;
   const all = query.view === "all";
   const { waiting, all: everything, past } = await inbox();
@@ -178,6 +184,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     <>
       <div className={listHidden}>
         <PageTop title="Inbox">
+          <FreshOnArrival renderedAt={readAt} />
           <CheckMailButton />
         </PageTop>
       </div>

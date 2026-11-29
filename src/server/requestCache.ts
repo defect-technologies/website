@@ -19,3 +19,6 @@ export const spotChecksOnce = cache(openSpotChecks);
 export const runnerSettingsOnce = cache(runnerSettings);
 export const outreachSettingsOnce = cache(outreachSettings);
 export const expiredPreviewsOnce = cache(() => expiredPreviewIds());
+
+/** When this request began to read. A page gives it to the browser, which reads the page again when it shows an old copy. */
+export const readStarted = cache(() => Date.now());

@@ -1,7 +1,6 @@
 "use client";
 
 import { ArrowCounterClockwise, Check, CheckCircle, FloppyDisk, LinkSimple, PaperPlaneTilt, PencilSimple, PencilSimpleLine, Plus } from "@phosphor-icons/react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { discardDraft, saveDraft, sendFromQueue, skipFromQueue, undoSkip } from "@/app/admin/(panel)/outreachActions";
@@ -15,6 +14,7 @@ import { TextAreaField, TextField } from "./fields";
 import Letter from "./Letter";
 import PreviewThumb from "./PreviewThumb";
 import { ArmChip, Card, Notice } from "./ui";
+import AdminLink from "@/components/admin/shell/AdminLink";
 
 type QueueCardProps = {
   business: Business;
@@ -96,9 +96,9 @@ function Header({ business, kind, editing }: { business: Business; kind: QueueCa
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
       <h3 className="text-xl font-semibold">
-        <Link href={`/admin/business/${business.id}`} className="hover:underline focus-visible:outline-2 focus-visible:outline-ink">
+        <AdminLink href={`/admin/business/${business.id}`} className="hover:underline focus-visible:outline-2 focus-visible:outline-ink">
           {business.businessName}
-        </Link>
+        </AdminLink>
       </h3>
       <div className="flex items-center gap-3">
         {kind !== "first" && <span className="bg-ink/8 rounded-full px-2.5 py-0.5 text-sm font-medium">{KIND_CHIP[kind]}</span>}

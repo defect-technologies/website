@@ -1,5 +1,4 @@
 import { ArrowClockwise, ArrowSquareOut, Check, Clock, PencilSimple, Robot } from "@phosphor-icons/react/dist/ssr";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { approvePreviewAction, requestPreviewAction } from "@/app/admin/(panel)/sites/actions";
 import { handToClaudeAction, resolveFlagAction } from "@/app/admin/(panel)/review/actions";
@@ -11,6 +10,7 @@ import type { FlagRow } from "@/server/bots/flags";
 import { TextAreaField } from "./fields";
 import SubmitButton from "./SubmitButton";
 import { Card, StatusMark, When } from "./ui";
+import AdminLink from "@/components/admin/shell/AdminLink";
 
 const STATUS_LABEL: Record<string, string> = { answered: "Answered", approved: "Approved", reversed: "Reversed", fixed: "Fixed", closed: "Closed" };
 
@@ -165,9 +165,9 @@ function CardMeta({ row }: { row: FlagRow }) {
       {flag.priority === "urgent" && <span className="bg-bad text-paper rounded-full px-2.5 py-0.5 font-medium">Urgent</span>}
       {flag.needs === "fix" && <span className="text-ink font-medium">{FIXER_LABEL[flag.fixer as Fixer]}</span>}
       {flag.businessId && (
-        <Link href={`/admin/business/${flag.businessId}`} className="hover:text-ink hover:underline">
+        <AdminLink href={`/admin/business/${flag.businessId}`} className="hover:text-ink hover:underline">
           {businessName ?? "Lead"}
-        </Link>
+        </AdminLink>
       )}
       <When date={flag.updatedAt} />
     </div>
