@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray, isNotNull, ne, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, ne, not, notExists, or, sql } from "drizzle-orm";
 import { ACTIVE_JOB_STATUSES, PREVIEW_DAYS_KEPT } from "@/lib/previewJobs";
 import type { Stage } from "@/lib/stages";
 import { db } from "../db/client";
@@ -20,11 +20,29 @@ export const previewDeployedAt = sql<Date | null>`(select max(deployed.finished_
 
 const oldestKept = () => new Date(Date.now() - PREVIEW_DAYS_KEPT * DAY_MS).toISOString();
 
-/** The preview deployment is older than the cleanup keeps one. */
+/**
+ * Since this day a preview that no owner has been emailed is kept: its days start at the first email. Until then the
+ * cleanup deleted every unpaid preview once its deployment was old, so one that was already old on this day is gone.
+ */
+export const KEPT_UNTIL_EMAILED_SINCE = new Date("2026-11-29T00:00:00Z");
+
+const deletedBeforeThen = new Date(KEPT_UNTIL_EMAILED_SINCE.getTime() - PREVIEW_DAYS_KEPT * DAY_MS).toISOString();
+
+/** The preview deployment is older than the cleanup keeps one that nothing protects. */
 export const previewIsOld = () => sql`(${businesses.previewUrl} <> '' and ${previewDeployedAt} < ${oldestKept()}::timestamptz)`;
 
-/** An unpaid lead's preview the cleanup has deleted, or deletes today: no email may link to it, and nobody reviews it. */
-export const previewExpired = () => sql`(${businesses.paidAt} is null and ${previewIsOld()})`;
+/** The owner got the first email longer ago than a preview is kept, so their days with it are over. */
+const ownersDaysAreOver = () => sql`(${businesses.firstSentAt} is not null and ${businesses.firstSentAt} < ${oldestKept()}::timestamptz)`;
+
+/** The deployment was already old when unsent previews started to be kept, so the cleanup had deleted it. */
+const deletedUnderTheOldRule = sql`(${previewDeployedAt} < ${deletedBeforeThen}::timestamptz)`;
+
+/**
+ * An unpaid lead's preview the cleanup has deleted, or deletes today: no email may link to it, and nobody reviews it.
+ * A preview's days start at the first email to its owner: one that waits for a founder's check or for its first email
+ * stays up however long that takes.
+ */
+export const previewExpired = () => sql`(${businesses.paidAt} is null and ${previewIsOld()} and (${ownersDaysAreOver()} or ${deletedUnderTheOldRule}))`;
 
 /** Which of these leads (every lead, without ids) have an expired preview. */
 export async function expiredPreviewIds(ids?: string[]): Promise<Set<string>> {
@@ -60,7 +78,8 @@ export async function oldPreviewsToPutBack(limit = 10): Promise<Business[]> {
     .from(businesses)
     .where(
       and(
-        previewIsOld(),
+        // A paying client's old preview is kept, so the runner looks whether it is really gone before it deploys again.
+        or(previewExpired(), and(isNotNull(businesses.paidAt), previewIsOld())),
         eq(businesses.vercelProjectId, ""),
         inArray(businesses.stage, PUT_BACK_STAGES),
         sql`${failedRedeploysOfThisPreview} < ${REDEPLOY_TRIES}`,
@@ -86,11 +105,14 @@ export async function previewIsUp(previewUrl: string): Promise<boolean> {
   }
 }
 
-/** The preview addresses the cleanup must keep however old: each paying client's current preview. */
+/**
+ * The preview addresses the cleanup must keep however old: each paying client's current preview, and each preview whose
+ * owner's days have not run out, because no first email went out yet or it went out lately.
+ */
 export async function previewsToKeep(): Promise<string[]> {
   const rows = await (await db())
     .select({ previewUrl: businesses.previewUrl })
     .from(businesses)
-    .where(and(isNotNull(businesses.paidAt), ne(businesses.previewUrl, "")));
+    .where(and(ne(businesses.previewUrl, ""), not(previewExpired())));
   return rows.map((row) => row.previewUrl);
 }

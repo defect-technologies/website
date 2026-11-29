@@ -19,7 +19,8 @@ const PreviewReport = z.object({
  */
 /**
  * GET /api/engine/previews: what the daily cleanup (engine/ops/cleanup_previews.py) deletes, `{daysKept, keep}`. It
- * deletes preview deployments older than daysKept, except the addresses in keep: each paying client's current preview.
+ * deletes preview deployments older than daysKept, except the addresses in keep: each paying client's current preview,
+ * and each preview whose owner's days have not run out (no first email yet, or one sent fewer than daysKept days ago).
  */
 export async function GET(request: Request) {
   if (!hasBearer(request, env.engineToken())) return NextResponse.json({ error: "Wrong or missing ENGINE_TOKEN." }, { status: 401 });
