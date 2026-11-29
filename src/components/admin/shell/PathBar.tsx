@@ -1,6 +1,6 @@
 import { CaretLeft, CaretRight } from "@phosphor-icons/react/dist/ssr";
-import Link from "next/link";
 import { Fragment } from "react";
+import AdminLink, { LinkArrow } from "./AdminLink";
 
 export type Crumb = { label: string; href: string };
 export type PagerLinks = { at: number; of: number; previous: string | null; next: string | null };
@@ -17,9 +17,9 @@ function Step({ href, label, children }: { href: string | null; label: string; c
     );
   }
   return (
-    <Link href={href} scroll={false} aria-label={label} className={`${ROUND} bg-paper-shade text-ink hover:bg-paper-shade/70`}>
-      {children}
-    </Link>
+    <AdminLink href={href} scroll={false} aria-label={label} className={`${ROUND} bg-paper-shade text-ink hover:bg-paper-shade/70`}>
+      <LinkArrow>{children}</LinkArrow>
+    </AdminLink>
   );
 }
 
@@ -48,17 +48,19 @@ export default function PathBar({ crumbs, pager, noun = "business", always = fal
   const back = crumbs[crumbs.length - 1];
   return (
     <nav aria-label="Path" className={`flex items-center gap-2 ${always ? "" : "lg:hidden"}`}>
-      <Link href={back.href} aria-label={`Back to ${back.label}`} className={`${ROUND} bg-paper-shade text-ink hover:bg-paper-shade/70`}>
-        <CaretLeft size={18} weight="bold" aria-hidden="true" />
-      </Link>
+      <AdminLink href={back.href} aria-label={`Back to ${back.label}`} className={`${ROUND} bg-paper-shade text-ink hover:bg-paper-shade/70`}>
+        <LinkArrow>
+          <CaretLeft size={18} weight="bold" aria-hidden="true" />
+        </LinkArrow>
+      </AdminLink>
       <ol className="flex min-w-0 flex-1 items-center gap-1 text-sm">
         {crumbs.map((crumb, index) => (
           <Fragment key={crumb.href}>
             {index > 0 && <CaretRight size={12} className="text-ink-faint shrink-0" aria-hidden="true" />}
             <li className="min-w-0">
-              <Link href={crumb.href} className="text-ink-soft hover:text-ink focus-visible:outline-ink block truncate rounded px-1 py-2 font-medium focus-visible:outline-2">
+              <AdminLink href={crumb.href} className="text-ink-soft hover:text-ink focus-visible:outline-ink block truncate rounded px-1 py-2 font-medium focus-visible:outline-2">
                 {crumb.label}
-              </Link>
+              </AdminLink>
             </li>
           </Fragment>
         ))}

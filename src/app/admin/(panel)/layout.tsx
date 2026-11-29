@@ -15,7 +15,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   return (
     <div className="mx-auto grid w-full max-w-[90rem] grid-cols-1 px-4 pt-4 sm:px-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10 lg:pt-8">
       <aside className="flex flex-col gap-4 max-lg:hidden lg:sticky lg:top-8 lg:h-[calc(100svh-4rem)]">
-        <Link href="/" className="font-script text-ink w-fit rounded-md px-3 text-3xl leading-[1.4] focus-visible:outline-2 focus-visible:outline-ink">
+        <Link href="/" prefetch={false} className="font-script text-ink w-fit rounded-md px-3 text-3xl leading-[1.4] focus-visible:outline-2 focus-visible:outline-ink">
           defect.tech
         </Link>
         <Sidebar counts={counts} />

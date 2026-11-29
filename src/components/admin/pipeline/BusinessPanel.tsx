@@ -1,5 +1,4 @@
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/ssr";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { BOT_LABEL, ownerOfStage } from "@/lib/bots";
 import { passAction } from "@/app/admin/(panel)/pipeline/actions";
@@ -31,6 +30,7 @@ import { KeyValue, Notice, When } from "../ui";
 import BotSwitch from "./BotSwitch";
 import NextStep, { type StepContext } from "./NextStep";
 import WriteBox from "./WriteBox";
+import AdminLink from "@/components/admin/shell/AdminLink";
 
 const EVENTS_SHOWN = 3;
 
@@ -101,9 +101,9 @@ async function Details({ business, detail }: { business: Business; detail: SiteD
       )}
       {design && <BuiltFrom design={design} />}
       {detail.site && (
-        <Link href={`/admin/sites/live/${encodeURIComponent(detail.site.slug)}`} className="text-ink-soft hover:text-ink w-fit text-sm font-medium underline underline-offset-4">
+        <AdminLink href={`/admin/sites/live/${encodeURIComponent(detail.site.slug)}`} className="text-ink-soft hover:text-ink w-fit text-sm font-medium underline underline-offset-4">
           Owner, editors and sign-in links
-        </Link>
+        </AdminLink>
       )}
       <Fold title="Change the details">
         <LeadForm business={business} />

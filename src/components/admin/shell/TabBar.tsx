@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import WorkingDot from "../overview/WorkingDot";
+import AdminLink, { PendingReport, usePendingChoice } from "./AdminLink";
 import { TABS, tabOf, type TabCounts, type TabId } from "./tabs";
 
 function Badge({ id, counts }: { id: TabId; counts: TabCounts }) {
@@ -30,7 +30,7 @@ const FULL_SCREEN = ["/admin/designs/", "/admin/review", "/admin/today/"];
 
 export default function TabBar({ counts }: { counts: TabCounts }) {
   const pathname = usePathname();
-  const current = tabOf(pathname);
+  const [current, report] = usePendingChoice(tabOf(pathname));
   if (FULL_SCREEN.some((path) => pathname.startsWith(path))) return null;
   return (
     <nav aria-label="Admin" className="bg-paper/95 border-ink/10 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
@@ -40,7 +40,7 @@ export default function TabBar({ counts }: { counts: TabCounts }) {
           const TabIcon = tab.icon;
           return (
             <li key={tab.id}>
-              <Link
+              <AdminLink
                 href={tab.href}
                 aria-current={selected ? "page" : undefined}
                 className={`focus-visible:outline-ink relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 ${selected ? "text-ink font-semibold" : "text-ink-soft"}`}
@@ -49,7 +49,8 @@ export default function TabBar({ counts }: { counts: TabCounts }) {
                 {tab.label}
                 {selected && <span aria-hidden="true" className="bg-vermilion absolute inset-x-6 top-0 h-0.5 rounded-full" />}
                 <Badge id={tab.id} counts={counts} />
-              </Link>
+                <PendingReport choice={tab.id} report={report} />
+              </AdminLink>
             </li>
           );
         })}

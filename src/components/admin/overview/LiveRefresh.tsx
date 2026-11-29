@@ -7,6 +7,27 @@ const REFRESH_MS = 15_000;
 // A tab left open and visible re-read the database every 15 seconds all day, which kept Neon from ever sleeping. It
 // refreshes only while someone has used the page in the last 10 minutes; any click, key or scroll starts it again.
 const ATTENDED_MS = 10 * 60_000;
+// The browser keeps a page for a short time and shows that copy at a click. A copy older than this is read again as it shows.
+const KEPT_COPY_MS = 3_000;
+
+/** Reads the page again, one time, when the browser shows a copy that it kept. `asking` is told before the page is asked for. */
+function useFreshOnArrival(renderedAt: number, asking?: () => void) {
+  const router = useRouter();
+  const arrival = useRef(true);
+  useEffect(() => {
+    if (!arrival.current) return;
+    arrival.current = false;
+    if (Date.now() - renderedAt < KEPT_COPY_MS) return;
+    asking?.();
+    router.refresh();
+  }, [router, renderedAt, asking]);
+}
+
+/** For a page that does not refresh by itself: brings a kept copy up to date as it shows. */
+export function FreshOnArrival({ renderedAt }: { renderedAt: number }) {
+  useFreshOnArrival(renderedAt);
+  return null;
+}
 
 /** Re-reads the page from the server every 15 seconds while the tab is open and in use, so it stays current. `silent` leaves out the line that says when. */
 export default function LiveRefresh({ renderedAt, silent = false }: { renderedAt: number; silent?: boolean }) {
@@ -14,6 +35,9 @@ export default function LiveRefresh({ renderedAt, silent = false }: { renderedAt
   const [now, setNow] = useState(renderedAt);
   const lastAsked = useRef(renderedAt);
   const lastUsed = useRef(renderedAt);
+  useFreshOnArrival(renderedAt, () => {
+    lastAsked.current = Date.now();
+  });
 
   useEffect(() => {
     const used = () => {

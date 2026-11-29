@@ -1,6 +1,5 @@
 import { ArrowRight, X } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { buttonClasses, ButtonLink } from "@/components/Button";
@@ -14,6 +13,7 @@ import SpotCheckCard from "@/components/admin/SpotCheckCard";
 import { businessPath } from "@/lib/adminPaths";
 import { requireFounder } from "@/server/auth/session";
 import { isLane, laneItems, type Lane, type LaneItem } from "@/server/today";
+import AdminLink from "@/components/admin/shell/AdminLink";
 
 type Props = { params: Promise<{ lane: string }>; searchParams: Promise<{ at?: string }> };
 
@@ -35,10 +35,10 @@ function pagerFor(lane: Lane, at: number, of: number): PagerLinks {
 function BusinessLink({ id }: { id: string | null }) {
   if (!id) return null;
   return (
-    <Link href={businessPath(id)} className="text-ink-soft hover:text-ink focus-visible:outline-ink inline-flex min-h-11 w-fit items-center gap-1.5 rounded-md text-sm font-medium focus-visible:outline-2">
+    <AdminLink href={businessPath(id)} className="text-ink-soft hover:text-ink focus-visible:outline-ink inline-flex min-h-11 w-fit items-center gap-1.5 rounded-md text-sm font-medium focus-visible:outline-2">
       Open the business in Pipeline
       <ArrowRight size={14} weight="bold" aria-hidden="true" />
-    </Link>
+    </AdminLink>
   );
 }
 
@@ -61,10 +61,10 @@ function Item({ item }: { item: LaneItem }): ReactNode {
 function Top({ title, pager }: { title: string; pager: PagerLinks | null }) {
   return (
     <header className="flex items-center justify-between gap-3">
-      <Link href="/admin" className={buttonClasses("soft", "sm")}>
+      <AdminLink href="/admin" className={buttonClasses("soft", "sm")}>
         <X size={16} weight="bold" aria-hidden="true" />
         Close
-      </Link>
+      </AdminLink>
       <p className="text-ink-soft min-w-0 flex-1 truncate text-sm font-medium">{title}</p>
       {pager && pager.of > 1 && <Pager pager={pager} noun="item" />}
     </header>

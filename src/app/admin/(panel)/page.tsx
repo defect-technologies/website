@@ -1,10 +1,10 @@
 import { ArrowRight, CaretRight } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { buttonClasses } from "@/components/Button";
 import EmptyState from "@/components/admin/EmptyState";
 import KnifeStroke from "@/components/admin/KnifeStroke";
 import LiveRefresh from "@/components/admin/overview/LiveRefresh";
+import AdminLink, { LinkArrow } from "@/components/admin/shell/AdminLink";
 import PageTop from "@/components/admin/shell/PageTop";
 import { requireFounder } from "@/server/auth/session";
 import { today, type TodayRow } from "@/server/today";
@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Today" };
 function First({ row, machineWaits }: { row: TodayRow; machineWaits: boolean }) {
   const holdsTheMachine = machineWaits && row.lane === "designs";
   return (
-    <Link href={row.href} className="bg-surface shadow-card focus-visible:outline-ink group flex flex-col items-start gap-4 rounded-2xl p-6 focus-visible:outline-2 focus-visible:outline-offset-2">
+    <AdminLink href={row.href} className="bg-surface shadow-card focus-visible:outline-ink group flex flex-col items-start gap-4 rounded-2xl p-6 focus-visible:outline-2 focus-visible:outline-offset-2">
       <span className="flex flex-col gap-2">
         <span className="relative isolate w-fit">
           <KnifeStroke className="text-vermilion/25 absolute -inset-x-3 inset-y-1 -z-10 h-[calc(100%-0.5rem)] w-[calc(100%+1.5rem)]" />
@@ -27,9 +27,11 @@ function First({ row, machineWaits }: { row: TodayRow; machineWaits: boolean }) 
       </span>
       <span className={buttonClasses("solid")}>
         Start
-        <ArrowRight size={18} aria-hidden="true" className="transition-transform duration-150 ease-knife group-hover:translate-x-0.5 motion-reduce:transition-none" />
+        <LinkArrow>
+          <ArrowRight size={18} aria-hidden="true" className="transition-transform duration-150 ease-knife group-hover:translate-x-0.5 motion-reduce:transition-none" />
+        </LinkArrow>
       </span>
-    </Link>
+    </AdminLink>
   );
 }
 
@@ -39,11 +41,13 @@ function Rest({ rows }: { rows: TodayRow[] }) {
     <ul className="divide-ink/8 divide-y">
       {rows.map((row) => (
         <li key={row.lane}>
-          <Link href={row.href} className="hover:bg-paper-shade/60 focus-visible:outline-ink -mx-2 flex min-h-14 items-center gap-3 rounded-md px-2 focus-visible:outline-2">
+          <AdminLink href={row.href} className="hover:bg-paper-shade/60 focus-visible:outline-ink -mx-2 flex min-h-14 items-center gap-3 rounded-md px-2 focus-visible:outline-2">
             <span className="min-w-0 flex-1 truncate text-lg font-medium">{row.label}</span>
             <span className="text-ink-soft shrink-0 tabular-nums">{row.unit}</span>
-            <CaretRight size={16} weight="bold" className="text-ink-faint shrink-0" aria-hidden="true" />
-          </Link>
+            <LinkArrow className="text-ink-faint">
+              <CaretRight size={16} weight="bold" aria-hidden="true" />
+            </LinkArrow>
+          </AdminLink>
         </li>
       ))}
     </ul>

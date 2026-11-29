@@ -1,9 +1,10 @@
 "use client";
 
 import type { Icon } from "@phosphor-icons/react";
-import Link from "next/link";
+import type { ReactNode } from "react";
 import KnifeStroke from "./KnifeStroke";
 import WorkingDot from "./overview/WorkingDot";
+import AdminLink from "./shell/AdminLink";
 
 export type NavItem = { href: string; label: string; icon: Icon; count?: number; live?: boolean };
 
@@ -11,12 +12,13 @@ export function isCurrent(pathname: string, href: string, home: string) {
   return href === home ? pathname === home : pathname.startsWith(href);
 }
 
-/** One place in a sidebar: the current one is marked with a knife stroke and a filled icon. */
-export function NavLink({ item, current, index }: { item: NavItem; current: boolean; index: number }) {
+/** One place in a sidebar: the current one is marked with a knife stroke and a filled icon. `load` fetches its page before the click. */
+export function NavLink({ item, current, index, load = false, children }: { item: NavItem; current: boolean; index: number; load?: boolean; children?: ReactNode }) {
   const ItemIcon = item.icon;
   return (
-    <Link
+    <AdminLink
       href={item.href}
+      load={load}
       aria-current={current ? "page" : undefined}
       className={`relative isolate flex min-h-11 items-center gap-3 rounded-xl px-3 text-base whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ink ${current ? "text-ink font-semibold" : "text-ink-soft hover:bg-paper-shade hover:text-ink"}`}
     >
@@ -35,7 +37,8 @@ export function NavLink({ item, current, index }: { item: NavItem; current: bool
           <span className="sr-only"> waiting</span>
         </span>
       )}
-    </Link>
+      {children}
+    </AdminLink>
   );
 }
 

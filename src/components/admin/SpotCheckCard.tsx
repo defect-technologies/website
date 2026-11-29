@@ -1,5 +1,4 @@
 import { ArrowSquareOut, Check, SkipForward } from "@phosphor-icons/react/dist/ssr";
-import Link from "next/link";
 import { saveSpotCheckAction, skipSpotCheckAction } from "@/app/admin/(panel)/setup/spot-checks/actions";
 import { SPOT_CHECK_ASPECTS } from "@/lib/spotChecks";
 import type { SpotCheckRow } from "@/server/spotChecks";
@@ -7,6 +6,7 @@ import { TextAreaField } from "./fields";
 import PreviewThumb from "./PreviewThumb";
 import SubmitButton from "./SubmitButton";
 import { Card, InfoTip, When } from "./ui";
+import AdminLink from "@/components/admin/shell/AdminLink";
 
 function RatingField({ name, label, hint }: { name: string; label: string; hint: string }) {
   return (
@@ -47,9 +47,9 @@ export default function SpotCheckCard({ row }: { row: SpotCheckRow }) {
         <input type="hidden" name="id" value={check.id} />
         <header className="flex flex-wrap items-baseline justify-between gap-x-3">
           <h3 className="text-lg font-semibold">
-            <Link href={`/admin/business/${check.businessId}`} className="hover:underline">
+            <AdminLink href={`/admin/business/${check.businessId}`} className="hover:underline">
               {businessName}
-            </Link>
+            </AdminLink>
           </h3>
           <span className="text-ink-faint text-sm">
             <When date={check.sampledAt} />
