@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
-import { INBOUND_PRICE_ARM, type InboundKind, type InboundStatus } from "@/lib/inbound";
+import { INBOUND_PRICE_ARM, isAutomaticMail, type InboundKind, type InboundStatus } from "@/lib/inbound";
 import { replySubject } from "@/lib/emailLinks";
 import { record } from "../activity";
 import { db } from "../db/client";
@@ -26,7 +26,7 @@ const HOUR = 60 * 60 * 1000;
 /** One address may send the form this many times an hour, and the form takes this many requests a day in all. */
 const FORM_LIMITS = { perAddressPerHour: 3, perDay: 50 };
 
-export const requestLink = (id: string) => `${env.siteUrl()}/admin#request-${id}`;
+export const requestLink = (id: string) => `${env.siteUrl()}/admin/inbox?r=${id}`;
 
 /** A keyed hash, so the stored value can't be turned back into the address. */
 export function hashAddress(ip: string): string {
@@ -65,12 +65,10 @@ export async function createFormRequest(input: FormRequest, ipHash: string): Pro
   return created;
 }
 
-const AUTOMATED_SENDER = /^(?:no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounces?)[@+.-]/i;
-
-/** Our own mail, the founders' and bounce notices never need sorting. */
+/** Our own mail, the founders' and mail a program sent never need sorting. */
 function needsSorting(email: IncomingEmail): boolean {
   const from = email.from.toLowerCase();
-  if (AUTOMATED_SENDER.test(from)) return false;
+  if (isAutomaticMail({ from, subject: email.subject })) return false;
   if (env.founderEmails().includes(from)) return false;
   return domainOf(from) !== domainOf(STUDIO_INBOX);
 }
@@ -109,6 +107,11 @@ export async function openOfKinds(kinds: InboundKind[]): Promise<InboundRequest[
     .where(and(eq(inboundRequests.status, "open"), inArray(inboundRequests.kind, kinds)))
     .orderBy(desc(inboundRequests.at))
     .limit(200);
+}
+
+/** Open mail a person wrote, in these kinds. Mail a program sent, recorded before the admin knew to leave it out, is not listed. */
+export async function openFromPeople(kinds: InboundKind[]): Promise<InboundRequest[]> {
+  return (await openOfKinds(kinds)).filter((request) => request.source === "form" || !isAutomaticMail({ from: request.email, subject: request.subject }));
 }
 
 /** Requests with this status, in these kinds, newest first; the filter runs in the database so old rows are not cut off. */

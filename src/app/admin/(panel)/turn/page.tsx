@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** A founder's turns are at the top of To do. */
+/** What waits for a founder is on Today. */
 export default function Moved() {
   redirect("/admin");
 }

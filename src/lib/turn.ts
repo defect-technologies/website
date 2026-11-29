@@ -1,7 +1,7 @@
-// A founder's turns: everything that waits for their taste, as one list at the top of To do. A design to choose and a
+// A founder's turns: everything that waits for their taste, as one list on Today. A design to choose and a
 // built site to look at are the same kind of work for a founder with a phone and two minutes, so they sit together.
 
-/** Where the list lives: To do. The home screen icon opens it, and every decision on a design or a review comes back to it. */
+/** Where the list lives: Today. The home screen icon opens it, and every decision on a design or a review comes back to it. */
 export const TURN_PATH = "/admin";
 
 /** What waits, in the order a founder takes it. */

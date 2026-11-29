@@ -25,8 +25,13 @@ function Badge({ id, counts }: { id: TabId; counts: TabCounts }) {
 }
 
 /** The phone's tabs, at the bottom where a thumb reaches them. The bar stays on every page and marks the tab you are in. */
+/** Pages that show one item at a time on the full screen, with their own Close button and their own bar at the bottom. */
+const FULL_SCREEN = ["/admin/designs/", "/admin/review", "/admin/today/"];
+
 export default function TabBar({ counts }: { counts: TabCounts }) {
-  const current = tabOf(usePathname());
+  const pathname = usePathname();
+  const current = tabOf(pathname);
+  if (FULL_SCREEN.some((path) => pathname.startsWith(path))) return null;
   return (
     <nav aria-label="Admin" className="bg-paper/95 border-ink/10 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
       <ul className="mx-auto grid max-w-md grid-cols-3">

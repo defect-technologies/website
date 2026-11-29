@@ -1,0 +1,107 @@
+import { ArrowRight, X } from "@phosphor-icons/react/dist/ssr";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import type { ReactNode } from "react";
+import { buttonClasses, ButtonLink } from "@/components/Button";
+import EmptyState from "@/components/admin/EmptyState";
+import FlagCard from "@/components/admin/FlagCard";
+import BusinessPanel from "@/components/admin/pipeline/BusinessPanel";
+import QueueCard from "@/components/admin/QueueCard";
+import SettleCard from "@/components/admin/SettleCard";
+import { Pager, type PagerLinks } from "@/components/admin/shell/PathBar";
+import SpotCheckCard from "@/components/admin/SpotCheckCard";
+import { businessPath } from "@/lib/adminPaths";
+import { requireFounder } from "@/server/auth/session";
+import { isLane, laneItems, type Lane, type LaneItem } from "@/server/today";
+
+type Props = { params: Promise<{ lane: string }>; searchParams: Promise<{ at?: string }> };
+
+const TITLE: Record<Lane, string> = { designs: "Choose designs", sites: "Check sites", questions: "Answer the bots", builds: "Fix builds", emails: "Send emails", ratings: "Rate sites", settle: "Settle up" };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { lane } = await params;
+  return { title: isLane(lane) ? TITLE[lane] : "Today" };
+}
+
+const NAMED_BY_PAGE: LaneItem["kind"][] = ["build", "question"];
+
+const lanePath = (lane: Lane, at: number) => `/admin/today/${lane}?at=${at}`;
+
+function pagerFor(lane: Lane, at: number, of: number): PagerLinks {
+  return { at, of, previous: at > 1 ? lanePath(lane, at - 1) : null, next: at < of ? lanePath(lane, at + 1) : null };
+}
+
+function BusinessLink({ id }: { id: string | null }) {
+  if (!id) return null;
+  return (
+    <Link href={businessPath(id)} className="text-ink-soft hover:text-ink focus-visible:outline-ink inline-flex min-h-11 w-fit items-center gap-1.5 rounded-md text-sm font-medium focus-visible:outline-2">
+      Open the business in Pipeline
+      <ArrowRight size={14} weight="bold" aria-hidden="true" />
+    </Link>
+  );
+}
+
+/** The one thing to act on now, as the card its kind of work already has. */
+function Item({ item }: { item: LaneItem }): ReactNode {
+  if (item.kind === "question") {
+    return (
+      <>
+        <FlagCard row={item.flag} />
+        <BusinessLink id={item.flag.flag.businessId} />
+      </>
+    );
+  }
+  if (item.kind === "build") return <BusinessPanel row={item.row} />;
+  if (item.kind === "email") return <QueueCard {...item.email} limitReached={item.limitReached} />;
+  if (item.kind === "rating") return <SpotCheckCard row={item.check} />;
+  return <SettleCard balance={item.balance} isDue />;
+}
+
+function Top({ title, pager }: { title: string; pager: PagerLinks | null }) {
+  return (
+    <header className="flex items-center justify-between gap-3">
+      <Link href="/admin" className={buttonClasses("soft", "sm")}>
+        <X size={16} weight="bold" aria-hidden="true" />
+        Close
+      </Link>
+      <p className="text-ink-soft min-w-0 flex-1 truncate text-sm font-medium">{title}</p>
+      {pager && pager.of > 1 && <Pager pager={pager} noun="item" />}
+    </header>
+  );
+}
+
+/**
+ * One kind of today's work, one item at a time on the full screen: Close goes back to Today, and the arrows go to the
+ * item before and after. An item that is dealt with leaves the list, so the next one takes its place.
+ */
+export default async function LanePage({ params, searchParams }: Props) {
+  await requireFounder();
+  const { lane } = await params;
+  if (!isLane(lane)) notFound();
+  // Designs and sites are taken one at a time on their own pages.
+  if (lane === "designs" || lane === "sites") redirect("/admin");
+  const items = await laneItems(lane);
+  if (items.length === 0) {
+    return (
+      <div className="flex max-w-3xl flex-col gap-6">
+        <Top title={TITLE[lane]} pager={null} />
+        <EmptyState title="Nothing more waits here" action={<ButtonLink href="/admin" variant="soft" icon={<ArrowRight size={18} aria-hidden="true" />}>Back to Today</ButtonLink>} />
+      </div>
+    );
+  }
+  const at = Math.min(Math.max(Number((await searchParams).at) || 1, 1), items.length);
+  const item = items[at - 1];
+
+  return (
+    <div className="flex max-w-3xl flex-col gap-6">
+      <Top title={TITLE[lane]} pager={pagerFor(lane, at, items.length)} />
+      {/* The cards for an email, a rating and a month name their own subject; a build and a question do not. */}
+      {NAMED_BY_PAGE.includes(item.kind) ? <h1 className="font-display text-4xl leading-none font-black break-words sm:text-5xl">{item.title}</h1> : <h1 className="sr-only">{item.title}</h1>}
+      {/* The key gives each item its own card state: a card that shows "Sent" must not carry it to the next business. */}
+      <div key={item.id} className="flex flex-col gap-4">
+        <Item item={item} />
+      </div>
+    </div>
+  );
+}

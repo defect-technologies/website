@@ -18,7 +18,18 @@ type Slide = BoardLetter | typeof NEW;
 type Revision = { letter: string; name: string; feedback: string };
 
 /** `close` is where the chooser's close button goes, with what it says to a screen reader. */
-type Props = { boardId: string; businessName: string; website: string; options: BoardOption[]; revision: Revision | null; actions: BoardActions; close: { href: string; label: string }; inspo?: ReactNode };
+type Props = {
+  boardId: string;
+  businessName: string;
+  website: string;
+  options: BoardOption[];
+  revision: Revision | null;
+  actions: BoardActions;
+  close: { href: string; label: string };
+  inspo?: ReactNode;
+  /** Where these designs are among all that wait, such as "3/20". Left out for a designer, who has one list for everything. */
+  place?: string;
+};
 
 /** A screen starts under the floating top bar, so the bar never covers the logo and menu of a first screen. */
 const BELOW_TOP_BAR = "pt-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)]";
@@ -132,7 +143,7 @@ function decisionFor(slide: Slide, options: BoardOption[], hasNote: boolean) {
 }
 
 /** Closes the chooser, names the business and switches between the options and the last screen. */
-function TopBar({ businessName, slides, slide, onShow, close }: { businessName: string; slides: Segment<Slide>[]; slide: Slide; onShow: (next: Slide) => void; close: Props["close"] }) {
+function TopBar({ businessName, slides, slide, onShow, close, place }: { businessName: string; slides: Segment<Slide>[]; slide: Slide; onShow: (next: Slide) => void; close: Props["close"]; place?: string }) {
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
       <div className="bg-paper/95 text-ink shadow-lifted pointer-events-auto flex min-h-11 min-w-0 items-center rounded-control pr-4 backdrop-blur">
@@ -141,6 +152,7 @@ function TopBar({ businessName, slides, slide, onShow, close }: { businessName: 
           <span className="sr-only">{close.label}</span>
         </Link>
         <h1 className="min-w-0 truncate text-sm font-semibold">{businessName}</h1>
+        {place && <span className="text-ink-faint ml-2 shrink-0 text-sm tabular-nums">{place}</span>}
       </div>
       <div className="shadow-lifted pointer-events-auto shrink-0 rounded-control">
         <Segmented label="Design in view" options={slides} value={slide} onChange={onShow} />
@@ -172,7 +184,7 @@ function useSlides(slides: Segment<Slide>[]) {
  * shows it, then its idea, colours, type and the wide pictures. The dock's button asks to confirm the option in view,
  * with what the founder said or typed, and only the confirm builds it. The last screen asks for three new designs.
  */
-export default function PhoneChooser({ boardId, businessName, website, options, revision, actions, close, inspo }: Props) {
+export default function PhoneChooser({ boardId, businessName, website, options, revision, actions, close, inspo, place }: Props) {
   const slides = slidesOf(options);
   const { track, slide, show, onScroll } = useSlides(slides);
   const [note, setNote] = useState("");
@@ -202,7 +214,7 @@ export default function PhoneChooser({ boardId, businessName, website, options, 
   const revise = decision.revisable ? { label: `Revise ${decision.letter}`, icon: <PencilSimpleLine size={18} aria-hidden="true" />, onPress: () => decide(true) } : undefined;
   return (
     <div className="bg-paper fixed inset-0 z-20 flex flex-col lg:hidden">
-      <TopBar businessName={businessName} slides={slides} slide={slide} onShow={show} close={close} />
+      <TopBar businessName={businessName} slides={slides} slide={slide} onShow={show} close={close} place={place} />
       <div ref={track} onScroll={onScroll} className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
         {options.map((option) => (
           <OptionSlide key={option.letter} option={option} website={website} revision={revision} />

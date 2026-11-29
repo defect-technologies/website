@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, notInArray, or } from "drizzle-orm";
+import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or } from "drizzle-orm";
 import { BOARD_LETTERS, type BoardDecision, type BoardLetter, type BoardOption, type BoardPick, type BoardRedraw, CLEARED, isRedrawn, redrawnMark, REPLACED, revisedLetter, revisingMark, UNJUDGED, verdictOf } from "@/lib/boards";
 import { founderNote } from "@/lib/previewJobs";
 import { db } from "../db/client";
@@ -45,9 +45,46 @@ export async function newestBoards(limit: number): Promise<BoardWithLead[]> {
   return rows.map(withLead);
 }
 
+/**
+ * The designs a founder is asked to choose from: for each business its newest boards that wait, the business that has
+ * waited longest first. A business with older boards still waiting is asked once, about the newest.
+ */
+export async function boardsToChoose(): Promise<BoardWithLead[]> {
+  const newest = new Map<string, BoardWithLead>();
+  const waitingSince = new Map<string, Date>();
+  for (const board of await boardsWaiting()) {
+    newest.set(board.businessId, board);
+    if (!waitingSince.has(board.businessId)) waitingSince.set(board.businessId, board.createdAt);
+  }
+  return [...newest.values()].sort((a, b) => waitingSince.get(a.businessId)!.getTime() - waitingSince.get(b.businessId)!.getTime());
+}
+
+/** How many businesses have designs that wait for a choice. The runner stops drawing new ones at the limit a founder set. */
 export async function countBoardsWaiting(): Promise<number> {
-  const [row] = await (await db()).select({ total: count() }).from(designBoards).where(isNull(designBoards.chosenAt));
+  const [row] = await (await db()).select({ total: countDistinct(designBoards.businessId) }).from(designBoards).where(isNull(designBoards.chosenAt));
   return row?.total ?? 0;
+}
+
+/**
+ * Takes a business's other waiting boards away when a founder decides about one, so it is asked once. They are cleared
+ * a moment in the past: the decision made now stays the newest one, which is the one a build is held to.
+ */
+export async function clearOlderWaiting(businessId: string, decidedId: string, by: string): Promise<void> {
+  await (await db())
+    .update(designBoards)
+    .set({ chosenLetter: CLEARED, feedback: "", chosenBy: by, chosenAt: new Date(Date.now() - 1000) })
+    .where(and(eq(designBoards.businessId, businessId), isNull(designBoards.chosenAt), ne(designBoards.id, decidedId)));
+}
+
+/** The newest boards of this business that still wait, or null when none do. */
+export async function newestWaitingFor(businessId: string): Promise<DesignBoard | null> {
+  const [board] = await (await db())
+    .select()
+    .from(designBoards)
+    .where(and(eq(designBoards.businessId, businessId), isNull(designBoards.chosenAt)))
+    .orderBy(desc(designBoards.createdAt))
+    .limit(1);
+  return board ?? null;
 }
 
 /** Boards a founder has chosen an option from, the newest choice first. A board they turned down is not one. */
@@ -104,6 +141,7 @@ export async function decisions(limit = DECISIONS_KEPT): Promise<BoardDecision[]
 export async function chooseBoard(id: string, letter: BoardLetter, feedback: string, by: string): Promise<DesignBoard | null> {
   const board = await boardById(id);
   if (!board || !board.options.some((option) => option.letter === letter)) return null;
+  await clearOlderWaiting(board.businessId, id, by);
   const [chosen] = await (await db())
     .update(designBoards)
     .set({ chosenLetter: letter, feedback: feedback.trim(), chosenBy: by, chosenAt: new Date() })
@@ -130,6 +168,7 @@ export async function redrawBoards(id: string, feedback: string, by: string, aga
   const board = await boardById(id);
   const named = again.base ?? again.selected;
   if (!board || (named && !board.options.some((option) => option.letter === named))) return null;
+  await clearOlderWaiting(board.businessId, id, by);
   const [turnedDown] = await (await db())
     .update(designBoards)
     .set({ chosenLetter: again.base ? revisingMark(again.base) : redrawnMark(again.selected ?? null), feedback: feedback.trim(), chosenBy: by, chosenAt: new Date() })

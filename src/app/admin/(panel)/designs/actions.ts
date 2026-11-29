@@ -5,10 +5,16 @@ import { redirect } from "next/navigation";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
 import { decideBoard } from "@/server/boards/decide";
-import { clearWaiting, noteBehindBoards, redrawWaiting } from "@/server/boards/store";
+import { boardsToChoose, clearWaiting, noteBehindBoards, redrawWaiting } from "@/server/boards/store";
 import { businessById } from "@/server/leads/businesses";
 import { requestPreview } from "@/server/runner/jobs";
 import { TURN_PATH } from "@/lib/turn";
+
+/** After a decision: the next designs that wait, the business that has waited longest first, or Today when none are left. */
+async function nextDesigns(): Promise<string> {
+  const [next] = await boardsToChoose();
+  return next ? `/admin/designs/${next.id}` : TURN_PATH;
+}
 
 /**
  * A founder chose one of a lead's three designs. It queues the job that builds the site from that design, and the
@@ -18,7 +24,7 @@ export async function chooseBoardAction(formData: FormData) {
   const founder = await requireFounder();
   await decideBoard("choose", formData, founder.email);
   revalidatePath("/admin", "layout");
-  redirect(TURN_PATH);
+  redirect(await nextDesigns());
 }
 
 /** A founder liked one of a lead's designs and wants it revised with their words before anything is built. */
@@ -26,7 +32,7 @@ export async function reviseBoardAction(formData: FormData) {
   const founder = await requireFounder();
   await decideBoard("revise", formData, founder.email);
   revalidatePath("/admin", "layout");
-  redirect(TURN_PATH);
+  redirect(await nextDesigns());
 }
 
 /** A founder wants none of a lead's three designs, and three new ones drawn with what they said. */
@@ -34,7 +40,7 @@ export async function redrawBoardsAction(formData: FormData) {
   const founder = await requireFounder();
   await decideBoard("redraw", formData, founder.email);
   revalidatePath("/admin", "layout");
-  redirect(TURN_PATH);
+  redirect(await nextDesigns());
 }
 
 /**

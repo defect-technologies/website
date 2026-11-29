@@ -46,7 +46,7 @@ export const CAUSE = {
   found_no_email: { label: "No email address", holder: "nobody" },
   found_idle: { label: "Not started again", holder: "nobody" },
   design_choose: { label: "Wait for your choice", holder: "you" },
-  design_drawing: { label: "Designs are drawn", holder: "machine" },
+  design_drawing: { label: "Wait for the runner to draw designs", holder: "machine" },
   build_failed: { label: "The build failed", holder: "you", stuck: true },
   build_abandoned: { label: "The runner left the build", holder: "you", stuck: true },
   build_paused: { label: "Wait for Claude usage", holder: "machine" },
@@ -105,13 +105,13 @@ export type LatestJob = { status: PreviewJobStatus; step: string; kind: string; 
  */
 export type BoardState = "waiting" | "redraw" | "chosen" | null;
 
-/** A lead's boards as the ladder reads them: whether one still waits, and what was decided about the newest. */
-export function boardStateOf(waiting: boolean, newest: { chosenLetter: string | null; builtJobId: string | null } | null): BoardState {
+/** A lead's boards as the ladder reads them: whether one still waits, and what the last decision about them was. */
+export function boardStateOf(waiting: boolean, decided: { chosenLetter: string | null; builtJobId: string | null } | null): BoardState {
   if (waiting) return "waiting";
-  if (!newest) return null;
-  if (isRedrawn(newest.chosenLetter) || revisedLetter(newest.chosenLetter)) return "redraw";
-  const chosen = (BOARD_LETTERS as readonly string[]).includes(newest.chosenLetter ?? "");
-  return chosen && !newest.builtJobId ? "chosen" : null;
+  if (!decided) return null;
+  if (isRedrawn(decided.chosenLetter) || revisedLetter(decided.chosenLetter)) return "redraw";
+  const chosen = (BOARD_LETTERS as readonly string[]).includes(decided.chosenLetter ?? "");
+  return chosen && !decided.builtJobId ? "chosen" : null;
 }
 
 /** Everything the place of one business depends on, read by src/server/pipeline.ts. */

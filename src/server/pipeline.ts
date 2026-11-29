@@ -50,9 +50,12 @@ async function latestJobs(): Promise<Map<string, PipelineJob>> {
   return new Map(rows.map((job) => [job.businessId, job]));
 }
 
-type BoardFacts = { waitingId: string | null; waitingSince: Date | null; newest: { chosenLetter: string | null; builtJobId: string | null } | null };
+type BoardFacts = { waitingId: string | null; waitingSince: Date | null; decided: { chosenLetter: string | null; builtJobId: string | null; at: Date } | null };
 
-/** Each lead's boards, read once: the one that has waited longest for a choice, and what was decided about the newest. */
+/**
+ * Each lead's boards, read once: the newest that waits for a choice (the one a founder is asked about), how long the
+ * lead has waited, and the last decision made about any of its boards.
+ */
 async function boardFacts(): Promise<Map<string, BoardFacts>> {
   const rows = await (await db())
     .select({ id: designBoards.id, businessId: designBoards.businessId, chosenAt: designBoards.chosenAt, chosenLetter: designBoards.chosenLetter, builtJobId: designBoards.builtJobId, createdAt: designBoards.createdAt })
@@ -60,12 +63,13 @@ async function boardFacts(): Promise<Map<string, BoardFacts>> {
     .orderBy(asc(designBoards.createdAt));
   const facts = new Map<string, BoardFacts>();
   for (const board of rows) {
-    const known = facts.get(board.businessId) ?? { waitingId: null, waitingSince: null, newest: null };
-    const firstWaiting = !board.chosenAt && !known.waitingId;
+    const known = facts.get(board.businessId) ?? { waitingId: null, waitingSince: null, decided: null };
+    const waits = !board.chosenAt;
+    const laterDecision = board.chosenAt && (!known.decided || board.chosenAt >= known.decided.at);
     facts.set(board.businessId, {
-      waitingId: firstWaiting ? board.id : known.waitingId,
-      waitingSince: firstWaiting ? board.createdAt : known.waitingSince,
-      newest: { chosenLetter: board.chosenLetter, builtJobId: board.builtJobId },
+      waitingId: waits ? board.id : known.waitingId,
+      waitingSince: waits ? (known.waitingSince ?? board.createdAt) : known.waitingSince,
+      decided: laterDecision ? { chosenLetter: board.chosenLetter, builtJobId: board.builtJobId, at: board.chosenAt! } : known.decided,
     });
   }
   return facts;
@@ -132,7 +136,7 @@ function factsOf(business: Business, sources: Sources): LadderFacts {
   return {
     ...ownFacts(business),
     job: jobFacts(sources.jobs.get(business.id) ?? null, sources.abandoned),
-    board: boardStateOf(Boolean(boards?.waitingId), boards?.newest ?? null),
+    board: boardStateOf(Boolean(boards?.waitingId), boards?.decided ?? null),
     review: sources.reviews.get(business.id) ?? null,
     builtByRunner: Boolean(built),
     repaired: Boolean(built?.repaired),

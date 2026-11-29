@@ -43,3 +43,17 @@ export const INBOUND_STATUS_LABEL: Record<InboundStatus, string> = {
 export const INBOUND_PRICE_ARM = 59;
 
 export const ABOUT_LIMIT = 4000;
+
+/** Senders that are programs: a no-reply address anywhere in the name, a mail system, or a DMARC report. */
+const AUTOMATIC_SENDER = /^[^@]*(?:no-?reply|do-?not-?reply|donotreply|mailer-daemon|postmaster|bounces?|dmarc)[^@]*@/i;
+
+/** A DMARC aggregate report, whatever address it comes from. */
+const AUTOMATIC_SUBJECT = /^(?:\[preview\]\s*)?report domain:/i;
+
+/**
+ * Mail no person wrote and no person needs to answer: reports, receipts and offers from a no-reply address. It is
+ * never recorded as a request, and one recorded before this rule never shows in Inbox.
+ */
+export function isAutomaticMail(mail: { from: string; subject?: string }): boolean {
+  return AUTOMATIC_SENDER.test(mail.from.trim()) || AUTOMATIC_SUBJECT.test((mail.subject ?? "").trim());
+}

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { type Turn, type TurnPaths, turnsInOrder, type WaitingDesign, type WaitingSite } from "@/lib/turn";
-import { boardsWaiting, type BoardWithLead } from "./boards/store";
+import { boardsToChoose, type BoardWithLead } from "./boards/store";
 import { db } from "./db/client";
 import { businesses, previewJobs } from "./db/schema";
 import { type ReviewItem, reviewQueue } from "./review/queue";
@@ -27,12 +27,12 @@ const waitingDesign = (board: BoardWithLead): WaitingDesign => ({
 });
 
 /**
- * How many other things wait on To do besides this lead's. The founders are emailed only when this is 0: once
+ * How many other things wait on Today besides this lead's. The founders are emailed only when this is 0: once
  * something waits, they come to the list and find the rest, and a runner drawing designs every few minutes would
  * otherwise send an email for each.
  */
 export async function waitingBesides(businessId: string): Promise<number> {
-  const [sites, boards] = await Promise.all([reviewQueue(), boardsWaiting()]);
+  const [sites, boards] = await Promise.all([reviewQueue(), boardsToChoose()]);
   return sites.filter((site) => site.id !== businessId).length + boards.filter((board) => board.businessId !== businessId).length;
 }
 
@@ -45,6 +45,6 @@ export async function turnsOf(previews: ReviewItem[], boards: BoardWithLead[], p
 
 /** Everything that waits for a founder's taste, in the order to take it. */
 export async function turns(): Promise<Turn[]> {
-  const [previews, boards] = await Promise.all([reviewQueue(), boardsWaiting()]);
+  const [previews, boards] = await Promise.all([reviewQueue(), boardsToChoose()]);
   return turnsOf(previews, boards);
 }
