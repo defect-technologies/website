@@ -19,6 +19,8 @@ export const businessPath = (id: string) => `/admin/business/${id}`;
 export const SETTINGS_SECTIONS = ["automation", "emails", "money", "team", "connections", "activity"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
+export const SECTION_LABEL: Record<SettingsSection, string> = { automation: "Automation", emails: "Emails", money: "Money", team: "Team", connections: "Connections", activity: "Activity" };
+
 /** A section of Settings, and in Automation the block of one step. */
 export function settingsPath(section: SettingsSection = "automation", step?: Step): string {
   return `${withQuery("/admin/settings", { s: section === "automation" ? null : section })}${step ? `#${stepSlug(step)}` : ""}`;
