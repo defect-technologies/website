@@ -4,12 +4,12 @@ import { DEFAULT_SPOT_CHECK_SETTINGS, type SpotCheckSettings } from "@/lib/spotC
 import { record } from "./activity";
 import { db } from "./db/client";
 import { businesses, designerClaims, settings, spotChecks, type Business, type SpotCheck } from "./db/schema";
+import { storedSetting } from "./settings";
 
 const SETTINGS_KEY = "spot_checks";
 
 export async function spotCheckSettings(): Promise<SpotCheckSettings> {
-  const [row] = await (await db()).select().from(settings).where(eq(settings.key, SETTINGS_KEY));
-  return { ...DEFAULT_SPOT_CHECK_SETTINGS, ...((row?.value as Partial<SpotCheckSettings>) ?? {}) };
+  return { ...DEFAULT_SPOT_CHECK_SETTINGS, ...(await storedSetting<SpotCheckSettings>(SETTINGS_KEY)) };
 }
 
 export async function saveSpotCheckSettings(value: SpotCheckSettings, updatedBy: string) {

@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { openFlags } from "./bots/flags";
-import { expiredPreviewIds } from "./leads/previewExpiry";
+import { everyExpiredPreview } from "./leads/previewExpiry";
 import { threadSummaries } from "./mail/threads";
 import { outreachQueue } from "./outreach/queue";
 import { runnerSettings } from "./runner/settings";
@@ -18,7 +18,7 @@ export const threadsOnce = cache(threadSummaries);
 export const spotChecksOnce = cache(openSpotChecks);
 export const runnerSettingsOnce = cache(runnerSettings);
 export const outreachSettingsOnce = cache(outreachSettings);
-export const expiredPreviewsOnce = cache(() => expiredPreviewIds());
+export const expiredPreviewsOnce = everyExpiredPreview;
 
 /** When this request began to read. A page gives it to the browser, which reads the page again when it shows an old copy. */
 export const readStarted = cache(() => Date.now());

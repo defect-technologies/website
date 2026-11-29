@@ -3,10 +3,10 @@ import type { ReactNode } from "react";
 import { resumeRunnerAction } from "@/app/admin/(panel)/setup/bots/actions";
 import { LADDER, STEP_LABEL, stepSlug, type LadderStep } from "@/lib/ladder";
 import { MOST_SEARCHES_PER_NIGHT, nextSearches } from "@/lib/research";
-import { countBoardsWaiting } from "@/server/boards/store";
 import { devShortcutsEnabled } from "@/server/env";
 import { funnelByArm } from "@/server/leads/businesses";
 import { runnerDay } from "@/server/overview";
+import { businessesWithWaitingDesigns } from "@/server/pipeline";
 import { workers, type Worker } from "@/server/pipelineHealth";
 import { outreachSettingsOnce } from "@/server/requestCache";
 import { researchSettings } from "@/server/research";
@@ -53,7 +53,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 /** The machine's settings, one block for each step of Pipeline. Each value is changed where it shows and saves by itself. */
 export default async function Automation() {
-  const [all, research, day, critics, tallies, checks, outreach, waiting, arms] = await Promise.all([workers(), researchSettings(), runnerDay(), criticSettings(), kindTallies(), spotCheckSettings(), outreachSettingsOnce(), countBoardsWaiting(), funnelByArm()]);
+  const [all, research, day, critics, tallies, checks, outreach, waiting, arms] = await Promise.all([workers(), researchSettings(), runnerDay(), criticSettings(), kindTallies(), spotCheckSettings(), outreachSettingsOnce(), businessesWithWaitingDesigns(), funnelByArm()]);
   const runner = day.settings;
   const tonight = research.enabled ? nextSearches(research) : [];
 

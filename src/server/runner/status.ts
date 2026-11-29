@@ -20,7 +20,7 @@ async function queuedOrActiveJobs(statuses: readonly PreviewJob["status"][]): Pr
     .innerJoin(businesses, eq(previewJobs.businessId, businesses.id))
     .where(inArray(previewJobs.status, [...statuses]))
     .orderBy(asc(previewJobs.createdAt))
-    .limit(200);
+    .limit(400);
   return flatten(rows);
 }
 
@@ -60,13 +60,14 @@ async function lastFinishedByRunner(): Promise<Map<string, Date>> {
 
 /** What the preview runner is doing: the build in progress, the queue with start estimates, abandoned jobs and its last result. */
 async function readStatus() {
-  const [active, queued, [lastFinished], minutes, finished] = await Promise.all([
-    queuedOrActiveJobs(["claimed", "running"]),
-    queuedOrActiveJobs(["queued"]),
+  const [unfinished, [lastFinished], minutes, finished] = await Promise.all([
+    queuedOrActiveJobs(["claimed", "running", "queued"]),
     finishedJobs(1),
     usualMinutes(),
     lastFinishedByRunner(),
   ]);
+  const queued = unfinished.filter((job) => job.status === "queued");
+  const active = unfinished.filter((job) => job.status !== "queued");
   const now = Date.now();
   const { current, abandoned } = splitActive(active, finished);
   const building: CurrentBuild[] = current.map((job) => ({ ...job, eta: etaFor(job, minutes, now) }));

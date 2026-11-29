@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, eq, inArray, isNotNull, ne, not, notExists, or, sql } from "drizzle-orm";
+import { cache } from "react";
 import { ACTIVE_JOB_STATUSES, PREVIEW_DAYS_KEPT } from "@/lib/previewJobs";
 import type { Stage } from "@/lib/stages";
 import { db } from "../db/client";
@@ -53,6 +54,9 @@ export async function expiredPreviewIds(ids?: string[]): Promise<Set<string>> {
     .where(and(previewExpired(), ids ? inArray(businesses.id, ids) : undefined));
   return new Set(rows.map((row) => row.id));
 }
+
+/** Every lead with an expired preview, read once for each page: the pipeline and the email queue both ask. */
+export const everyExpiredPreview = cache(() => expiredPreviewIds());
 
 /** Leads whose preview someone may still open: an owner we may email or have emailed, or a client being set up. */
 const PUT_BACK_STAGES: Stage[] = ["new", "preview_built", "sent", "clicked", "replied", "paid"];

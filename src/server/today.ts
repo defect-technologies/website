@@ -1,14 +1,14 @@
 import "server-only";
 import { cache } from "react";
 import { formatCents, monthName, monthOf, todayInPacific, type MonthBalance } from "@/lib/settleUp";
-import { boardsToChoose, countBoardsWaiting } from "./boards/store";
+import { boardsToChoose } from "./boards/store";
 import type { FlagRow } from "./bots/flags";
 import { balances } from "./expenses/expenses";
 import { openFromPeople } from "./inbound/requests";
 import type { QueueItem } from "./outreach/queue";
 import { sentToday } from "./outreach/queue";
 import { runnerDay } from "./overview";
-import { pipeline, sitesToCheck, type PipelineRow } from "./pipeline";
+import { businessesWithWaitingDesigns, pipeline, sitesToCheck, type PipelineRow } from "./pipeline";
 import { flagsOnce, queueOnce, spotChecksOnce, threadsOnce } from "./requestCache";
 import { runnerStatus } from "./runner/status";
 import type { SpotCheckRow } from "./spotChecks";
@@ -130,7 +130,7 @@ const rowsOnce = cache(readRows);
 
 /** Everything that waits for a founder as a short list, and what the machine did today. */
 export async function today() {
-  const [rows, day, sent, queue, waiting] = await Promise.all([rowsOnce(), runnerDay(), sentToday(), queueOnce(), countBoardsWaiting()]);
+  const [rows, day, sent, queue, waiting] = await Promise.all([rowsOnce(), runnerDay(), sentToday(), queueOnce(), businessesWithWaitingDesigns()]);
   // The runner draws no new design while as many wait as a founder allows, so nothing new starts until some are chosen.
   const machineWaits = day.settings.designBoards && waiting >= day.settings.mostDesignsWaiting;
   return { rows, machineWaits, built: day.built, buildCap: day.settings.dailyCap, sent, sendLimit: queue.settings.dailyLimit, readAt: Date.now() };

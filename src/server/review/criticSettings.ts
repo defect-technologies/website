@@ -1,9 +1,9 @@
 import "server-only";
-import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { CRITIC_KINDS, type CriticSettings, DEFAULT_CRITIC_SETTINGS, MAX_CRITIC_NOTES } from "@/lib/critics";
 import { db } from "../db/client";
 import { settings } from "../db/schema";
+import { storedSetting } from "../settings";
 
 const CRITICS_KEY = "critics";
 
@@ -17,8 +17,7 @@ export const CriticSettingsInput = z.object({
 /** What is stored, with defaults under anything missing or no longer valid, so an odd value can never switch critics on. A field
  * the settings no longer have, such as the minutes critics once got, is dropped. */
 export async function criticSettings(): Promise<CriticSettings> {
-  const [row] = await (await db()).select().from(settings).where(eq(settings.key, CRITICS_KEY));
-  const merged = { ...DEFAULT_CRITIC_SETTINGS, ...((row?.value as Partial<CriticSettings>) ?? {}) };
+  const merged = { ...DEFAULT_CRITIC_SETTINGS, ...(await storedSetting<CriticSettings>(CRITICS_KEY)) };
   const parsed = CriticSettingsInput.safeParse(merged);
   return parsed.success ? parsed.data : DEFAULT_CRITIC_SETTINGS;
 }
