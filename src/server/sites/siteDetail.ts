@@ -1,8 +1,8 @@
 import "server-only";
 import { desc, eq } from "drizzle-orm";
+import { founderNote, RUNNER_ACTOR } from "@/lib/previewJobs";
 import { authorOf, describeChange, groupChanges } from "@/lib/siteChanges";
 import { activityFor } from "../activity";
-import { openFlags } from "../bots/flags";
 import { db } from "../db/client";
 import { clientSites, previewJobs, type Business, type ClientSite } from "../db/schema";
 import { recentSiteChanges } from "../integrations/siteChanges";
@@ -10,10 +10,10 @@ import { inspoFor } from "../boards/inspo";
 import { brandFilesFor } from "../leads/brandFiles";
 import { threadFor } from "../mail/threads";
 import { buildFor, runnerStatus } from "../runner/status";
-import { openSpotChecks } from "../spotChecks";
+import { flagsOnce, spotChecksOnce } from "../requestCache";
 import { editorsOf } from "./siteEditors";
 
-export type HistoryKind = "in" | "out" | "build" | "change" | "event";
+export type HistoryKind = "in" | "out" | "build" | "change" | "note" | "event";
 export type HistoryItem = { key: string; at: Date; kind: HistoryKind; text: string; who: string };
 
 async function siteFor(business: Business): Promise<ClientSite | null> {
@@ -38,6 +38,16 @@ async function changesFor(slug: string, ownerEmails: string[]): Promise<HistoryI
   });
 }
 
+const NOTE_ACTIONS = ["note", "handoff note"];
+
+/** A note reads as its own words. Anything else reads as what was done, with its detail; the builder's own retry text is left out. */
+function eventItem(entry: Awaited<ReturnType<typeof activityFor>>[number]): HistoryItem {
+  const base = { key: `event-${entry.id}`, at: entry.at, who: entry.actor };
+  if (NOTE_ACTIONS.includes(entry.action)) return { ...base, kind: "note", text: entry.detail };
+  const detail = founderNote(entry.detail);
+  return { ...base, kind: entry.actor === RUNNER_ACTOR ? "build" : "event", text: detail ? `${entry.action}: ${detail}` : entry.action };
+}
+
 /** Everything about one business for its site page: the conversation, its build now and before, open flags and its history. */
 export async function siteDetail(business: Business) {
   const [activity, thread, jobs, brand, inspo, site, flags, spotChecks, builds] = await Promise.all([
@@ -47,8 +57,8 @@ export async function siteDetail(business: Business) {
     brandFilesFor(business.id),
     inspoFor(business.id),
     siteFor(business),
-    openFlags(),
-    openSpotChecks(),
+    flagsOnce(),
+    spotChecksOnce(),
     runnerStatus(),
   ]);
   const editorEmails = site ? (await editorsOf(site.id)).map((editor) => editor.email) : [];
@@ -60,9 +70,7 @@ export async function siteDetail(business: Business) {
     text: message.direction === "in" ? message.body.slice(0, 160) : message.subject,
     who: message.direction === "in" ? "Them" : message.sentBy,
   }));
-  const events: HistoryItem[] = activity
-    .filter((entry) => !entry.action.startsWith("sent") && entry.action !== "replied")
-    .map((entry) => ({ key: `event-${entry.id}`, at: entry.at, kind: entry.actor === "bot:runner" ? "build" : "event", text: entry.detail ? `${entry.action}: ${entry.detail}` : entry.action, who: entry.actor }));
+  const events: HistoryItem[] = activity.filter((entry) => !entry.action.startsWith("sent") && entry.action !== "replied").map(eventItem);
   return {
     thread,
     jobs,

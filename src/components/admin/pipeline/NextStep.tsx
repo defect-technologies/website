@@ -1,0 +1,435 @@
+import { ArrowCounterClockwise, ArrowLineUp, ArrowRight, ArrowsClockwise, ArrowUUpLeft, Eye, Globe, Hammer, PaperPlaneTilt, RocketLaunch, WarningCircle, XCircle } from "@phosphor-icons/react/dist/ssr";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { putBackAction, retryBuildAction } from "@/app/admin/(panel)/pipeline/actions";
+import { approvePreviewAction, launchSiteAction, requestPreviewAction, runNextAction, settleAbandonedJobAction } from "@/app/admin/(panel)/sites/actions";
+import { buttonClasses } from "@/components/Button";
+import type { OutreachSettings } from "@/lib/emailTemplate";
+import { causeSpec, type Cause } from "@/lib/ladder";
+import { PREVIEW_DAYS_KEPT } from "@/lib/previewJobs";
+import type { Business } from "@/server/db/schema";
+import type { QueueItem } from "@/server/outreach/queue";
+import type { PipelineRow } from "@/server/pipeline";
+import type { SiteDetail } from "@/server/sites/siteDetail";
+import BuildProgress, { clockTime } from "../BuildProgress";
+import CopyCommand from "../CopyCommand";
+import { TextAreaField } from "../fields";
+import FlagCard from "../FlagCard";
+import Fold from "../Fold";
+import OpenEditorButton from "../OpenEditorButton";
+import QueueCard from "../QueueCard";
+import SubmitButton from "../SubmitButton";
+import { StatusMark, When } from "../ui";
+import SendNow from "./SendNow";
+
+/** Everything a card may need about the open business, read once by the panel. */
+export type StepContext = {
+  row: PipelineRow;
+  detail: SiteDetail;
+  /** The email that waits to go out to this business, when one does. */
+  queueItem: QueueItem | null;
+  limitReached: boolean;
+  outreach: OutreachSettings;
+  /** The command that builds the site on a founder's own computer. */
+  command: string;
+  canLaunch: boolean;
+  launchDomain: string | null;
+};
+
+type CardParts = { say: string; sub?: ReactNode; actions?: ReactNode; body?: ReactNode; more?: ReactNode; moreTitle?: string };
+
+function Shell({ stuck, say, sub, actions, body, more, moreTitle = "More actions" }: CardParts & { stuck: boolean }) {
+  return (
+    <section className="bg-surface shadow-card flex flex-col gap-3 rounded-2xl p-5">
+      {stuck && <StatusMark icon={WarningCircle} tone="bad" label="Stuck" detail="Nothing moves this business until a founder acts." />}
+      <h4 className="text-2xl leading-tight font-semibold text-balance">{say}</h4>
+      {sub && <div className="text-ink-soft max-w-prose text-pretty">{sub}</div>}
+      {body}
+      {actions && <div className="flex flex-wrap items-center gap-2 pt-1">{actions}</div>}
+      {more && <Fold title={moreTitle}>{more}</Fold>}
+    </section>
+  );
+}
+
+type ActionProps = { action: (form: FormData) => Promise<void>; id: string; children: ReactNode; icon?: ReactNode; variant?: "solid" | "soft" | "ghost"; fields?: Record<string, string> };
+
+function Action({ action, id, children, icon, variant = "solid", fields = {} }: ActionProps) {
+  return (
+    <form action={action}>
+      <input type="hidden" name="id" value={id} />
+      {Object.entries(fields).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
+      <SubmitButton variant={variant} icon={icon}>
+        {children}
+      </SubmitButton>
+    </form>
+  );
+}
+
+function PreviewLink({ business, variant = "soft" }: { business: Business; variant?: "solid" | "soft" }) {
+  if (!business.previewUrl) return null;
+  return (
+    <a href={business.previewUrl} target="_blank" rel="noreferrer" className={buttonClasses(variant)}>
+      <Eye size={18} aria-hidden="true" />
+      Open preview
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
+function NoteBuild({ business, label }: { business: Business; label: string }) {
+  return (
+    <form action={requestPreviewAction} className="flex flex-col gap-3">
+      <input type="hidden" name="id" value={business.id} />
+      <TextAreaField label="What the builder must change" name="note" id={`note-${business.id}`} rows={3} required maxLength={2000} />
+      <SubmitButton className="w-fit" icon={<ArrowsClockwise size={18} aria-hidden="true" />}>
+        {label}
+      </SubmitButton>
+    </form>
+  );
+}
+
+function OwnComputer({ command }: { command: string }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-ink-soft text-sm">To build it on your computer, run this command.</p>
+      <CopyCommand command={command} />
+    </div>
+  );
+}
+
+const startNow = (business: Business, label = "Start now") => (
+  <Action action={requestPreviewAction} id={business.id} icon={<Hammer size={18} aria-hidden="true" />}>
+    {label}
+  </Action>
+);
+
+function foundCard({ row, command }: StepContext): CardParts {
+  const { business } = row;
+  const more = (
+    <>
+      <NoteBuild business={business} label="Start with this note" />
+      <OwnComputer command={command} />
+    </>
+  );
+  if (row.place.cause === "found_no_email") {
+    return { say: "It has no email address", sub: "The runner starts only a business that it can email. Add an address in Details, or pass on this business.", more: <>{startNow(business, "Start it without an address")}</> };
+  }
+  if (row.place.cause === "found_idle") return { say: "It was not started again", sub: "A build was asked for before, so the runner does not start this business by itself.", actions: startNow(business), more };
+  return { say: "It waits for the runner", sub: "The runner starts the most outdated site first. You can start this one now.", actions: startNow(business), more };
+}
+
+function buildInWork({ row, detail }: StepContext, drawing: boolean): CardParts {
+  const build = detail.build;
+  const what = drawing ? "three designs" : "the site";
+  if (build?.kind === "current") return { say: drawing ? "The runner draws three designs now" : "The runner builds the site now", body: <BuildProgress step={build.job.step} eta={build.job.eta} now={detail.now} /> };
+  if (build?.kind === "queued") {
+    const first = build.position === 1;
+    return {
+      say: `Number ${build.position} in the queue`,
+      sub: `The runner starts ${what} around ${clockTime(build.job.startsAt, detail.now)}.`,
+      actions: first ? undefined : (
+        <Action action={runNextAction} id={build.job.id} variant="soft" icon={<ArrowLineUp size={18} weight="bold" aria-hidden="true" />}>
+          Move to the front
+        </Action>
+      ),
+    };
+  }
+  return { say: drawing ? "New designs are due" : "The build is due", sub: `The runner takes ${what} on its next turn.`, actions: startNow(row.business, "Put it in the queue") };
+}
+
+function failedCard({ row, detail, command }: StepContext): CardParts {
+  const job = detail.jobs[0];
+  const verdict = job?.criticVerdict || "The runner tried two times and stopped.";
+  return {
+    say: "The build failed",
+    sub: (
+      <>
+        <p>{verdict}</p>
+        {job?.finishedAt && (
+          <p className="text-ink-faint text-sm">
+            It stopped <When date={job.finishedAt} />.
+          </p>
+        )}
+      </>
+    ),
+    actions: (
+      <Action action={retryBuildAction} id={row.business.id} icon={<ArrowCounterClockwise size={18} aria-hidden="true" />}>
+        Retry build
+      </Action>
+    ),
+    more: (
+      <>
+        <NoteBuild business={row.business} label="Build with this note" />
+        <OwnComputer command={command} />
+      </>
+    ),
+  };
+}
+
+function abandonedCard({ detail }: StepContext): CardParts {
+  const job = detail.build?.kind === "abandoned" ? detail.build.job : detail.jobs[0];
+  if (!job) return { say: "The runner left this build" };
+  return {
+    say: "The runner left this build",
+    sub: "It builds one site at a time, and it took another site before it finished this one.",
+    actions: (
+      <Action action={settleAbandonedJobAction} id={job.id} fields={{ intent: "requeue" }} icon={<ArrowCounterClockwise size={18} aria-hidden="true" />}>
+        Put back in the queue
+      </Action>
+    ),
+    more: (
+      <Action action={settleAbandonedJobAction} id={job.id} fields={{ intent: "fail" }} variant="soft" icon={<XCircle size={18} aria-hidden="true" />}>
+        Mark it failed
+      </Action>
+    ),
+  };
+}
+
+const CHECK_SAY: Partial<Record<Cause, string>> = { check_repair: "Back from a repair. It waits for your check", check_held: "The outside reviewer wants changes", check_waiting: "Built. It waits for your check" };
+
+function checkCard({ row }: StepContext): CardParts {
+  const { business } = row;
+  const held = row.place.cause === "check_held";
+  return {
+    say: CHECK_SAY[row.place.cause] ?? "It waits for your check",
+    sub: "You approve it, or you send notes to the builder. The first email goes out only after an approval.",
+    actions: (
+      <>
+        <Link href={`/admin/review?id=${business.id}`} className={buttonClasses("solid")}>
+          Check the site
+          <ArrowRight size={18} aria-hidden="true" />
+        </Link>
+        <PreviewLink business={business} />
+      </>
+    ),
+    more: (
+      <>
+        {held && (
+          <Action action={approvePreviewAction} id={business.id} variant="soft" icon={<PaperPlaneTilt size={18} aria-hidden="true" />}>
+            Approve it as it is
+          </Action>
+        )}
+        <NoteBuild business={business} label="Rebuild with this note" />
+      </>
+    ),
+  };
+}
+
+function expiredCard({ row }: StepContext): CardParts {
+  return {
+    say: "The preview expired",
+    sub: `A preview is deleted after ${PREVIEW_DAYS_KEPT} days. The runner puts this one back, and then it continues from here.`,
+    more: <NoteBuild business={row.business} label="Rebuild with this note" />,
+  };
+}
+
+const SEND_SAY: Partial<Record<Cause, string>> = { send_blocked: "The email cannot go out", send_manual: "It waits for you to send", send_ready: "Approved. It goes out in work hours" };
+
+function sendCard({ row, queueItem, limitReached, outreach }: StepContext): CardParts {
+  const cause = row.place.cause;
+  const capped = limitReached && queueItem?.kind !== "requested";
+  const pace = `Auto-send sends ${outreach.dailyLimit} emails each day, Monday to Friday, 9 to 4 in Los Angeles.`;
+  const blockers = (
+    <ul className="text-bad list-disc pl-5">
+      {row.sendBlockers.map((blocker) => (
+        <li key={blocker}>{blocker}</li>
+      ))}
+    </ul>
+  );
+  return {
+    say: SEND_SAY[cause] ?? "It waits for its first email",
+    sub: cause === "send_blocked" ? blockers : cause === "send_ready" ? pace : capped ? `Today's ${outreach.dailyLimit} emails are sent. This one can go tomorrow.` : undefined,
+    actions: queueItem && cause !== "send_blocked" && <SendNow kind={queueItem.kind} businessId={row.business.id} disabled={capped} />,
+    more: queueItem && <QueueCard {...queueItem} limitReached={capped} plain />,
+    moreTitle: "Read or change the email",
+  };
+}
+
+function emailedSay(business: Business, cause: Cause): string {
+  if (cause === "emailed_opened") return business.clickCount === 1 ? "They opened the preview one time" : `They opened the preview ${business.clickCount} times`;
+  return cause === "emailed_followed_up" ? "They got the follow-up" : "Emailed. It waits for their reply";
+}
+
+function emailedCard({ row, queueItem, limitReached, outreach }: StepContext): CardParts {
+  const { business } = row;
+  const followUp = business.followUpSentAt ? "No more email goes out by itself." : `One follow-up goes out ${outreach.followUpAfterDays} days after the first email.`;
+  return {
+    say: emailedSay(business, row.place.cause),
+    sub: followUp,
+    actions: <PreviewLink business={business} />,
+    more: queueItem ? <QueueCard {...queueItem} limitReached={limitReached} plain /> : <NoteBuild business={business} label="Rebuild with this note" />,
+  };
+}
+
+function talkingCard({ row }: StepContext): CardParts {
+  const ours = row.place.cause === "talking_ours";
+  return {
+    say: ours ? "They wrote to us" : "We answered. It waits for them",
+    sub: "The Outreach bot answers their emails and sends an interested owner the checkout link.",
+    actions: (
+      <>
+        <a href={`#write-${row.business.id}`} className={buttonClasses(ours ? "solid" : "soft")}>
+          Answer myself
+        </a>
+        <PreviewLink business={row.business} />
+      </>
+    ),
+    more: <NoteBuild business={row.business} label="Rebuild with this note" />,
+  };
+}
+
+function LaunchButton({ business, domain }: { business: Business; domain: string | null }) {
+  return (
+    <form action={launchSiteAction} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <input type="hidden" name="id" value={business.id} />
+      <SubmitButton variant="solid" icon={<RocketLaunch size={18} aria-hidden="true" />}>
+        {business.vercelProjectId ? "Redeploy the live site" : "Launch site"}
+      </SubmitButton>
+      <span className="text-ink-soft inline-flex items-center gap-1.5 text-sm">
+        <Globe size={16} aria-hidden="true" />
+        {domain || "a vercel.app address"}
+      </span>
+    </form>
+  );
+}
+
+function setupCard(context: StepContext): CardParts {
+  const { row, detail, canLaunch, launchDomain } = context;
+  const { business } = row;
+  if (row.place.cause === "setup_launching") return buildInWorkLaunch(context);
+  return {
+    say: "Paid. The Onboarding bot sets them up",
+    sub: business.plan ? `Their plan is ${business.plan}. The bot collects what the site needs and launches it.` : "The bot collects what the site needs and launches it.",
+    actions: (
+      <>
+        {canLaunch && !detail.build && <LaunchButton business={business} domain={launchDomain} />}
+        <PreviewLink business={business} />
+      </>
+    ),
+    more: <NoteBuild business={business} label="Rebuild with this note" />,
+  };
+}
+
+function buildInWorkLaunch({ detail }: StepContext): CardParts {
+  const build = detail.build;
+  if (build?.kind === "current") return { say: "The site launches now", body: <BuildProgress step={build.job.step} eta={build.job.eta} now={detail.now} /> };
+  return { say: "The launch is in the queue", sub: "The runner launches the site on its next turn." };
+}
+
+const LIVE_SAY: Partial<Record<Cause, string>> = { live_cancelled: "They cancelled their plan", live_request: "Their email waits for an answer", live_ok: "Live" };
+
+function liveCard({ row, detail, canLaunch, launchDomain }: StepContext): CardParts {
+  const { business } = row;
+  return {
+    say: LIVE_SAY[row.place.cause] ?? "Live",
+    sub: row.place.cause === "live_request" ? "The Client care bot answers their emails and makes the changes that they ask for." : undefined,
+    actions: (
+      <>
+        {detail.site && <OpenEditorButton slug={detail.site.slug} label="Open the editor" variant="solid" />}
+        {business.siteUrl && (
+          <a href={business.siteUrl} target="_blank" rel="noreferrer" className={buttonClasses("soft")}>
+            <Globe size={18} aria-hidden="true" />
+            Open live site
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        )}
+      </>
+    ),
+    more: (
+      <>
+        {canLaunch && !detail.build && <LaunchButton business={business} domain={launchDomain} />}
+        <NoteBuild business={business} label="Build changes with this note" />
+      </>
+    ),
+  };
+}
+
+const CLOSED_SUB: Partial<Record<Cause, string>> = {
+  closed_by_you: "Nothing more is built or sent for this business.",
+  closed_lost: "Nothing more is sent to this business.",
+  closed_cancelled: "They were a client and stopped their plan.",
+  closed_opted_out: "They asked us to stop. Nobody at their address is emailed again.",
+};
+
+function closedCard({ row, detail }: StepContext): CardParts {
+  const { business } = row;
+  const cause = row.place.cause;
+  if (cause === "closed_passed") {
+    return { say: "Passed: their site is good", sub: detail.jobs[0]?.criticVerdict || "The runner looked at their site and found no reason for a new one.", more: <NoteBuild business={business} label="Build it with this note" /> };
+  }
+  const reopens = cause === "closed_by_you" || cause === "closed_lost";
+  return {
+    say: causeSpec(cause).label,
+    sub: CLOSED_SUB[cause],
+    actions: reopens && (
+      <Action action={putBackAction} id={business.id} variant="soft" icon={<ArrowUUpLeft size={18} aria-hidden="true" />}>
+        Put it back
+      </Action>
+    ),
+  };
+}
+
+const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardParts> = {
+  found_waiting: foundCard,
+  found_no_email: foundCard,
+  found_idle: foundCard,
+  design_choose: ({ row }) => ({
+    say: "Three designs wait for you",
+    sub: "The runner builds the one that you choose.",
+    actions: row.boardId && (
+      <Link href={`/admin/designs/${row.boardId}`} className={buttonClasses("solid")}>
+        Choose a design
+        <ArrowRight size={18} aria-hidden="true" />
+      </Link>
+    ),
+  }),
+  design_drawing: (context) => buildInWork(context, true),
+  build_failed: failedCard,
+  build_abandoned: abandonedCard,
+  build_paused: () => ({ say: "It waits for Claude usage", sub: "The runner reached Claude's usage limit. It continues this build when the pause ends." }),
+  building: (context) => buildInWork(context, false),
+  build_queued: (context) => buildInWork(context, false),
+  check_repair: checkCard,
+  check_held: checkCard,
+  check_waiting: checkCard,
+  check_expired: expiredCard,
+  send_blocked: sendCard,
+  send_manual: sendCard,
+  send_expired: expiredCard,
+  send_ready: sendCard,
+  emailed_opened: emailedCard,
+  emailed_followed_up: emailedCard,
+  emailed_waiting: emailedCard,
+  talking_ours: talkingCard,
+  talking_theirs: talkingCard,
+  setup_launching: setupCard,
+  setup_working: setupCard,
+  live_cancelled: liveCard,
+  live_request: liveCard,
+  live_ok: liveCard,
+  closed_passed: closedCard,
+  closed_by_you: closedCard,
+  closed_cancelled: closedCard,
+  closed_lost: closedCard,
+  closed_opted_out: closedCard,
+};
+
+/**
+ * What a business waits for, with the one button that moves it on. A bot's question is its own card with its own
+ * answers, so it stands in place of the step's card.
+ */
+export default function NextStep({ context }: { context: StepContext }) {
+  const { row } = context;
+  if (row.place.cause === "asks_you") {
+    return (
+      <div className="flex flex-col gap-3">
+        {row.flags.map((flag) => (
+          <FlagCard key={flag.flag.id} row={flag} />
+        ))}
+      </div>
+    );
+  }
+  return <Shell stuck={Boolean(causeSpec(row.place.cause).stuck)} {...CARDS[row.place.cause](context)} />;
+}

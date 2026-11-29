@@ -8,8 +8,8 @@ const REFRESH_MS = 15_000;
 // refreshes only while someone has used the page in the last 10 minutes; any click, key or scroll starts it again.
 const ATTENDED_MS = 10 * 60_000;
 
-/** Re-reads the page from the server every 15 seconds while the tab is open and in use, so the sheet stays current. */
-export default function LiveRefresh({ renderedAt }: { renderedAt: number }) {
+/** Re-reads the page from the server every 15 seconds while the tab is open and in use, so it stays current. `silent` leaves out the line that says when. */
+export default function LiveRefresh({ renderedAt, silent = false }: { renderedAt: number; silent?: boolean }) {
   const router = useRouter();
   const [now, setNow] = useState(renderedAt);
   const lastAsked = useRef(renderedAt);
@@ -38,6 +38,7 @@ export default function LiveRefresh({ renderedAt }: { renderedAt: number }) {
     return () => window.clearInterval(tick);
   }, [router, renderedAt]);
 
+  if (silent) return null;
   const seconds = Math.max(0, Math.round((now - renderedAt) / 1000));
   return <p className="text-ink-faint text-sm tabular-nums">Updated {seconds < 5 ? "just now" : `${seconds}s ago`}</p>;
 }

@@ -15,7 +15,8 @@ import SettleCard from "@/components/admin/SettleCard";
 import SpotCheckCard from "@/components/admin/SpotCheckCard";
 import { CheckMailButton } from "@/components/admin/ThreadControls";
 import TodoTurns from "@/components/admin/turn/TodoTurns";
-import { Card, PageHeader, Section, StatusMark, When } from "@/components/admin/ui";
+import PageTop from "@/components/admin/shell/PageTop";
+import { Card, Section, StatusMark, When } from "@/components/admin/ui";
 import type { InboundRequest } from "@/server/db/schema";
 import type { LeadMatcher } from "@/server/inbound/requests";
 import type { ThreadSummary } from "@/server/mail/threads";
@@ -25,7 +26,7 @@ import type { QueueItem } from "@/server/outreach/queue";
 import { today } from "@/server/today";
 import { turns } from "@/server/turn";
 
-export const metadata: Metadata = { title: "To do" };
+export const metadata: Metadata = { title: "Today" };
 
 type Today = Awaited<ReturnType<typeof today>>;
 
@@ -216,10 +217,10 @@ export default async function TodoPage() {
 
   return (
     <>
-      <PageHeader title="To do">
+      <PageTop title="Today">
         <LiveRefresh renderedAt={data.readAt} />
         <CheckMailButton />
-      </PageHeader>
+      </PageTop>
       <AgentRow agents={agents} now={data.readAt} runner={runner} builds={builds} />
       {nothingWaiting(data, waiting.length) && <EmptyState title="Nothing needs you" />}
       <TodoTurns turns={waiting} />

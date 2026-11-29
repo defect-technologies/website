@@ -25,6 +25,8 @@ type QueueCardProps = {
   blockers: string[];
   editBlockers: string[];
   limitReached: boolean;
+  /** Inside another card: no frame of its own and no preview picture. */
+  plain?: boolean;
 };
 
 type Outcome = { state: "idle" } | { state: "sent"; to: string } | { state: "skipped" } | { state: "error"; message: string };
@@ -314,7 +316,7 @@ function QueueActions({ blockers, error, cannotSend, pending, onSend, onSkip, ed
   );
 }
 
-export default function QueueCard({ business, kind, subject, template, values, blockers, editBlockers, limitReached }: QueueCardProps) {
+export default function QueueCard({ business, kind, subject, template, values, blockers, editBlockers, limitReached, plain = false }: QueueCardProps) {
   const router = useRouter();
   const editorId = useId();
   const [pending, startTransition] = useTransition();
@@ -351,25 +353,30 @@ export default function QueueCard({ business, kind, subject, template, values, b
   if (outcome.state === "sent") return <SentRow name={business.businessName} to={outcome.to} />;
   if (outcome.state === "skipped") return <SkippedRow name={business.businessName} onUndo={undo} pending={pending} />;
 
+  const letter = (
+    <div className="flex min-w-0 flex-col gap-4">
+      <Header business={business} kind={kind} editing={Boolean(editing.edits)} />
+      {editing.edits ? (
+        <EmailEditor id={editorId} edits={editing.edits} onChange={editing.change} />
+      ) : (
+        <EditableLetter subject={subject} template={template} values={values} line={line} />
+      )}
+      <QueueActions
+        blockers={shownBlockers}
+        error={outcome.state === "error" ? outcome.message : ""}
+        cannotSend={shownBlockers.length > 0 || limitReached}
+        pending={pending}
+        onSend={send}
+        onSkip={skip}
+        editControls={<EditControls editing={editing} pending={pending} onStart={toggleEditing(editing.start)} onDiscard={toggleEditing(editing.discard)} />}
+      />
+    </div>
+  );
+  if (plain) return letter;
+
   return (
     <Card className="grid gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_16rem]">
-      <div className="flex min-w-0 flex-col gap-4">
-        <Header business={business} kind={kind} editing={Boolean(editing.edits)} />
-        {editing.edits ? (
-          <EmailEditor id={editorId} edits={editing.edits} onChange={editing.change} />
-        ) : (
-          <EditableLetter subject={subject} template={template} values={values} line={line} />
-        )}
-        <QueueActions
-          blockers={shownBlockers}
-          error={outcome.state === "error" ? outcome.message : ""}
-          cannotSend={shownBlockers.length > 0 || limitReached}
-          pending={pending}
-          onSend={send}
-          onSkip={skip}
-          editControls={<EditControls editing={editing} pending={pending} onStart={toggleEditing(editing.start)} onDiscard={toggleEditing(editing.discard)} />}
-        />
-      </div>
+      {letter}
       <PreviewThumb url={business.previewUrl} name={business.businessName} />
     </Card>
   );

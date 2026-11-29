@@ -1,0 +1,80 @@
+import { CaretRight } from "@phosphor-icons/react/dist/ssr";
+import Link from "next/link";
+import { pipelinePath } from "@/lib/adminPaths";
+import { STEP_LABEL, type LadderStep, type Step } from "@/lib/ladder";
+import type { LadderRow } from "@/server/pipelineHealth";
+
+const NOTE_TONE = { bad: "text-bad", warn: "text-warn" };
+
+/** The steps come in four runs: find, make, sell, keep. A wider gap starts each run. */
+const STARTS_A_RUN: LadderStep[] = ["design", "send", "setting_up"];
+
+const ROW = "focus-visible:outline-ink grid min-h-14 grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-2 transition-colors duration-150 focus-visible:outline-2";
+
+function StepRow({ step, count, phrase, phraseClass, selected, period, faint = false }: { step: Step; count: number; phrase: string; phraseClass: string; selected: boolean; period: string | null; faint?: boolean }) {
+  return (
+    <Link href={pipelinePath(step, { period })} aria-current={selected ? "true" : undefined} className={`${ROW} ${selected ? "bg-surface shadow-card" : "hover:bg-paper-shade"}`}>
+      <span className={`font-display text-right text-3xl leading-none font-black tabular-nums ${faint || count === 0 ? "text-ink-faint" : "text-ink"}`}>{count}</span>
+      <span className="flex min-w-0 flex-col">
+        <span className={`truncate text-lg ${selected ? "font-semibold" : "font-medium"} ${faint ? "text-ink-soft" : ""}`}>{STEP_LABEL[step]}</span>
+        {phrase && <span className={`truncate text-sm ${phraseClass}`}>{phrase}</span>}
+      </span>
+      <CaretRight size={16} weight="bold" className="text-ink-faint shrink-0" aria-hidden="true" />
+    </Link>
+  );
+}
+
+function Period({ period, selected }: { period: string | null; selected: Step | null }) {
+  const options = [
+    { value: null, label: "Now" },
+    { value: "30", label: "30 days" },
+  ];
+  return (
+    <div role="group" aria-label="What the counts show" className="bg-paper-shade flex w-fit rounded-control p-1">
+      {options.map((option) => {
+        const on = option.value === period;
+        return (
+          <Link
+            key={option.label}
+            href={pipelinePath(selected, { period: option.value })}
+            aria-current={on ? "true" : undefined}
+            className={`focus-visible:outline-ink inline-flex min-h-9 items-center rounded-control-inset px-3 text-sm font-medium whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-2 ${on ? "bg-surface text-ink shadow-card" : "text-ink-soft hover:text-ink"}`}
+          >
+            {option.label}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The nine steps with how many businesses are on each. A step shows a phrase only when it has a problem. The switch
+ * changes the counts to what each step produced in the last 30 days.
+ */
+export default function Ladder({ rows, closed, selected, period }: { rows: LadderRow[]; closed: number; selected: Step | null; period: string | null }) {
+  return (
+    <nav aria-label="Steps" className="flex flex-col gap-4">
+      <Period period={period} selected={selected} />
+      <ol className="-mx-2 flex flex-col">
+        {rows.map(({ step, count, note, result }) => (
+          <li key={step} className={STARTS_A_RUN.includes(step) ? "mt-3" : ""}>
+            <StepRow
+              step={step}
+              count={result ? result.count : count}
+              phrase={result ? result.label : (note?.text ?? "")}
+              phraseClass={result ? "text-ink-soft" : `font-medium ${NOTE_TONE[note?.tone ?? "warn"]}`}
+              selected={selected === step}
+              period={period}
+            />
+          </li>
+        ))}
+        {!period && (
+          <li className="mt-3">
+            <StepRow step="closed" count={closed} phrase="" phraseClass="" selected={selected === "closed"} period={period} faint />
+          </li>
+        )}
+      </ol>
+    </nav>
+  );
+}
