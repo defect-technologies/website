@@ -1,0 +1,248 @@
+import "server-only";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { cache } from "react";
+import { boardStateOf, causeSpec, placeOf, STEP_CAUSES, STEPS, type Cause, type LadderFacts, type LadderSettings, type Place, type Step } from "@/lib/ladder";
+import type { FlagRow } from "./bots/flags";
+import { db } from "./db/client";
+import { businesses, designBoards, previewJobs, previewReviews, type Business, type PreviewJob } from "./db/schema";
+import type { ThreadSummary } from "./mail/threads";
+import { expiredPreviewsOnce, flagsOnce, queueOnce, runnerSettingsOnce, threadsOnce } from "./requestCache";
+import { runnerStatus } from "./runner/status";
+
+/** The build columns the pipeline reads. The log, critic notes and launch result stay in the database. */
+export type PipelineJob = Pick<PreviewJob, "id" | "businessId" | "kind" | "status" | "step" | "note" | "requestedBy" | "runnerName" | "criticVerdict" | "createdAt" | "claimedAt" | "startedAt" | "finishedAt">;
+
+export type PipelineRow = {
+  business: Business;
+  place: Place;
+  job: PipelineJob | null;
+  /** The design boards that wait for a choice, when the business is at that cause. */
+  boardId: string | null;
+  /** What a bot asks about the business, the oldest question first. */
+  flags: FlagRow[];
+  /** What stops the first email, each written as what to do about it. */
+  sendBlockers: string[];
+  /** When the business got to where it is now. */
+  since: Date | null;
+};
+
+export type StepGroup = { cause: Cause; rows: PipelineRow[] };
+
+async function latestJobs(): Promise<Map<string, PipelineJob>> {
+  const rows = await (await db())
+    .selectDistinctOn([previewJobs.businessId], {
+      id: previewJobs.id,
+      businessId: previewJobs.businessId,
+      kind: previewJobs.kind,
+      status: previewJobs.status,
+      step: previewJobs.step,
+      note: previewJobs.note,
+      requestedBy: previewJobs.requestedBy,
+      runnerName: previewJobs.runnerName,
+      criticVerdict: previewJobs.criticVerdict,
+      createdAt: previewJobs.createdAt,
+      claimedAt: previewJobs.claimedAt,
+      startedAt: previewJobs.startedAt,
+      finishedAt: previewJobs.finishedAt,
+    })
+    .from(previewJobs)
+    .orderBy(previewJobs.businessId, desc(previewJobs.createdAt));
+  return new Map(rows.map((job) => [job.businessId, job]));
+}
+
+type BoardFacts = { waitingId: string | null; waitingSince: Date | null; newest: { chosenLetter: string | null; builtJobId: string | null } | null };
+
+/** Each lead's boards, read once: the one that has waited longest for a choice, and what was decided about the newest. */
+async function boardFacts(): Promise<Map<string, BoardFacts>> {
+  const rows = await (await db())
+    .select({ id: designBoards.id, businessId: designBoards.businessId, chosenAt: designBoards.chosenAt, chosenLetter: designBoards.chosenLetter, builtJobId: designBoards.builtJobId, createdAt: designBoards.createdAt })
+    .from(designBoards)
+    .orderBy(asc(designBoards.createdAt));
+  const facts = new Map<string, BoardFacts>();
+  for (const board of rows) {
+    const known = facts.get(board.businessId) ?? { waitingId: null, waitingSince: null, newest: null };
+    const firstWaiting = !board.chosenAt && !known.waitingId;
+    facts.set(board.businessId, {
+      waitingId: firstWaiting ? board.id : known.waitingId,
+      waitingSince: firstWaiting ? board.createdAt : known.waitingSince,
+      newest: { chosenLetter: board.chosenLetter, builtJobId: board.builtJobId },
+    });
+  }
+  return facts;
+}
+
+/** The newest verdict on the preview each business has now. */
+async function presentReviews(): Promise<Map<string, "approved" | "changes">> {
+  const rows = await (await db())
+    .select({ businessId: previewReviews.businessId, verdict: previewReviews.verdict })
+    .from(previewReviews)
+    .innerJoin(businesses, and(eq(businesses.id, previewReviews.businessId), eq(businesses.previewUrl, previewReviews.previewUrl)))
+    .orderBy(asc(previewReviews.reviewedAt));
+  return new Map(rows.map((row) => [row.businessId, row.verdict]));
+}
+
+/** Leads whose present preview the runner built, and whether a repair of a founder's notes made it. */
+async function runnerPreviews(): Promise<Map<string, { repaired: boolean }>> {
+  const rows = await (await db())
+    .select({ businessId: previewJobs.businessId, repaired: sql<boolean>`coalesce(jsonb_typeof(${previewJobs.result} -> 'repairs') = 'array', false)` })
+    .from(previewJobs)
+    .innerJoin(businesses, and(eq(businesses.id, previewJobs.businessId), eq(businesses.previewUrl, previewJobs.previewUrl)))
+    .where(and(eq(previewJobs.status, "done"), sql`${businesses.previewUrl} <> ''`));
+  const built = new Map<string, { repaired: boolean }>();
+  for (const row of rows) built.set(row.businessId, { repaired: Boolean(row.repaired) || Boolean(built.get(row.businessId)?.repaired) });
+  return built;
+}
+
+type Sources = {
+  jobs: Map<string, PipelineJob>;
+  boards: Map<string, BoardFacts>;
+  reviews: Map<string, "approved" | "changes">;
+  built: Map<string, { repaired: boolean }>;
+  expired: Set<string>;
+  flags: Map<string, FlagRow[]>;
+  threads: Map<string, ThreadSummary>;
+  abandoned: Set<string>;
+  blockers: Map<string, string[]>;
+};
+
+/** What the business's own row says, before its builds, boards and emails are asked. */
+function ownFacts(business: Business) {
+  return {
+    stage: business.stage,
+    hasWebsite: Boolean(business.website) || business.source === "request",
+    hasEmail: Boolean(business.email),
+    previewUrl: business.previewUrl,
+    previewRequested: Boolean(business.previewRequestedAt),
+    firstSent: Boolean(business.firstSentAt),
+    followedUp: Boolean(business.followUpSentAt),
+    opened: Boolean(business.clickedAt),
+    paid: Boolean(business.paidAt),
+    cancelled: Boolean(business.cancelledAt),
+  };
+}
+
+function jobFacts(job: PipelineJob | null, abandoned: Set<string>): LadderFacts["job"] {
+  return job ? { status: job.status, step: job.step, kind: job.kind, note: job.note, abandoned: abandoned.has(job.id) } : null;
+}
+
+function factsOf(business: Business, sources: Sources): LadderFacts {
+  const boards = sources.boards.get(business.id);
+  const built = sources.built.get(business.id);
+  const lastMessage = sources.threads.get(business.id)?.lastDirection ?? null;
+  return {
+    ...ownFacts(business),
+    job: jobFacts(sources.jobs.get(business.id) ?? null, sources.abandoned),
+    board: boardStateOf(Boolean(boards?.waitingId), boards?.newest ?? null),
+    review: sources.reviews.get(business.id) ?? null,
+    builtByRunner: Boolean(built),
+    repaired: Boolean(built?.repaired),
+    previewExpired: sources.expired.has(business.id),
+    sendBlockers: sources.blockers.get(business.id)?.length ?? 0,
+    lastMessage,
+    flagged: (sources.flags.get(business.id)?.length ?? 0) > 0,
+    requestOpen: lastMessage === "in",
+  };
+}
+
+type SinceReader = (business: Business, job: PipelineJob | null, boards: BoardFacts | undefined) => Date | null;
+
+const jobTime: SinceReader = (business, job) => job?.finishedAt ?? job?.createdAt ?? business.updatedAt;
+
+/** When a business got to its step, as well as the database can say. */
+const SINCE: Record<Step, SinceReader> = {
+  found: (business) => business.createdAt,
+  design: (business, job, boards) => boards?.waitingSince ?? job?.createdAt ?? business.updatedAt,
+  build: jobTime,
+  check: (business) => business.previewBuiltAt ?? business.updatedAt,
+  send: (business) => business.previewBuiltAt ?? business.updatedAt,
+  emailed: (business) => business.followUpSentAt ?? business.firstSentAt,
+  talking: (business) => business.lastContactAt ?? business.repliedAt,
+  setting_up: (business) => business.paidAt,
+  live: (business) => business.launchedAt,
+  closed: (business) => business.updatedAt,
+};
+
+function grouped<Key, Value>(items: Value[], keyOf: (item: Value) => Key | null): Map<Key, Value[]> {
+  const groups = new Map<Key, Value[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (key !== null) groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+  return groups;
+}
+
+async function readSources(): Promise<Sources & { all: Business[]; settings: LadderSettings }> {
+  const [all, jobs, boards, reviews, built, expired, flags, threads, runner, queue, settings] = await Promise.all([
+    (await db()).select().from(businesses).orderBy(desc(businesses.updatedAt)),
+    latestJobs(),
+    boardFacts(),
+    presentReviews(),
+    runnerPreviews(),
+    expiredPreviewsOnce(),
+    flagsOnce(),
+    threadsOnce(),
+    runnerStatus(),
+    queueOnce(),
+    runnerSettingsOnce(),
+  ]);
+  const unsent = [...queue.requested, ...queue.firstEmails];
+  return {
+    all,
+    jobs,
+    boards,
+    reviews,
+    built,
+    expired,
+    flags: grouped(flags, (row) => row.flag.businessId),
+    threads: new Map(threads.map((thread) => [thread.business.id, thread])),
+    abandoned: new Set(runner.abandoned.map((job) => job.id)),
+    blockers: new Map(unsent.map((item) => [item.business.id, item.blockers])),
+    settings: { designBoards: settings.designBoards, autoSend: queue.settings.autoSend },
+  };
+}
+
+/** The runner takes the most outdated site first; everything else is listed by how long it has been where it is. */
+function inOrder(cause: Cause, rows: PipelineRow[]): PipelineRow[] {
+  const time = (row: PipelineRow) => row.since?.getTime() ?? 0;
+  if (cause === "found_waiting") return [...rows].sort((a, b) => b.business.outdatedScore - a.business.outdatedScore || time(a) - time(b));
+  const newestFirst = ["them", "nobody"].includes(causeSpec(cause).holder);
+  return [...rows].sort((a, b) => (newestFirst ? time(b) - time(a) : time(a) - time(b)));
+}
+
+async function readPipeline() {
+  const { all, settings, ...sources } = await readSources();
+  const rows: PipelineRow[] = all.map((business) => {
+    const job = sources.jobs.get(business.id) ?? null;
+    const boards = sources.boards.get(business.id);
+    const place = placeOf(factsOf(business, sources), settings);
+    return {
+      business,
+      place,
+      job,
+      boardId: place.cause === "design_choose" ? (boards?.waitingId ?? null) : null,
+      flags: sources.flags.get(business.id) ?? [],
+      sendBlockers: sources.blockers.get(business.id) ?? [],
+      since: SINCE[place.step](business, job, boards),
+    };
+  });
+  const bySteps = grouped(rows, (row) => row.place.step);
+  const steps = Object.fromEntries(STEPS.map((step) => [step, groupsOf(step, bySteps.get(step) ?? [])])) as Record<Step, StepGroup[]>;
+  return { rows, steps, readAt: Date.now() };
+}
+
+function groupsOf(step: Step, rows: PipelineRow[]): StepGroup[] {
+  const byCause = grouped(rows, (row) => row.place.cause);
+  return STEP_CAUSES[step].flatMap((cause) => (byCause.has(cause) ? [{ cause, rows: inOrder(cause, byCause.get(cause)!) }] : []));
+}
+
+/** Every business on its step, in groups by cause. Read once per request: the layout's badges and the pages share it. */
+export const pipeline = cache(readPipeline);
+
+export type Pipeline = Awaited<ReturnType<typeof pipeline>>;
+
+export const stepRows = (groups: StepGroup[]): PipelineRow[] => groups.flatMap((group) => group.rows);
+
+/** One business with its place, or null when it's gone. */
+export async function pipelineRow(businessId: string): Promise<PipelineRow | null> {
+  return (await pipeline()).rows.find((row) => row.business.id === businessId) ?? null;
+}

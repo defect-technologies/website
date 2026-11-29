@@ -1,0 +1,69 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { RETRY_NOTE } from "@/lib/previewJobs";
+import { record } from "@/server/activity";
+import { requireFounder } from "@/server/auth/session";
+import { businessById } from "@/server/leads/businesses";
+import { skipLead, unskipLead } from "@/server/outreach/send";
+import { pipeline } from "@/server/pipeline";
+import { requestPreview } from "@/server/runner/jobs";
+
+const MAX_NOTE = 2000;
+
+async function businessIn(form: FormData) {
+  return businessById(String(form.get("id") ?? ""));
+}
+
+/** A founder passes on a business: it goes to Closed and nothing more is built or sent for it. */
+export async function passAction(form: FormData) {
+  const founder = await requireFounder();
+  const business = await businessIn(form);
+  if (!business || ["paid", "live", "opted_out", "lost"].includes(business.stage)) return;
+  await skipLead(business, founder, "Passed by a founder.");
+  revalidatePath("/admin", "layout");
+}
+
+/** A closed business goes back to the step it left. An opted-out business stays closed. */
+export async function putBackAction(form: FormData) {
+  const founder = await requireFounder();
+  const business = await businessIn(form);
+  if (!business || business.stage !== "lost") return;
+  await unskipLead(business, founder);
+  revalidatePath("/admin", "layout");
+}
+
+/** Builds a failed site again. The builder is told to read what failed first. */
+export async function retryBuildAction(form: FormData) {
+  const founder = await requireFounder();
+  const business = await businessIn(form);
+  if (!business) return;
+  await requestPreview(business, founder.email, RETRY_NOTE);
+  revalidatePath("/admin", "layout");
+}
+
+/** Every business whose build failed goes back in the queue. */
+export async function retryFailedBuildsAction() {
+  const founder = await requireFounder();
+  const failed = (await pipeline()).rows.filter((row) => row.place.cause === "build_failed");
+  for (const row of failed) await requestPreview(row.business, founder.email, RETRY_NOTE);
+  if (failed.length) await record(founder.email, "put every failed build back in the queue", { detail: `${failed.length} builds` });
+  revalidatePath("/admin", "layout");
+}
+
+export type NoteState = { ok: boolean; error?: string; savedAt?: number };
+
+const Note = z.string().trim().min(1, "Write the note first.").max(MAX_NOTE, `Keep a note to ${MAX_NOTE} characters.`);
+
+/** A founder's note about a business. It is kept in the business's events, where the bots read it too. */
+export async function addNoteAction(businessId: string, _previous: NoteState, form: FormData): Promise<NoteState> {
+  const founder = await requireFounder();
+  const parsed = Note.safeParse(form.get("body"));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const business = await businessById(businessId);
+  if (!business) return { ok: false, error: "That business no longer exists." };
+  await record(founder.email, "note", { businessId, detail: parsed.data });
+  revalidatePath("/admin", "layout");
+  return { ok: true, savedAt: Date.now() };
+}

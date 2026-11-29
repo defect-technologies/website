@@ -51,13 +51,26 @@ export default function Conversation({ business, thread, heading = true }: { bus
           <ReplyBox businessId={business.id} to={lastIncoming?.fromAddress ?? business.email} />
         </Card>
       )}
-      <ol className="flex flex-col gap-3" aria-label="Messages, newest first">
-        {newestFirst.map((message) => (
-          <li key={message.id}>
-            <MessageBlock message={message} business={business} />
-          </li>
-        ))}
-      </ol>
+      <Thread business={business} thread={thread} />
     </div>
   );
+}
+
+/** The emails alone, newest first: the latest reply at the top and the first cold email at the bottom. */
+export function Thread({ business, thread }: { business: Business; thread: Message[] }) {
+  return (
+    <ol className="flex flex-col gap-3" aria-label="Emails, newest first">
+      {[...thread].reverse().map((message) => (
+        <li key={message.id}>
+          <MessageBlock message={message} business={business} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Whether the owner's last email reads like a no, so the page can offer to mark them opted out. */
+export function readsLikeOptOut(business: Business, thread: Message[]): boolean {
+  const lastIncoming = [...thread].reverse().find((message) => message.direction === "in");
+  return Boolean(lastIncoming && looksLikeOptOut(lastIncoming.body)) && business.stage !== "opted_out";
 }

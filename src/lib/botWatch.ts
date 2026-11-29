@@ -15,7 +15,8 @@ export const LATE_AFTER_MINUTES: Record<Bot, number> = {
 
 export type BotWatchChanges = { stopped: Bot[]; recovered: Bot[] };
 
-const isLate = (bot: Bot, lastCheckIn: Date, now: Date) => now.getTime() - lastCheckIn.getTime() > LATE_AFTER_MINUTES[bot] * 60_000;
+/** Whether a bot has gone longer without a check-in than its routine allows. */
+export const isLate = (bot: Bot, lastCheckIn: Date, now: Date) => now.getTime() - lastCheckIn.getTime() > LATE_AFTER_MINUTES[bot] * 60_000;
 
 /**
  * Which bots just stopped checking in and which just came back. A bot with no key is not set up, so it is never late.

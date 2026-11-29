@@ -211,9 +211,10 @@ export async function skipLead(business: Business, founder: Founder, reason: str
   await record(founder.email, "skipped", { businessId: id, detail: reason });
 }
 
-/** A skipped lead goes back to the stage that keeps it in the queue it came from. */
+/** A skipped lead goes back to the stage that keeps it in the queue it came from. One with no preview yet is new again. */
 export async function unskipLead(business: Business, founder: Founder) {
-  const stage = business.firstSentAt ? (business.clickedAt ? "clicked" : "sent") : "preview_built";
+  const unsent = business.previewUrl ? "preview_built" : "new";
+  const stage = business.firstSentAt ? (business.clickedAt ? "clicked" : "sent") : unsent;
   await updateBusiness(business.id, { stage });
   await record(founder.email, "put back in the queue", { businessId: business.id });
 }

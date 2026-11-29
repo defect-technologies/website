@@ -13,7 +13,7 @@ const STOPPED = "noticed a bot stopped checking in";
 const RECOVERED = "noticed a bot checking in again";
 
 /** Each bot's newest check-in across its unrevoked keys. The runner never posts a heartbeat; its every call counts. */
-async function lastCheckIns(): Promise<Map<Bot, Date>> {
+export async function lastCheckIns(): Promise<Map<Bot, Date>> {
   const keys = await (await db()).select().from(botKeys).where(isNull(botKeys.revokedAt));
   const newest = new Map<Bot, Date>();
   for (const key of keys) {

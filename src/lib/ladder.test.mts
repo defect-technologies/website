@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { boardStateOf, LADDER, placeOf, STEP_CAUSES, stepFromSlug, stepNumber, stepSlug, STEPS, type LadderFacts } from "./ladder";
+import { BOARDS_STEP, RETRY_NOTE, SKIPPED_STEP } from "./previewJobs";
+import { POINTING_NOTE } from "./review";
+
+const SETTINGS = { designBoards: true, autoSend: true };
+
+const lead = (facts: Partial<LadderFacts> = {}): LadderFacts => ({
+  stage: "new",
+  hasWebsite: true,
+  hasEmail: true,
+  previewUrl: "",
+  previewRequested: false,
+  firstSent: false,
+  followedUp: false,
+  opened: false,
+  paid: false,
+  cancelled: false,
+  job: null,
+  board: null,
+  review: null,
+  builtByRunner: false,
+  repaired: false,
+  previewExpired: false,
+  sendBlockers: 0,
+  lastMessage: null,
+  flagged: false,
+  requestOpen: false,
+  ...facts,
+});
+
+const job = (status: NonNullable<LadderFacts["job"]>["status"], fields: Partial<NonNullable<LadderFacts["job"]>> = {}) => ({ status, step: "", kind: "preview", note: "", abandoned: false, ...fields });
+
+const built = (facts: Partial<LadderFacts> = {}) => lead({ stage: "preview_built", previewUrl: "https://a.vercel.app", builtByRunner: true, job: job("done", { step: "Deployed" }), ...facts });
+
+const causeOf = (facts: LadderFacts, settings = SETTINGS) => placeOf(facts, settings).cause;
+
+test("a found business waits for the runner unless it can't be emailed or was started before", () => {
+  assert.deepEqual(placeOf(lead(), SETTINGS), { step: "found", cause: "found_waiting" });
+  assert.equal(causeOf(lead({ hasEmail: false })), "found_no_email");
+  assert.equal(causeOf(lead({ previewRequested: true, job: job("done", { step: BOARDS_STEP }) })), "found_idle");
+});
+
+test("designs that wait for a choice come before any build of the same business", () => {
+  assert.deepEqual(placeOf(lead({ board: "waiting", job: job("done", { step: BOARDS_STEP }) }), SETTINGS), { step: "design", cause: "design_choose" });
+  assert.equal(causeOf(lead({ board: "waiting", job: job("queued") })), "design_choose");
+  assert.equal(causeOf(built({ board: "waiting" })), "design_choose");
+});
+
+test("a first build draws designs when boards are on, and builds the site when a design is chosen or boards are off", () => {
+  assert.equal(causeOf(lead({ job: job("queued") })), "design_drawing");
+  assert.equal(causeOf(lead({ job: job("running") })), "design_drawing");
+  assert.equal(causeOf(lead({ job: job("queued"), board: "chosen" })), "build_queued");
+  assert.equal(causeOf(lead({ job: job("running"), board: "chosen" })), "building");
+  assert.equal(causeOf(lead({ job: job("queued") }), { designBoards: false, autoSend: true }), "build_queued");
+  assert.equal(causeOf(lead({ board: "redraw", job: job("done", { step: BOARDS_STEP }) })), "design_drawing");
+});
+
+test("a note about a built preview is repaired in Build, and a kit-only update draws new designs", () => {
+  assert.equal(causeOf(built({ job: job("queued", { note: "Make the heading smaller." }) })), "build_queued");
+  assert.equal(causeOf(built({ job: job("queued", { note: POINTING_NOTE }) })), "design_drawing");
+});
+
+test("a failed, left or paused build is in Build, and a skipped one is closed", () => {
+  assert.equal(causeOf(lead({ job: job("failed", { step: "Failed", note: RETRY_NOTE }) })), "build_failed");
+  assert.equal(causeOf(lead({ job: job("running", { abandoned: true }), board: "chosen" })), "build_abandoned");
+  assert.equal(causeOf(lead({ job: job("waiting_for_usage") })), "build_paused");
+  assert.deepEqual(placeOf(lead({ job: job("failed", { step: SKIPPED_STEP }) }), SETTINGS), { step: "closed", cause: "closed_passed" });
+});
+
+test("a built site waits in Check until someone approves it", () => {
+  assert.equal(causeOf(built()), "check_waiting");
+  assert.equal(causeOf(built({ repaired: true })), "check_repair");
+  assert.equal(causeOf(built({ previewExpired: true })), "check_expired");
+  assert.equal(causeOf(lead({ previewUrl: "https://a.vercel.app", builtByRunner: true, job: job("done", { step: "Deployed" }) })), "check_held");
+});
+
+test("an approved site is in Send, and says what stops its first email", () => {
+  const approved = (facts: Partial<LadderFacts> = {}) => built({ review: "approved", ...facts });
+  assert.equal(causeOf(approved()), "send_ready");
+  assert.equal(causeOf(approved({ sendBlockers: 1 })), "send_blocked");
+  assert.equal(causeOf(approved({ previewExpired: true })), "send_expired");
+  assert.equal(causeOf(approved(), { designBoards: true, autoSend: false }), "send_manual");
+  // A preview the runner didn't build can't be reviewed, so it waits for a founder to send it.
+  assert.equal(causeOf(built({ builtByRunner: false })), "send_manual");
+});
+
+test("a redeploy of an expired preview moves the business nowhere", () => {
+  assert.equal(causeOf(built({ previewExpired: true, job: job("queued", { kind: "redeploy" }) })), "check_expired");
+});
+
+test("after the first email the stage places the business", () => {
+  assert.equal(causeOf(lead({ stage: "sent", firstSent: true })), "emailed_waiting");
+  assert.equal(causeOf(lead({ stage: "sent", firstSent: true, followedUp: true })), "emailed_followed_up");
+  assert.equal(causeOf(lead({ stage: "clicked", firstSent: true, opened: true, followedUp: true })), "emailed_opened");
+  assert.equal(causeOf(lead({ stage: "replied", lastMessage: "in" })), "talking_ours");
+  assert.equal(causeOf(lead({ stage: "replied", lastMessage: "out" })), "talking_theirs");
+  assert.equal(causeOf(lead({ stage: "paid", paid: true })), "setup_working");
+  assert.equal(causeOf(lead({ stage: "paid", paid: true, job: job("running", { kind: "launch" }) })), "setup_launching");
+  assert.equal(causeOf(lead({ stage: "live", paid: true })), "live_ok");
+  assert.equal(causeOf(lead({ stage: "live", paid: true, requestOpen: true })), "live_request");
+  assert.equal(causeOf(lead({ stage: "live", paid: true, cancelled: true })), "live_cancelled");
+});
+
+test("a closed business says how it closed", () => {
+  assert.equal(causeOf(lead({ stage: "lost" })), "closed_by_you");
+  assert.equal(causeOf(lead({ stage: "lost", firstSent: true })), "closed_lost");
+  assert.equal(causeOf(lead({ stage: "lost", firstSent: true, paid: true })), "closed_cancelled");
+  assert.equal(causeOf(lead({ stage: "opted_out", firstSent: true })), "closed_opted_out");
+});
+
+test("a bot's question comes before every other cause, except on a closed business", () => {
+  assert.deepEqual(placeOf(lead({ stage: "paid", paid: true, flagged: true }), SETTINGS), { step: "setting_up", cause: "asks_you" });
+  assert.equal(causeOf(lead({ stage: "lost", flagged: true })), "closed_by_you");
+});
+
+test("every cause a business can have is listed under its step", () => {
+  const stages = ["new", "preview_built", "sent", "clicked", "replied", "paid", "live", "lost", "opted_out"] as const;
+  for (const stage of stages) {
+    for (const flagged of [false, true]) {
+      const place = placeOf(lead({ stage, flagged }), SETTINGS);
+      assert.ok(STEP_CAUSES[place.step].includes(place.cause), `${place.cause} is not listed under ${place.step}`);
+    }
+  }
+});
+
+test("boards read as waiting, due again, chosen and not built, or nothing", () => {
+  assert.equal(boardStateOf(true, { chosenLetter: "a", builtJobId: null }), "waiting");
+  assert.equal(boardStateOf(false, { chosenLetter: "redrawn:b", builtJobId: null }), "redraw");
+  assert.equal(boardStateOf(false, { chosenLetter: "revise:c", builtJobId: null }), "redraw");
+  assert.equal(boardStateOf(false, { chosenLetter: "replaced", builtJobId: null }), "redraw");
+  assert.equal(boardStateOf(false, { chosenLetter: "b", builtJobId: null }), "chosen");
+  assert.equal(boardStateOf(false, { chosenLetter: "b", builtJobId: "job-1" }), null);
+  assert.equal(boardStateOf(false, { chosenLetter: "cleared", builtJobId: null }), null);
+  assert.equal(boardStateOf(false, null), null);
+});
+
+test("a step has an address and a number, and Closed has no number", () => {
+  for (const step of STEPS) assert.equal(stepFromSlug(stepSlug(step)), step);
+  assert.equal(stepFromSlug("nowhere"), null);
+  assert.deepEqual(LADDER.map(stepNumber), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(stepNumber("closed"), null);
+});

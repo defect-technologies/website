@@ -3,8 +3,8 @@
 import { MagnifyingGlass } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { STEP_LABEL } from "@/lib/ladder";
 import type { SearchHit } from "@/server/search";
-import LeadStatusMark from "./overview/LeadStatusMark";
 
 const DEBOUNCE_MS = 150;
 
@@ -44,8 +44,8 @@ function useShortcut(input: React.RefObject<HTMLInputElement | null>) {
   }, [input]);
 }
 
-/** Finds any business by name, website or email and opens its site page. */
-export default function SearchBox() {
+/** Finds any business by name, website or email and opens it on its step in Pipeline. */
+export default function SearchBox({ autoFocus = false }: { autoFocus?: boolean }) {
   const router = useRouter();
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -55,13 +55,11 @@ export default function SearchBox() {
   const open = hits.length > 0;
   useShortcut(input);
 
-  /** Opens the chosen site, or, when Enter beats the results, the Sites list filtered by what was typed. */
   const go = (hit: SearchHit | undefined) => {
-    const typed = query.trim();
-    if (!hit && !typed) return;
+    if (!hit) return;
     setQuery("");
     input.current?.blur();
-    router.push(hit ? `/admin/sites/${hit.id}` : `/admin/sites?q=${encodeURIComponent(typed)}`);
+    router.push(`/admin/business/${hit.id}`);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -81,16 +79,17 @@ export default function SearchBox() {
     <div className="relative">
       <label className="bg-surface shadow-card focus-within:ring-ink/30 flex min-h-11 items-center gap-2 rounded-xl px-3 focus-within:ring-2">
         <MagnifyingGlass size={18} className="text-ink-faint shrink-0" aria-hidden="true" />
-        <span className="sr-only">Search sites</span>
+        <span className="sr-only">Search businesses</span>
         <input
           ref={input}
           type="search"
           role="combobox"
+          autoFocus={autoFocus}
           aria-expanded={open}
           aria-controls={listId}
           aria-activedescendant={open ? `${listId}-${active}` : undefined}
           aria-autocomplete="list"
-          placeholder="Search sites"
+          placeholder="Search"
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -105,7 +104,7 @@ export default function SearchBox() {
         <kbd className="text-ink-faint border-ink/15 hidden rounded border px-1.5 text-xs lg:inline">/</kbd>
       </label>
       {open && (
-        <ul id={listId} role="listbox" aria-label="Sites" className="bg-surface shadow-lifted absolute inset-x-0 top-full z-30 mt-1.5 max-h-96 overflow-auto rounded-xl p-1.5 lg:w-96">
+        <ul id={listId} role="listbox" aria-label="Businesses" className="bg-surface shadow-lifted absolute inset-x-0 top-full z-30 mt-1.5 max-h-96 overflow-auto rounded-xl p-1.5 lg:w-96">
           {hits.map((hit, index) => (
             <li
               key={hit.id}
@@ -119,7 +118,7 @@ export default function SearchBox() {
             >
               <span className="flex items-center justify-between gap-3">
                 <span className="truncate font-semibold">{hit.name}</span>
-                <LeadStatusMark status={hit.status} />
+                <span className="text-ink-soft shrink-0">{STEP_LABEL[hit.step]}</span>
               </span>
               <span className="text-ink-faint truncate">{hit.where}</span>
             </li>

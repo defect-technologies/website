@@ -1,0 +1,181 @@
+import { ArrowSquareOut } from "@phosphor-icons/react/dist/ssr";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { passAction } from "@/app/admin/(panel)/pipeline/actions";
+import { builtDesignFor } from "@/server/boards/builtDesign";
+import type { Business } from "@/server/db/schema";
+import { env } from "@/server/env";
+import { launchDomainOf } from "@/server/integrations/domain";
+import { buildCommand } from "@/server/leads/buildCommand";
+import { domainOf } from "@/server/mail/mime";
+import { markThreadRead } from "@/server/mail/threads";
+import { previewLink } from "@/server/outreach/compose";
+import type { outreachQueue, QueueItem } from "@/server/outreach/queue";
+import type { PipelineRow } from "@/server/pipeline";
+import { queueOnce } from "@/server/requestCache";
+import { launchBlocker } from "@/server/runner/jobs";
+import { siteDetail, type SiteDetail } from "@/server/sites/siteDetail";
+import BrandFiles from "../BrandFiles";
+import { readsLikeOptOut, Thread } from "../Conversation";
+import BuiltFrom from "../designs/BuiltFrom";
+import Fold from "../Fold";
+import InspoPhotos from "../inspo/InspoPhotos";
+import LeadForm from "../LeadForm";
+import PreviewThumb from "../PreviewThumb";
+import SiteHistory from "../SiteHistory";
+import SpotCheckCard from "../SpotCheckCard";
+import SubmitButton from "../SubmitButton";
+import { OptOutButton } from "../ThreadControls";
+import { KeyValue, Notice, When } from "../ui";
+import NextStep, { type StepContext } from "./NextStep";
+import WriteBox from "./WriteBox";
+
+const EVENTS_SHOWN = 3;
+
+function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="decoration-ink/30 hover:decoration-ink inline-flex items-center gap-1 underline underline-offset-4">
+      {children}
+      <ArrowSquareOut size={14} aria-hidden="true" />
+    </a>
+  );
+}
+
+/** A business that asked us has no audit; what it told us stands in for one. */
+function originRows(business: Business): [string, ReactNode][] {
+  if (business.source === "request") {
+    const rows: [string, ReactNode][] = [["Source", "They asked us for a website"]];
+    if (business.brief) rows.push(["What they told us", <span key="brief" className="whitespace-pre-wrap">{business.brief}</span>]);
+    return rows;
+  }
+  return [
+    ["Source", "Nightly search"],
+    ["Their site", [business.platform, business.outdatedSignals || `outdated score ${business.outdatedScore}`].filter(Boolean).join(": ")],
+    ["Niche and area", [business.niche, business.area].filter(Boolean).join(", ") || "Unknown"],
+  ];
+}
+
+function facts(business: Business): [string, ReactNode][] {
+  const rows: [string, ReactNode][] = [
+    ["Email", business.email || "None"],
+    ["Website", business.website ? <ExternalLink href={business.website}>{business.website.replace(/^https?:\/\//, "")}</ExternalLink> : "None"],
+    ["Price", business.priceArm ? `$${business.priceArm} a month` : "Not set"],
+    ...originRows(business),
+    ["Link in emails", <span key="link" className="font-mono text-sm break-all">{previewLink(business)}</span>],
+  ];
+  if (business.clickCount > 0) rows.push(["Opens", <span key="opens">{business.clickCount}, first <When date={business.clickedAt} /></span>]);
+  if (business.placeId) rows.push(["Google Maps", <ExternalLink key="maps" href={`https://www.google.com/maps/place/?q=place_id:${business.placeId}`}>Open</ExternalLink>]);
+  if (business.plan) rows.push(["Plan", business.plan]);
+  return rows;
+}
+
+const CAN_PASS: Business["stage"][] = ["new", "preview_built", "sent", "clicked", "replied"];
+
+/** The two ways a founder ends a business: pass on it, which can be undone, or mark it opted out, which cannot. */
+function Ending({ business }: { business: Business }) {
+  if (!CAN_PASS.includes(business.stage)) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <form action={passAction}>
+        <input type="hidden" name="id" value={business.id} />
+        <SubmitButton variant="ghost" size="sm" className="text-bad hover:text-bad">
+          Pass on this business
+        </SubmitButton>
+      </form>
+      {business.email && <OptOutButton businessId={business.id} domain={domainOf(business.email)} suggested={false} />}
+    </div>
+  );
+}
+
+async function Details({ business, detail }: { business: Business; detail: SiteDetail }) {
+  const design = business.previewUrl ? await builtDesignFor(business.id) : null;
+  return (
+    <Fold title="Details">
+      <KeyValue rows={facts(business)} />
+      {business.previewUrl && (
+        <div className="max-w-sm">
+          <PreviewThumb url={business.previewUrl} name={business.businessName} />
+        </div>
+      )}
+      {design && <BuiltFrom design={design} />}
+      {detail.site && (
+        <Link href={`/admin/sites/live/${encodeURIComponent(detail.site.slug)}`} className="text-ink-soft hover:text-ink w-fit text-sm font-medium underline underline-offset-4">
+          Owner, editors and sign-in links
+        </Link>
+      )}
+      <Fold title="Change the details">
+        <LeadForm business={business} />
+      </Fold>
+      <BrandFiles leadId={business.id} files={detail.brand} canUpload={Boolean(env.brandFilesToken())} />
+      <InspoPhotos leadId={business.id} photos={detail.inspo.map(({ id, url, note }) => ({ id, url, note }))} heading="h3" />
+      <Ending business={business} />
+    </Fold>
+  );
+}
+
+function Events({ detail }: { detail: SiteDetail }) {
+  const older = detail.history.slice(EVENTS_SHOWN);
+  return (
+    <div className="flex flex-col gap-1">
+      <SiteHistory items={detail.history.slice(0, EVENTS_SHOWN)} />
+      {older.length > 0 && (
+        <Fold title={older.length === 1 ? "1 older event" : `${older.length} older events`}>
+          <SiteHistory items={older} />
+        </Fold>
+      )}
+    </div>
+  );
+}
+
+function queueItemFor(queue: Awaited<ReturnType<typeof outreachQueue>>, businessId: string): QueueItem | null {
+  return [...queue.requested, ...queue.firstEmails, ...queue.followUps].find((item) => item.business.id === businessId) ?? null;
+}
+
+async function contextFor(row: PipelineRow): Promise<StepContext> {
+  const [detail, queue] = await Promise.all([siteDetail(row.business), queueOnce()]);
+  return {
+    row,
+    detail,
+    queueItem: queueItemFor(queue, row.business.id),
+    limitReached: queue.sentToday >= queue.settings.dailyLimit,
+    outreach: queue.settings,
+    command: buildCommand(row.business),
+    canLaunch: !launchBlocker(row.business),
+    launchDomain: launchDomainOf(row.business),
+  };
+}
+
+const replyAddress = (business: Business, detail: SiteDetail) => [...detail.thread].reverse().find((message) => message.direction === "in")?.fromAddress ?? business.email;
+
+/**
+ * One business, opened: what it waits for and the button that moves it on, what happened lately, a box to write a note
+ * or an email, and its details. `emailsOpen` shows the emails without a tap, for a business opened from Inbox.
+ */
+export default async function BusinessPanel({ row, emailsOpen = false }: { row: PipelineRow; emailsOpen?: boolean }) {
+  const { business } = row;
+  const context = await contextFor(row);
+  const { detail } = context;
+  if (emailsOpen) await markThreadRead(business.id);
+  const emailTo = business.stage === "opted_out" ? null : replyAddress(business, detail) || null;
+  const emails = detail.thread.length;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <NextStep context={context} />
+      {detail.spotChecks.map((check) => (
+        <Fold key={check.check.id} title="Rate this site: it was picked for a spot check">
+          <SpotCheckCard row={check} />
+        </Fold>
+      ))}
+      {readsLikeOptOut(business, detail.thread) && <Notice tone="warn">Their last email reads like a no. You can mark them opted out in Details.</Notice>}
+      {emails > 0 && (
+        <Fold title={emails === 1 ? "1 email" : `${emails} emails`} open={emailsOpen}>
+          <Thread business={business} thread={detail.thread} />
+        </Fold>
+      )}
+      <Events detail={detail} />
+      <WriteBox businessId={business.id} emailTo={emailTo} />
+      <Details business={business} detail={detail} />
+    </div>
+  );
+}

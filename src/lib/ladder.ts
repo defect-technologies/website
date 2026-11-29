@@ -1,0 +1,257 @@
+import { BOARD_LETTERS, isRedrawn, revisedLetter } from "./boards";
+import { changesBuiltPreview, isBoards, isKitUpdate, isSkipped, type PreviewJobStatus } from "./previewJobs";
+import type { Stage } from "./stages";
+
+/**
+ * The nine steps a business moves through, from the search that found it to a live site. Every page of the admin
+ * names a business by its step: the stage in the database, its latest build and its design boards each know only a
+ * part of where it is.
+ */
+export const LADDER = ["found", "design", "build", "check", "send", "emailed", "talking", "setting_up", "live"] as const;
+export type LadderStep = (typeof LADDER)[number];
+/** Closed is off the ladder: a business we passed on, lost or may not email. */
+export type Step = LadderStep | "closed";
+export const STEPS: Step[] = [...LADDER, "closed"];
+
+export const STEP_LABEL: Record<Step, string> = {
+  found: "Found",
+  design: "Design",
+  build: "Build",
+  check: "Check",
+  send: "Send",
+  emailed: "Emailed",
+  talking: "Talking",
+  setting_up: "Setting up",
+  live: "Live",
+  closed: "Closed",
+};
+
+const SLUG: Record<Step, string> = { found: "found", design: "design", build: "build", check: "check", send: "send", emailed: "emailed", talking: "talking", setting_up: "setting-up", live: "live", closed: "closed" };
+
+export const stepSlug = (step: Step) => SLUG[step];
+
+export function stepFromSlug(slug: string): Step | null {
+  return STEPS.find((step) => SLUG[step] === slug) ?? null;
+}
+
+/** Who moves the business on from here: a founder, the runner or a bot, the owner, or nobody. */
+export type Holder = "you" | "machine" | "them" | "nobody";
+
+type CauseSpec = { label: string; holder: Holder; stuck?: boolean };
+
+/** Why a business is where it is. The businesses of a step are listed in groups by cause. */
+export const CAUSE = {
+  asks_you: { label: "A bot asks you", holder: "you" },
+  found_waiting: { label: "Wait for the runner", holder: "machine" },
+  found_no_email: { label: "No email address", holder: "nobody" },
+  found_idle: { label: "Not started again", holder: "nobody" },
+  design_choose: { label: "Wait for your choice", holder: "you" },
+  design_drawing: { label: "Designs are drawn", holder: "machine" },
+  build_failed: { label: "The build failed", holder: "you", stuck: true },
+  build_abandoned: { label: "The runner left the build", holder: "you", stuck: true },
+  build_paused: { label: "Wait for Claude usage", holder: "machine" },
+  building: { label: "In work now", holder: "machine" },
+  build_queued: { label: "In the queue", holder: "machine" },
+  check_repair: { label: "Back from a repair", holder: "you" },
+  check_held: { label: "Held by the outside reviewer", holder: "you" },
+  check_waiting: { label: "Wait for your check", holder: "you" },
+  check_expired: { label: "The preview expired", holder: "machine" },
+  send_blocked: { label: "The email cannot go out", holder: "you", stuck: true },
+  send_manual: { label: "Wait for you to send", holder: "you" },
+  send_expired: { label: "The preview expired", holder: "machine" },
+  send_ready: { label: "Go out in work hours", holder: "machine" },
+  emailed_opened: { label: "Opened the preview", holder: "them" },
+  emailed_followed_up: { label: "Got the follow-up", holder: "them" },
+  emailed_waiting: { label: "Wait for their reply", holder: "them" },
+  talking_ours: { label: "Wait for our answer", holder: "machine" },
+  talking_theirs: { label: "Wait for their answer", holder: "them" },
+  setup_launching: { label: "The site launches now", holder: "machine" },
+  setup_working: { label: "The Onboarding bot sets them up", holder: "machine" },
+  live_cancelled: { label: "Cancelled their plan", holder: "nobody" },
+  live_request: { label: "A request is open", holder: "machine" },
+  live_ok: { label: "No open request", holder: "nobody" },
+  closed_passed: { label: "Passed: their site is good", holder: "nobody" },
+  closed_by_you: { label: "Passed by a founder", holder: "nobody" },
+  closed_cancelled: { label: "Cancelled", holder: "nobody" },
+  closed_lost: { label: "Lost", holder: "nobody" },
+  closed_opted_out: { label: "Opted out", holder: "nobody" },
+} as const satisfies Record<string, CauseSpec>;
+
+export type Cause = keyof typeof CAUSE;
+
+export const causeSpec = (cause: Cause): CauseSpec => CAUSE[cause];
+
+/** The groups of each step, in the order the step page lists them: what needs a founder first. */
+export const STEP_CAUSES: Record<Step, Cause[]> = {
+  found: ["asks_you", "found_idle", "found_no_email", "found_waiting"],
+  design: ["asks_you", "design_choose", "design_drawing"],
+  build: ["asks_you", "build_failed", "build_abandoned", "build_paused", "building", "build_queued"],
+  check: ["asks_you", "check_repair", "check_held", "check_waiting", "check_expired"],
+  send: ["asks_you", "send_blocked", "send_manual", "send_expired", "send_ready"],
+  emailed: ["asks_you", "emailed_opened", "emailed_followed_up", "emailed_waiting"],
+  talking: ["asks_you", "talking_ours", "talking_theirs"],
+  setting_up: ["asks_you", "setup_launching", "setup_working"],
+  live: ["asks_you", "live_cancelled", "live_request", "live_ok"],
+  closed: ["closed_passed", "closed_by_you", "closed_cancelled", "closed_lost", "closed_opted_out"],
+};
+
+export type Place = { step: Step; cause: Cause };
+
+export type LatestJob = { status: PreviewJobStatus; step: string; kind: string; note: string; abandoned: boolean };
+
+/**
+ * A lead's newest design boards: they wait for a choice, a founder turned them down and new ones are due, or one was
+ * chosen and no build has taken the choice yet.
+ */
+export type BoardState = "waiting" | "redraw" | "chosen" | null;
+
+/** A lead's boards as the ladder reads them: whether one still waits, and what was decided about the newest. */
+export function boardStateOf(waiting: boolean, newest: { chosenLetter: string | null; builtJobId: string | null } | null): BoardState {
+  if (waiting) return "waiting";
+  if (!newest) return null;
+  if (isRedrawn(newest.chosenLetter) || revisedLetter(newest.chosenLetter)) return "redraw";
+  const chosen = (BOARD_LETTERS as readonly string[]).includes(newest.chosenLetter ?? "");
+  return chosen && !newest.builtJobId ? "chosen" : null;
+}
+
+/** Everything the place of one business depends on, read by src/server/pipeline.ts. */
+export type LadderFacts = {
+  stage: Stage;
+  hasWebsite: boolean;
+  hasEmail: boolean;
+  previewUrl: string;
+  /** A build was asked for at some time, so the runner doesn't start this business by itself again. */
+  previewRequested: boolean;
+  firstSent: boolean;
+  followedUp: boolean;
+  opened: boolean;
+  paid: boolean;
+  cancelled: boolean;
+  job: LatestJob | null;
+  board: BoardState;
+  /** A founder's or designer's verdict on the preview the business has now. */
+  review: "approved" | "changes" | null;
+  /** The runner built the present preview, so it can be reviewed and repaired. */
+  builtByRunner: boolean;
+  /** The present preview came back from a repair of a founder's notes. */
+  repaired: boolean;
+  previewExpired: boolean;
+  /** How many checks stop the first email. */
+  sendBlockers: number;
+  lastMessage: "in" | "out" | null;
+  /** A bot asked a founder to decide or fix something about this business. */
+  flagged: boolean;
+  /** An email from this client waits for an answer. */
+  requestOpen: boolean;
+};
+
+export type LadderSettings = { designBoards: boolean; autoSend: boolean };
+
+const at = (step: Step, cause: Cause): Place => ({ step, cause });
+
+const isActiveJob = (job: LatestJob | null): job is LatestJob => Boolean(job) && ["queued", "claimed", "running"].includes(job!.status);
+
+/** A build in the queue or in work. A redeploy only puts an old preview back, so it moves the business nowhere. */
+const buildInWork = (facts: LadderFacts): LatestJob | null => (isActiveJob(facts.job) && facts.job.kind !== "redeploy" ? facts.job : null);
+
+/** Whether the job stops at three designs: the runner decides the same way when it claims the job (server/runner/api.ts). */
+function drawsDesigns(job: LatestJob, facts: LadderFacts, settings: LadderSettings): boolean {
+  if (facts.board === "redraw") return true;
+  if (!settings.designBoards || facts.board === "chosen") return false;
+  return isKitUpdate(job.note) || !changesBuiltPreview(job.note, facts.previewUrl);
+}
+
+function jobPlace(job: LatestJob, facts: LadderFacts, settings: LadderSettings): Place {
+  if (job.kind === "preview" && drawsDesigns(job, facts, settings)) return at("design", "design_drawing");
+  if (job.status === "queued") return at("build", "build_queued");
+  return at("build", job.abandoned ? "build_abandoned" : "building");
+}
+
+/** A design or a build in progress, which says more about where the business is than its stage does. */
+function workPlace(facts: LadderFacts, settings: LadderSettings): Place | null {
+  if (facts.board === "waiting") return at("design", "design_choose");
+  const job = buildInWork(facts);
+  if (job) return jobPlace(job, facts, settings);
+  if (facts.board === "redraw") return at("design", "design_drawing");
+  if (facts.job?.status === "waiting_for_usage") return at("build", "build_paused");
+  if (facts.job?.status === "failed" && facts.job.kind === "preview" && !isSkipped(facts.job)) return at("build", "build_failed");
+  return null;
+}
+
+function foundPlace(facts: LadderFacts): Place {
+  if (!facts.hasEmail || !facts.hasWebsite) return at("found", "found_no_email");
+  return at("found", facts.previewRequested ? "found_idle" : "found_waiting");
+}
+
+function checkPlace(facts: LadderFacts, held: boolean): Place {
+  if (facts.previewExpired) return at("check", "check_expired");
+  if (facts.repaired) return at("check", "check_repair");
+  return at("check", held ? "check_held" : "check_waiting");
+}
+
+function sendPlace(facts: LadderFacts, settings: LadderSettings): Place {
+  if (facts.previewExpired) return at("send", "send_expired");
+  if (facts.sendBlockers > 0) return at("send", "send_blocked");
+  const goesByItself = settings.autoSend && facts.review === "approved";
+  return at("send", goesByItself ? "send_ready" : "send_manual");
+}
+
+/** Stage new: not built, in work, or built and held back for a founder's look. */
+function newPlace(facts: LadderFacts, settings: LadderSettings): Place {
+  if (isSkipped(facts.job)) return at("closed", "closed_passed");
+  const work = workPlace(facts, settings);
+  if (work) return work;
+  const built = facts.job?.status === "done" && !isBoards(facts.job) && Boolean(facts.previewUrl);
+  return built ? checkPlace(facts, true) : foundPlace(facts);
+}
+
+/** Stage preview_built: the site is built and no first email went out. A preview nobody can review goes straight to Send. */
+function builtPlace(facts: LadderFacts, settings: LadderSettings): Place {
+  const work = workPlace(facts, settings);
+  if (work) return work;
+  const checked = facts.review === "approved" || !facts.builtByRunner;
+  return checked ? sendPlace(facts, settings) : checkPlace(facts, false);
+}
+
+function emailedPlace(facts: LadderFacts): Place {
+  if (facts.opened) return at("emailed", "emailed_opened");
+  return at("emailed", facts.followedUp ? "emailed_followed_up" : "emailed_waiting");
+}
+
+const talkingPlace = (facts: LadderFacts): Place => at("talking", facts.lastMessage === "in" ? "talking_ours" : "talking_theirs");
+
+const setupPlace = (facts: LadderFacts): Place => at("setting_up", isActiveJob(facts.job) && facts.job.kind === "launch" ? "setup_launching" : "setup_working");
+
+function livePlace(facts: LadderFacts): Place {
+  if (facts.cancelled) return at("live", "live_cancelled");
+  return at("live", facts.requestOpen ? "live_request" : "live_ok");
+}
+
+function lostPlace(facts: LadderFacts): Place {
+  if (facts.paid) return at("closed", "closed_cancelled");
+  return at("closed", facts.firstSent ? "closed_lost" : "closed_by_you");
+}
+
+const BY_STAGE: Record<Stage, (facts: LadderFacts, settings: LadderSettings) => Place> = {
+  new: newPlace,
+  preview_built: builtPlace,
+  sent: emailedPlace,
+  clicked: emailedPlace,
+  replied: talkingPlace,
+  paid: setupPlace,
+  live: livePlace,
+  lost: lostPlace,
+  opted_out: () => at("closed", "closed_opted_out"),
+};
+
+/** Where a business is, and why. A bot's open question about it comes before every other cause of its step. */
+export function placeOf(facts: LadderFacts, settings: LadderSettings): Place {
+  const place = BY_STAGE[facts.stage](facts, settings);
+  return facts.flagged && place.step !== "closed" ? at(place.step, "asks_you") : place;
+}
+
+/** The number of a step on the ladder, 1 to 9, or null for Closed. */
+export function stepNumber(step: Step): number | null {
+  const index = (LADDER as readonly Step[]).indexOf(step);
+  return index < 0 ? null : index + 1;
+}
