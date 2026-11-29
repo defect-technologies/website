@@ -105,6 +105,7 @@ export async function replyToLead(key: BotKey, id: string, input: z.infer<typeof
   const senderFor = SENDERS[key.bot];
   if (!senderFor) throw new BotError(403, "Only Outreach, Onboarding and Client care send email.");
   const lead = await ownedLead(key, id);
+  if (lead.founderAnswers) throw new BotError(409, "A founder answers this business themselves, so send it nothing. Leave a note on the lead if you have something for them.");
   const { text, unwrapped } = unwrapLinks(withoutSubjectLine(input.body));
   checkBody(text);
   const finePrinted = withSalesFinePrint(lead, text, await outreachSettings());

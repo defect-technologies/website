@@ -5,7 +5,7 @@ import { z } from "zod";
 import { RETRY_NOTE } from "@/lib/previewJobs";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
-import { businessById } from "@/server/leads/businesses";
+import { businessById, updateBusiness } from "@/server/leads/businesses";
 import { skipLead, unskipLead } from "@/server/outreach/send";
 import { pipeline } from "@/server/pipeline";
 import { requestPreview } from "@/server/runner/jobs";
@@ -66,4 +66,14 @@ export async function addNoteAction(businessId: string, _previous: NoteState, fo
   await record(founder.email, "note", { businessId, detail: parsed.data });
   revalidatePath("/admin", "layout");
   return { ok: true, savedAt: Date.now() };
+}
+
+/** A founder takes over the emails of one business, or gives them back to its bot. */
+export async function setFounderAnswersAction(businessId: string, founderAnswers: boolean) {
+  const founder = await requireFounder();
+  const business = await businessById(businessId);
+  if (!business) return;
+  await updateBusiness(businessId, { founderAnswers });
+  await record(founder.email, founderAnswers ? "took over the emails of this business" : "gave the emails back to the bot", { businessId });
+  revalidatePath("/admin", "layout");
 }

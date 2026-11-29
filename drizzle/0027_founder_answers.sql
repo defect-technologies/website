@@ -1,0 +1,1 @@
+ALTER TABLE "businesses" ADD COLUMN "founder_answers" boolean DEFAULT false NOT NULL;

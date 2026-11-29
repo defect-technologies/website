@@ -41,6 +41,8 @@ function leadView(lead: Business) {
     launchDomain: lead.launchDomain,
     problem: lead.emailProblem || lead.problemSummary,
     note: lead.note,
+    /** A founder answers this business themselves: POST /leads/:id/reply refuses it. */
+    founderAnswers: lead.founderAnswers,
     firstSentAt: lead.firstSentAt,
     clickedAt: lead.clickedAt,
     repliedAt: lead.repliedAt,

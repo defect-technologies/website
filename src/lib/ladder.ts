@@ -42,6 +42,8 @@ type CauseSpec = { label: string; holder: Holder; stuck?: boolean };
 /** Why a business is where it is. The businesses of a step are listed in groups by cause. */
 export const CAUSE = {
   asks_you: { label: "A bot asks you", holder: "you" },
+  yours_to_answer: { label: "Wait for your answer", holder: "you" },
+  founder_handles: { label: "A founder answers them", holder: "nobody" },
   found_waiting: { label: "Wait for the runner", holder: "machine" },
   found_no_email: { label: "No email address", holder: "nobody" },
   found_idle: { label: "Not started again", holder: "nobody" },
@@ -91,9 +93,9 @@ export const STEP_CAUSES: Record<Step, Cause[]> = {
   check: ["asks_you", "check_gone", "check_repair", "check_held", "check_waiting", "check_expired"],
   send: ["asks_you", "send_gone", "send_blocked", "send_manual", "send_expired", "send_ready"],
   emailed: ["asks_you", "emailed_opened", "emailed_followed_up", "emailed_waiting"],
-  talking: ["asks_you", "talking_ours", "talking_theirs"],
-  setting_up: ["asks_you", "setup_launching", "setup_working"],
-  live: ["asks_you", "live_cancelled", "live_request", "live_ok"],
+  talking: ["asks_you", "yours_to_answer", "talking_ours", "talking_theirs", "founder_handles"],
+  setting_up: ["asks_you", "yours_to_answer", "setup_launching", "setup_working", "founder_handles"],
+  live: ["asks_you", "yours_to_answer", "live_cancelled", "live_request", "live_ok", "founder_handles"],
   closed: ["closed_passed", "closed_by_you", "closed_cancelled", "closed_lost", "closed_opted_out"],
 };
 
@@ -145,6 +147,8 @@ export type LadderFacts = {
   flagged: boolean;
   /** An email from this client waits for an answer. */
   requestOpen: boolean;
+  /** A founder answers this business themselves, so the bots send it nothing. */
+  founderAnswers: boolean;
 };
 
 export type LadderSettings = { designBoards: boolean; autoSend: boolean };
@@ -223,12 +227,22 @@ function emailedPlace(facts: LadderFacts): Place {
   return at("emailed", facts.followedUp ? "emailed_followed_up" : "emailed_waiting");
 }
 
-const talkingPlace = (facts: LadderFacts): Place => at("talking", facts.lastMessage === "in" ? "talking_ours" : "talking_theirs");
+/** A business a founder answers themselves waits for that founder when the owner wrote last. */
+const founderPlace = (step: Step, facts: LadderFacts): Place => at(step, facts.lastMessage === "in" ? "yours_to_answer" : "founder_handles");
 
-const setupPlace = (facts: LadderFacts): Place => at("setting_up", isActiveJob(facts.job) && facts.job.kind === "launch" ? "setup_launching" : "setup_working");
+function talkingPlace(facts: LadderFacts): Place {
+  if (facts.founderAnswers) return founderPlace("talking", facts);
+  return at("talking", facts.lastMessage === "in" ? "talking_ours" : "talking_theirs");
+}
+
+function setupPlace(facts: LadderFacts): Place {
+  if (isActiveJob(facts.job) && facts.job.kind === "launch") return at("setting_up", "setup_launching");
+  return facts.founderAnswers ? founderPlace("setting_up", facts) : at("setting_up", "setup_working");
+}
 
 function livePlace(facts: LadderFacts): Place {
   if (facts.cancelled) return at("live", "live_cancelled");
+  if (facts.founderAnswers) return founderPlace("live", facts);
   return at("live", facts.requestOpen ? "live_request" : "live_ok");
 }
 

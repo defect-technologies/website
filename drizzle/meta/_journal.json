@@ -190,6 +190,13 @@
       "when": 1795893014729,
       "tag": "0026_inspo_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795918285616,
+      "tag": "0027_founder_answers",
+      "breakpoints": true
     }
   ]
 }

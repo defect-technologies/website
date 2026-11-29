@@ -33,8 +33,7 @@ export async function inbox() {
     preview: thread.lastBody,
     at: thread.lastAt,
     unread: thread.unread,
-    // A bot answers each business, so its conversation waits for no founder.
-    waits: false,
+    waits: places.get(thread.business.id)?.cause === "yours_to_answer",
     ours: thread.lastDirection === "out",
     step: places.get(thread.business.id)?.step ?? "closed",
   }));
