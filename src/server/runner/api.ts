@@ -11,7 +11,7 @@ import type { BoardRedraw } from "@/lib/boards";
 import type { RepairNotes } from "@/lib/repairs";
 import type { BotKey, BrandFile, Business, PreviewJob } from "../db/schema";
 import { env } from "../env";
-import { launchDomainOf } from "../integrations/domain";
+import { launchHostOf } from "../integrations/domain";
 import { saveLaunchedSite } from "../sites/clientSites";
 import { closeFlagsOn, raiseFlag } from "../bots/flags";
 import { BotError } from "../bots/http";
@@ -106,7 +106,7 @@ function launchPayload(job: PreviewJob, lead: Business) {
   if (job.kind !== "launch") return {};
   const editorSecret = env.editorSecret();
   if (!editorSecret) throw new BotError(503, "EDITOR_SECRET isn't set on the admin, so a site can't be launched yet.");
-  return { launch: { domain: launchDomainOf(lead) ?? "", editorSecret } };
+  return { launch: { domain: launchHostOf(lead), editorSecret } };
 }
 
 /** Stages at which the owner has been sent their preview. */
@@ -417,15 +417,14 @@ async function finishBuilt(job: PreviewJob, lead: Business, body: Done) {
   await tellFoundersPreviewWaits(job, lead, ownerHasOne ? "owner" : held ? "held" : null);
 }
 
-/** The address the site answers on once the owner connects their domain, or the Vercel one until then. */
-function liveAddress(lead: Business, liveUrl: string) {
-  const domain = launchDomainOf(lead);
-  return domain ? `https://${domain}` : liveUrl;
+/** The address the site answers on: the owner's domain once they connect it, or the free defect.tech address. */
+function liveAddress(lead: Business) {
+  return `https://${launchHostOf(lead)}`;
 }
 
 async function finishLaunched(job: PreviewJob, lead: Business, body: Done) {
   if (!body.launch) throw new BotError(400, "A finished launch needs launch: { projectId, liveUrl, records }.");
-  const siteUrl = liveAddress(lead, body.launch.liveUrl);
+  const siteUrl = liveAddress(lead);
   await updateBusiness(lead.id, { vercelProjectId: body.launch.projectId, siteUrl, launchedAt: lead.launchedAt ?? new Date() });
   await closeFlagsOn(lead.id, ["launch"], "Closed itself: the site launched.", ACTOR);
   await saveLaunchedSite({ slug: lead.slug, ownerEmail: lead.ownerEmail || lead.email, url: siteUrl, businessId: lead.id, createdBy: ACTOR });

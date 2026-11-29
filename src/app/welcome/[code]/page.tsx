@@ -18,7 +18,7 @@ import { afterSignUp, WELCOME_VIDEO } from "@/content/welcome";
 import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
 import type { Business } from "@/server/db/schema";
 import { env } from "@/server/env";
-import { launchDomainOf } from "@/server/integrations/domain";
+import { freeLaunchAddress, launchDomainOf } from "@/server/integrations/domain";
 import { monthlyPriceOf } from "@/server/integrations/stripe";
 import { businessByLinkCode } from "@/server/leads/businesses";
 
@@ -110,7 +110,7 @@ export default async function WelcomePage({ params }: Props) {
         )}
         <section className={SECTION} aria-labelledby="after">
           <SectionHeading id="after">After you sign up</SectionHeading>
-          <SignUpSteps steps={afterSignUp(launchDomainOf(business))} />
+          <SignUpSteps steps={afterSignUp({ domain: launchDomainOf(business), freeAddress: freeLaunchAddress(business) })} />
         </section>
         <section className={SECTION} aria-labelledby="plan">
           <SectionHeading id="plan">Your plan</SectionHeading>
