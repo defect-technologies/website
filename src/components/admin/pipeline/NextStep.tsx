@@ -5,7 +5,6 @@ import { approvePreviewAction, launchSiteAction, requestPreviewAction, runNextAc
 import { buttonClasses } from "@/components/Button";
 import type { OutreachSettings } from "@/lib/emailTemplate";
 import { causeSpec, type Cause } from "@/lib/ladder";
-import { PREVIEW_DAYS_KEPT } from "@/lib/previewJobs";
 import type { Business } from "@/server/db/schema";
 import type { QueueItem } from "@/server/outreach/queue";
 import type { PipelineRow } from "@/server/pipeline";
@@ -218,30 +217,6 @@ function checkCard({ row }: StepContext): CardParts {
   };
 }
 
-function expiredCard({ row }: StepContext): CardParts {
-  return {
-    say: "The preview expired",
-    sub: `This preview was deleted: an owner's ${PREVIEW_DAYS_KEPT} days with it were over, or it was built before previews were kept until the first email. The runner puts it back up, and then it continues from here.`,
-    more: <NoteBuild business={row.business} label="Rebuild with this note" />,
-  };
-}
-
-/** Nothing puts this preview back: the runner tried and failed, so the site has to be built again. */
-function goneCard({ row, detail }: StepContext): CardParts {
-  const reason = detail.history.find((item) => item.text.startsWith("couldn't put an expired preview back up"))?.text.split(": ").slice(1).join(": ");
-  return {
-    say: "The preview is gone",
-    sub: (
-      <>
-        <p>It was deleted, and the runner could not put it back up. A new build draws new designs first.</p>
-        {reason && <p className="text-ink-faint line-clamp-3 text-sm">{reason}</p>}
-      </>
-    ),
-    actions: startNow(row.business, "Build it again"),
-    more: <NoteBuild business={row.business} label="Build with this note" />,
-  };
-}
-
 const SEND_SAY: Partial<Record<Cause, string>> = { send_blocked: "The email cannot go out", send_manual: "It waits for you to send", send_ready: "Approved. It goes out in work hours" };
 
 function sendCard({ row, queueItem, limitReached, outreach }: StepContext): CardParts {
@@ -431,12 +406,8 @@ const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardPa
   check_repair: checkCard,
   check_held: checkCard,
   check_waiting: checkCard,
-  check_gone: goneCard,
-  check_expired: expiredCard,
   send_blocked: sendCard,
   send_manual: sendCard,
-  send_gone: goneCard,
-  send_expired: expiredCard,
   send_ready: sendCard,
   emailed_opened: emailedCard,
   emailed_followed_up: emailedCard,

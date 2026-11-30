@@ -84,7 +84,7 @@ function requester(actor: string): string | null {
   return local.charAt(0).toUpperCase() + local.slice(1);
 }
 
-const JOB_NOUN: Record<JobKind, string> = { preview: "preview", launch: "launch", redeploy: "redeploy" };
+const JOB_NOUN: Record<JobKind, string> = { preview: "preview", launch: "launch" };
 
 /**
  * How a job came to be, as a sentence: "Claude queued this preview with notes for the builder." or "Queued again

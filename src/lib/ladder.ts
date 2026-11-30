@@ -1,5 +1,5 @@
 import { BOARD_LETTERS, isRedrawn, revisedLetter } from "./boards";
-import { changesBuiltPreview, isBoards, isKitUpdate, isSkipped, type PreviewJobStatus } from "./previewJobs";
+import { changesBuiltPreview, isBoards, isSkipped, type PreviewJobStatus } from "./previewJobs";
 import type { Stage } from "./stages";
 
 /**
@@ -57,12 +57,8 @@ export const CAUSE = {
   check_repair: { label: "Back from a repair", holder: "you" },
   check_held: { label: "Held by the outside reviewer", holder: "you" },
   check_waiting: { label: "Wait for your check", holder: "you" },
-  check_gone: { label: "The preview is gone", holder: "you", stuck: true },
-  check_expired: { label: "The preview expired", holder: "machine" },
   send_blocked: { label: "The email cannot go out", holder: "you", stuck: true },
   send_manual: { label: "Wait for you to send", holder: "you" },
-  send_gone: { label: "The preview is gone", holder: "you", stuck: true },
-  send_expired: { label: "The preview expired", holder: "machine" },
   send_ready: { label: "Go out in work hours", holder: "machine" },
   emailed_opened: { label: "Opened the preview", holder: "them" },
   emailed_followed_up: { label: "Got the follow-up", holder: "them" },
@@ -90,8 +86,8 @@ export const STEP_CAUSES: Record<Step, Cause[]> = {
   found: ["asks_you", "found_idle", "found_no_email", "found_waiting"],
   design: ["asks_you", "design_choose", "design_drawing"],
   build: ["asks_you", "build_failed", "build_abandoned", "build_paused", "building", "build_queued"],
-  check: ["asks_you", "check_gone", "check_repair", "check_held", "check_waiting", "check_expired"],
-  send: ["asks_you", "send_gone", "send_blocked", "send_manual", "send_expired", "send_ready"],
+  check: ["asks_you", "check_repair", "check_held", "check_waiting"],
+  send: ["asks_you", "send_blocked", "send_manual", "send_ready"],
   emailed: ["asks_you", "emailed_opened", "emailed_followed_up", "emailed_waiting"],
   talking: ["asks_you", "yours_to_answer", "talking_ours", "talking_theirs", "founder_handles"],
   setting_up: ["asks_you", "yours_to_answer", "setup_launching", "setup_working", "founder_handles"],
@@ -139,7 +135,6 @@ export type LadderFacts = {
   builtByRunner: boolean;
   /** The present preview came back from a repair of a founder's notes. */
   repaired: boolean;
-  previewExpired: boolean;
   /** How many checks stop the first email. */
   sendBlockers: number;
   lastMessage: "in" | "out" | null;
@@ -157,14 +152,14 @@ const at = (step: Step, cause: Cause): Place => ({ step, cause });
 
 const isActiveJob = (job: LatestJob | null): job is LatestJob => Boolean(job) && ["queued", "claimed", "running"].includes(job!.status);
 
-/** A build in the queue or in work. A redeploy only puts an old preview back, so it moves the business nowhere. */
-const buildInWork = (facts: LadderFacts): LatestJob | null => (isActiveJob(facts.job) && facts.job.kind !== "redeploy" ? facts.job : null);
+/** A build in the queue or in work. */
+const buildInWork = (facts: LadderFacts): LatestJob | null => (isActiveJob(facts.job) ? facts.job : null);
 
 /** Whether the job stops at three designs: the runner decides the same way when it claims the job (server/runner/api.ts). */
 function drawsDesigns(job: LatestJob, facts: LadderFacts, settings: LadderSettings): boolean {
   if (facts.board === "redraw") return true;
   if (!settings.designBoards || facts.board === "chosen") return false;
-  return isKitUpdate(job.note) || !changesBuiltPreview(job.note, facts.previewUrl);
+  return !changesBuiltPreview(job.note, facts.previewUrl);
 }
 
 function jobPlace(job: LatestJob, facts: LadderFacts, settings: LadderSettings): Place {
@@ -189,17 +184,12 @@ function foundPlace(facts: LadderFacts): Place {
   return at("found", facts.previewRequested ? "found_idle" : "found_waiting");
 }
 
-/** The runner tried to put an expired preview back up and could not, so nothing brings it back but a new build. */
-const putBackFailed = (facts: LadderFacts) => facts.job?.kind === "redeploy" && facts.job.status === "failed";
-
 function checkPlace(facts: LadderFacts, held: boolean): Place {
-  if (facts.previewExpired) return at("check", putBackFailed(facts) ? "check_gone" : "check_expired");
   if (facts.repaired) return at("check", "check_repair");
   return at("check", held ? "check_held" : "check_waiting");
 }
 
 function sendPlace(facts: LadderFacts, settings: LadderSettings): Place {
-  if (facts.previewExpired) return at("send", putBackFailed(facts) ? "send_gone" : "send_expired");
   if (facts.sendBlockers > 0) return at("send", "send_blocked");
   const goesByItself = settings.autoSend && facts.review === "approved";
   return at("send", goesByItself ? "send_ready" : "send_manual");

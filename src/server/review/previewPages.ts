@@ -1,4 +1,5 @@
 import "server-only";
+import { isPreviewHost } from "@/lib/previewHosts";
 import { isDevelopment } from "../env";
 
 const FETCH_TIMEOUT_MS = 10_000;
@@ -11,11 +12,11 @@ const STYLESHEETS = 2;
 export type PreviewPage = { path: string; html: string };
 export type PreviewSource = { pages: PreviewPage[]; css: string };
 
-/** Only our own previews are fetched: a Vercel address, or a local preview server while developing. */
+/** Only our own previews are fetched: a Vercel address or its clean alias, or a local preview server while developing. */
 export function isPreviewAddress(url: string): boolean {
   try {
     const { protocol, hostname } = new URL(url);
-    if (protocol === "https:" && hostname.endsWith(".vercel.app")) return true;
+    if (protocol === "https:" && isPreviewHost(hostname)) return true;
     return isDevelopment && protocol === "http:" && hostname === "localhost";
   } catch {
     return false;

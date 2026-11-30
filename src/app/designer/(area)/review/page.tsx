@@ -6,14 +6,13 @@ import QueuedStudio from "@/components/admin/review/QueuedStudio";
 import type { StudioActions, StudioPaths } from "@/components/admin/review/StudioContext";
 import { DESIGNER_HOME, requireDesigner } from "@/server/auth/designerSession";
 import { designerReviewQueue } from "@/server/designers/work";
-import { addDesignerPointingAction, answerDesignerProposalAction, approveDesignerReviewAction, designerAsksAction, sendDesignerReviewAction, splitDesignerNotesAction } from "./actions";
+import { answerDesignerProposalAction, approveDesignerReviewAction, designerAsksAction, sendDesignerReviewAction, splitDesignerNotesAction } from "./actions";
 
 export const metadata: Metadata = { title: "Review" };
 
 const DESIGNER_STUDIO: StudioActions = {
   send: sendDesignerReviewAction,
   approve: approveDesignerReviewAction,
-  addPointing: addDesignerPointingAction,
   splitSpoken: splitDesignerNotesAction,
   asks: designerAsksAction,
   answerProposal: answerDesignerProposalAction,
