@@ -1,23 +1,29 @@
 "use server";
 
-import { z } from "zod";
 import { env } from "@/server/env";
-import { startWelcomeCheckout } from "@/server/integrations/stripe";
+import { recordTermsAccepted, startWelcomeCheckout } from "@/server/integrations/stripe";
 import { businessByLinkCode } from "@/server/leads/businesses";
 
-const AccountEmail = z.email().max(254);
-
-/** Starts the owner's checkout for the account email they chose and hands Stripe's form its client secret. */
-export async function startCheckoutAction(code: string, accountEmail: string): Promise<string> {
-  const email = AccountEmail.parse(accountEmail.trim().toLowerCase());
+async function businessThatCanPay(code: string) {
   const business = await businessByLinkCode(code);
   if (!business?.previewUrl || business.paidAt) throw new Error("This welcome link can't start a checkout.");
+  return business;
+}
+
+/** Starts the owner's checkout and hands the page its client secret. The email comes with the payment. */
+export async function startCheckoutAction(code: string): Promise<string> {
+  const business = await businessThatCanPay(code);
   // Stripe fills in {CHECKOUT_SESSION_ID} itself, so it has to reach Stripe unencoded.
   const returnUrl = `${new URL(`/welcome/${code}/done`, env.siteUrl())}?session_id={CHECKOUT_SESSION_ID}`;
   try {
-    return await startWelcomeCheckout(business, returnUrl, email);
+    return await startWelcomeCheckout(business, returnUrl);
   } catch (error) {
     console.error("[welcome] Checkout didn't start", business.slug, error);
     throw error;
   }
+}
+
+/** Runs just before the payment, so a checkout that went through has the time the owner agreed to the terms. */
+export async function acceptTermsAction(code: string, sessionId: string): Promise<void> {
+  await recordTermsAccepted(sessionId, await businessThatCanPay(code));
 }
