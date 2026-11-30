@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { pageAddress } from "@/lib/seo";
 import Link from "next/link";
-import LegalPage, { Conspicuous, Items, Table, Term, type LegalSection } from "@/components/legal/LegalPage";
+import DisclosureTable from "@/components/legal/DisclosureTable";
+import LegalPage, { Conspicuous, Items, Term, type LegalSection } from "@/components/legal/LegalPage";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
@@ -123,7 +124,7 @@ const SECTIONS: LegalSection[] = [
         body: (
           <>
             <p>We collect the following categories of personal information, from the sources and for the purposes stated.</p>
-            <Table caption="Categories of personal information we collect" head={["Category", "Examples", "Source", "Purpose"]} rows={CATEGORIES} />
+            <DisclosureTable caption="Categories of personal information we collect" head={["Category", "Examples", "Source", "Purpose"]} rows={CATEGORIES} />
           </>
         ),
       },

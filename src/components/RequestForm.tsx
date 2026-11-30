@@ -1,13 +1,17 @@
 "use client";
 
-import { CheckCircle, PaperPlaneTilt } from "@phosphor-icons/react";
-import { startTransition, useActionState, useEffect, useRef, type FormEvent } from "react";
-import { submitRequest, type RequestField, type RequestFormState } from "@/app/start/actions";
+import { ArrowClockwise, CheckCircle, PaperPlaneTilt } from "@phosphor-icons/react";
+import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { submitRequest, type RequestFormState } from "@/app/start/actions";
 import { ABOUT_LIMIT } from "@/lib/inbound";
+import { checkRequest, type RequestErrors, type RequestField } from "@/lib/requestForm";
+import { Button } from "./Button";
 import { TextAreaField, TextField } from "./admin/fields";
 import KnifeStroke from "./admin/KnifeStroke";
 import SubmitButton from "./admin/SubmitButton";
 import { Card, Notice } from "./admin/ui";
+
+const LAYOUT = "grid items-start gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)]";
 
 const STEPS = ["You tell us about the business", "We build its new website", "We email you the link", "You keep it for $79 a month, or you don't"];
 
@@ -57,19 +61,85 @@ function Sent({ email }: { email: string }) {
   );
 }
 
-type Errors = Partial<Record<RequestField, string>>;
+/** Checked in the browser first, so a mistake never leaves the page. A request that can't reach us keeps the form and says so. */
+async function sendRequest(previous: RequestFormState, data: FormData): Promise<RequestFormState> {
+  const checked = checkRequest(data);
+  if (!checked.ok) return { state: "invalid", errors: checked.errors };
+  try {
+    return await submitRequest(previous, data);
+  } catch {
+    return { state: "failed" };
+  }
+}
 
-function useFirstErrorFocus(form: React.RefObject<HTMLFormElement | null>, state: RequestFormState) {
+function useFirstErrorFocus(form: RefObject<HTMLFormElement | null>, state: RequestFormState) {
   useEffect(() => {
     if (state.state === "invalid") form.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus();
   }, [form, state]);
 }
 
+/** Each field that had an error keeps it until its value passes. Fields without one stay quiet until the next send. */
+function stillFailing(shown: RequestErrors, fresh: RequestErrors): RequestErrors {
+  const fields = Object.keys(shown) as RequestField[];
+  return Object.fromEntries(fields.filter((field) => fresh[field]).map((field) => [field, fresh[field]]));
+}
+
+function useShownErrors(state: RequestFormState) {
+  const [corrected, setCorrected] = useState<{ after: RequestFormState; errors: RequestErrors } | null>(null);
+  const submitted = state.state === "invalid" ? state.errors : {};
+  const shown = corrected?.after === state ? corrected.errors : submitted;
+  const recheck = (form: HTMLFormElement) => {
+    if (Object.keys(shown).length === 0) return;
+    const checked = checkRequest(new FormData(form));
+    setCorrected({ after: state, errors: checked.ok ? {} : stillFailing(shown, checked.errors) });
+  };
+  return { errors: shown, recheck };
+}
+
+function SendFailed({ onRetry, pending }: { onRetry: () => void; pending: boolean }) {
+  return (
+    <Notice tone="bad">
+      <div className="flex flex-col items-start gap-3">
+        <p>Your request didn&rsquo;t reach us. Check your connection, then send it again. Everything you typed is still here.</p>
+        <Button size="sm" variant="soft" onClick={onRetry} disabled={pending} icon={<ArrowClockwise size={16} weight="bold" aria-hidden="true" />}>
+          Send again
+        </Button>
+      </div>
+    </Notice>
+  );
+}
+
+function RequestFields({ errors }: { errors: RequestErrors }) {
+  return (
+    <>
+      <TextField label="Business name" name="businessName" autoComplete="organization" error={errors.businessName} required />
+      <div className="grid gap-5 sm:grid-cols-2">
+        <TextField label="Your name" name="name" autoComplete="name" error={errors.name} required />
+        <TextField label="Email" name="email" type="email" autoComplete="email" placeholder="name@example.com" error={errors.email} required />
+      </div>
+      <TextField
+        label="Current website"
+        name="website"
+        type="url"
+        autoComplete="url"
+        autoCapitalize="none"
+        spellCheck={false}
+        placeholder="sunrisebakery.com"
+        error={errors.website}
+        required
+        hint="We redesign existing websites, so we can't take a business that doesn't have one yet."
+      />
+      <TextAreaField label="Anything we should know? (optional)" name="about" rows={3} maxLength={ABOUT_LIMIT} error={errors.about} />
+    </>
+  );
+}
+
 /** Submitted from code rather than through the form's action, so the time spent on the form can go with it. */
 export default function RequestForm() {
-  const [state, action, pending] = useActionState(submitRequest, { state: "idle" } as RequestFormState);
+  const [state, action, pending] = useActionState(sendRequest, { state: "idle" } as RequestFormState);
   const form = useRef<HTMLFormElement>(null);
   const openedAt = useRef(0);
+  const { errors, recheck } = useShownErrors(state);
   useFirstErrorFocus(form, state);
   useEffect(() => {
     openedAt.current = Date.now();
@@ -82,43 +152,31 @@ export default function RequestForm() {
     startTransition(() => action(data));
   };
 
-  const errors: Errors = state.state === "invalid" ? state.errors : {};
-  const sent = state.state === "sent";
+  if (state.state === "sent") {
+    return (
+      <div className={LAYOUT}>
+        <Steps current={1} />
+        <Sent email={state.email} />
+      </div>
+    );
+  }
 
   return (
-    <div className="grid items-start gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)]">
-      <Steps current={sent ? 1 : 0} />
-      {sent ? (
-        <Sent email={state.email} />
-      ) : (
-        <Card className="p-6 sm:p-8">
-          <form ref={form} onSubmit={submit} noValidate className="relative flex flex-col gap-5">
-            <Honeypot />
-            <TextField label="Business name" name="businessName" autoComplete="organization" error={errors.businessName} required />
-            <div className="grid gap-5 sm:grid-cols-2">
-              <TextField label="Your name" name="name" autoComplete="name" error={errors.name} required />
-              <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" placeholder="name@example.com" error={errors.email} required />
-            </div>
-            <TextField
-              label="Current website"
-              name="website"
-              inputMode="url"
-              autoComplete="url"
-              placeholder="sunrisebakery.com"
-              error={errors.website}
-              required
-              hint="We redesign existing websites, so we can't take a business that doesn't have one yet."
-            />
-            <TextAreaField label="Anything we should know? (optional)" name="about" rows={3} maxLength={ABOUT_LIMIT} error={errors.about} />
-            {state.state === "busy" && <Notice tone="bad">Too many requests came from your connection in the last hour. Email us at hello@defect.tech instead.</Notice>}
-            <div>
-              <SubmitButton variant="solid" pending={pending} icon={<PaperPlaneTilt size={18} weight="bold" aria-hidden="true" />}>
-                Send request
-              </SubmitButton>
-            </div>
-          </form>
-        </Card>
-      )}
+    <div className={LAYOUT}>
+      <Steps current={0} />
+      <Card className="p-6 sm:p-8">
+        <form ref={form} onSubmit={submit} onInput={(event) => recheck(event.currentTarget)} noValidate className="relative flex flex-col gap-5">
+          <Honeypot />
+          <RequestFields errors={errors} />
+          {state.state === "busy" && <Notice tone="bad">Too many requests came from your connection in the last hour. Email us at hello@defect.tech instead.</Notice>}
+          {state.state === "failed" && <SendFailed pending={pending} onRetry={() => form.current?.requestSubmit()} />}
+          <div>
+            <SubmitButton variant="solid" pending={pending} icon={<PaperPlaneTilt size={18} weight="bold" aria-hidden="true" />}>
+              Send request
+            </SubmitButton>
+          </div>
+        </form>
+      </Card>
     </div>
   );
 }
