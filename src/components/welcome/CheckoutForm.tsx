@@ -45,12 +45,22 @@ export default function CheckoutForm({ code, suggestedEmail }: { code: string; s
 
 type Checkout = StripeCheckoutElementsValue;
 
+/** Link's "save my information" box asks for the email again and a phone number; the owner has a portal instead. */
+const PAYMENT_FIELDS = { layout: "tabs", wallets: { link: "never" } } as const;
+
+/** Stripe's Link offers to save the card for this email, so it hears of a new one before the payment. */
+function shareEmail(checkout: Checkout, field: HTMLInputElement) {
+  if (field.validity.valid) void checkout.updateEmail(field.value.trim());
+}
+
 /** Stripe answers with the terms time recorded, then takes the payment and sends the owner to the done page. */
 async function pay(checkout: Checkout, code: string, email: string): Promise<string | null> {
   const terms = await checkout.runServerUpdate(() => acceptTermsAction(code, checkout.id));
   if (terms.type === "error") return terms.error.message;
   const paid = await checkout.confirm({ email });
-  return paid.type === "error" ? paid.error.message : null;
+  if (paid.type === "success") return null;
+  // Stripe already shows a declined card under the card number, so the form doesn't say it a second time.
+  return paid.error.code === "paymentFailed" ? "" : paid.error.message;
 }
 
 function PaymentForm({ checkout, code, suggestedEmail }: { checkout: Checkout; code: string; suggestedEmail: string }) {
@@ -66,8 +76,8 @@ function PaymentForm({ checkout, code, suggestedEmail }: { checkout: Checkout; c
     setPaying(true);
     setProblem(null);
     const failure = await pay(checkout, code, email.trim()).catch(() => "The payment didn't go through. Check your connection and try again.");
-    if (failure) {
-      setProblem(failure);
+    if (failure !== null) {
+      setProblem(failure || null);
       setPaying(false);
     }
   };
@@ -83,9 +93,10 @@ function PaymentForm({ checkout, code, suggestedEmail }: { checkout: Checkout; c
           required
           value={email}
           onChange={(event) => setEmail(event.target.value)}
+          onBlur={(event) => shareEmail(checkout, event.currentTarget)}
           hint="You'll sign in to your portal with this email. It's also where we'll write to you."
         />
-        {needsCard && <PaymentElement options={{ layout: "tabs" }} />}
+        {needsCard && <PaymentElement options={PAYMENT_FIELDS} />}
         <PromoCode checkout={checkout} />
         <label className="flex items-start gap-3 text-base">
           <input type="checkbox" name="terms" required className="accent-ink mt-0.5 size-5 shrink-0" />
