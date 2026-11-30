@@ -1,4 +1,6 @@
 import "server-only";
+import { STUDIO_DOMAIN } from "@/lib/coldSender";
+import { ownedDomainOf, type DomainClues } from "@/lib/ownedDomain";
 
 /** Where a domain's records are edited, from the suffix of its nameservers. */
 const DNS_HOSTS: [suffix: string, name: string][] = [
@@ -74,9 +76,22 @@ function dnsHostOf(nameservers: string[]) {
   return DNS_HOSTS.find(([suffix]) => first.includes(suffix))?.[1] ?? first;
 }
 
-/** The host a lead's site launches at: a founder's override, or the domain of their old website. */
-export function launchDomainOf(lead: { launchDomain: string; website: string }): string | null {
-  return lead.launchDomain.trim().toLowerCase() || domainOf(lead.website);
+/**
+ * The domain a lead's site launches at: a founder's override, or the domain of their old website when the owner
+ * controls it. Null when the old site lives on a builder's or link page's address the owner can't point anywhere.
+ */
+export function launchDomainOf(lead: DomainClues & { launchDomain: string }): string | null {
+  return lead.launchDomain.trim().toLowerCase() || ownedDomainOf(lead);
+}
+
+/** Where a site launches when the owner has no domain of their own yet. They can connect one later. */
+export function freeLaunchAddress(lead: { slug: string }): string {
+  return `${lead.slug}.${STUDIO_DOMAIN}`;
+}
+
+/** The host the launch puts the site on: their own domain, or else the free address. */
+export function launchHostOf(lead: DomainClues & { launchDomain: string; slug: string }): string {
+  return launchDomainOf(lead) ?? freeLaunchAddress(lead);
 }
 
 /** Public facts about the lead's domain, so nobody has to ask the owner where it's managed. */

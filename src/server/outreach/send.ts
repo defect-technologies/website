@@ -8,7 +8,7 @@ import { advanceStage, blockedContacts, businessById, updateBusiness } from "../
 import { isBlocked } from "../leads/contactKeys";
 import { expiredPreviewIds } from "../leads/previewExpiry";
 import { SendOutcomeUnknown } from "../mail/gmail";
-import { deliver } from "../mail/outbox";
+import { coldMailboxes, deliver, deliverCold } from "../mail/outbox";
 import type { OutgoingEmail } from "../mail/mime";
 import { htmlFor } from "../bots/reply";
 import { requestThreads } from "../inbound/threads";
@@ -84,14 +84,14 @@ function optedOutRecipient(edits: EmailEdits | undefined, blocked: Set<string>) 
 const dailyLimitReached = (limit: number) => `You've sent today's ${limit}. Raise the limit in Settings > Automation, or send tomorrow.`;
 
 async function prepare(kind: EmailKind, id: string, problem?: string, edits?: EmailEdits): Promise<Prepared | string> {
-  const [stored, settings, blocked, sent, expired] = await Promise.all([businessById(id), outreachSettings(), blockedContacts(), sentToday(), expiredPreviewIds([id])]);
+  const [stored, settings, blocked, sent, expired, mailboxes] = await Promise.all([businessById(id), outreachSettings(), blockedContacts(), sentToday(), expiredPreviewIds([id]), coldMailboxes()]);
   if (!stored) return "That business no longer exists.";
   if (isCold(kind) && sent >= settings.dailyLimit) return dailyLimitReached(settings.dailyLimit);
   const optedOut = optedOutRecipient(edits, blocked);
   if (optedOut) return optedOut;
   const business = edits ? { ...stored, email: edits.to[0] } : stored;
   const body = edits?.body ?? composeBody(kind, business, settings, problem);
-  const problems = blockers(business, settings, { blocked, expired }, body, { kind, edited: Boolean(edits) });
+  const problems = blockers(business, settings, { blocked, expired, mailboxes }, body, { kind, edited: Boolean(edits) });
   if (problems.length > 0) return problems[0];
   const thread = kind === "requested" ? ((await requestThreads([business.id])).get(business.id) ?? null) : null;
   const subject = edits?.subject ?? composeSubject(kind, business, settings, await firstSubject(business), thread);
@@ -157,14 +157,19 @@ async function remember(kind: EmailKind, prepared: Prepared, delivery: Awaited<R
 
 const SENT_ACTION: Record<EmailKind, string> = { first: "sent first email", follow_up: "sent follow-up", requested: "sent the preview they asked for" };
 
-const mailboxFor = async (kind: EmailKind, business: Business) => (isCold(kind) ? business.mailboxId : await studioMailboxId());
-
 type Delivered = Awaited<ReturnType<typeof deliver>>;
+
+/** A cold email goes from the cold sender (a follow-up from its thread's inbox); a request email from hello@. */
+async function deliverKind(kind: EmailKind, prepared: Prepared, senderName: string): Promise<Delivered> {
+  const compose = (from: Mailbox | null) => outgoing(kind, prepared, from, senderName);
+  if (!isCold(kind)) return deliver(compose, await studioMailboxId());
+  return deliverCold(compose, kind === "follow_up" ? prepared.business.mailboxId : null);
+}
 
 /** Opens the claim again only when Gmail certainly did not take the email. After a send with no answer it stays closed. */
 async function deliverOrRelease(kind: EmailKind, prepared: Prepared, senderName: string): Promise<Delivered | SendResult> {
   try {
-    return await deliver((from) => outgoing(kind, prepared, from, senderName), await mailboxFor(kind, prepared.business));
+    return await deliverKind(kind, prepared, senderName);
   } catch (error) {
     if (error instanceof SendOutcomeUnknown) return { ok: false, error: `${error.message} Look in Sent in Gmail before sending it again.` };
     await release(kind, prepared.business.id);

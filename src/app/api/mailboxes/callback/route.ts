@@ -19,11 +19,10 @@ export async function GET(request: NextRequest) {
   if (!identity) return back("failed");
   if (!identity.tokens.hasRefreshToken()) return back("no-refresh-token");
   const sealed = seal(identity.tokens.refreshToken());
-  const database = await db();
-  const isFirst = (await database.select({ id: mailboxes.id }).from(mailboxes).limit(1)).length === 0;
-  await database
+  // No inbox becomes the cold sender by connecting: a founder marks it, so hello@ can't become it by being first.
+  await (await db())
     .insert(mailboxes)
-    .values({ email: identity.email, displayName: identity.name, sealedRefreshToken: sealed, connectedBy: founder.email, isSender: isFirst })
+    .values({ email: identity.email, displayName: identity.name, sealedRefreshToken: sealed, connectedBy: founder.email })
     .onConflictDoUpdate({
       target: mailboxes.email,
       set: { sealedRefreshToken: sealed, displayName: identity.name, connectedBy: founder.email, connectedAt: new Date(), lastError: "" },

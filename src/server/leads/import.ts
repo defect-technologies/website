@@ -8,9 +8,10 @@ import { blockedContacts } from "./businesses";
 import { isBlocked } from "./contactKeys";
 import { parseCsv } from "./csv";
 import { linkProspectsToLeads } from "../prospects";
+import { armWithFewer, type ArmCounts } from "./priceArm";
 
 type NewBusiness = typeof businesses.$inferInsert;
-type Existing = { placeIds: Set<string>; websites: Set<string>; slugs: Set<string>; armCounts: Map<string, number[]> };
+type Existing = { placeIds: Set<string>; websites: Set<string>; slugs: Set<string>; armCounts: Map<string, ArmCounts> };
 
 const CODE_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 
@@ -43,16 +44,19 @@ function intOrNull(value: string) {
   return Number.isFinite(number) ? number : null;
 }
 
-/** Alternates $59 and $79 within each niche by giving each new email-ready lead the arm with fewer leads so far. */
+/**
+ * Alternates $59 and $79 within each niche by giving each new email-ready lead the arm with fewer leads so far. Any
+ * other lead gets its arm the same way when its first build is queued (ensurePriceArm).
+ */
 function assignArm(row: Record<string, string>, existing: Existing): number | null {
   const given = intOrNull(row.price_arm ?? "");
   if (given && (PRICE_ARMS as readonly number[]).includes(given)) return given;
   if (row.lead_type !== "email-ready") return null;
   const counts = existing.armCounts.get(row.niche) ?? [0, 0];
-  const index = counts[0] <= counts[1] ? 0 : 1;
-  counts[index] += 1;
+  const arm = armWithFewer(counts);
+  counts[PRICE_ARMS.indexOf(arm)] += 1;
   existing.armCounts.set(row.niche, counts);
-  return PRICE_ARMS[index];
+  return arm;
 }
 
 function isDuplicate(row: Record<string, string>, existing: Existing) {
@@ -104,7 +108,7 @@ async function loadExisting(): Promise<Existing> {
     if (row.placeId) existing.placeIds.add(row.placeId);
     existing.websites.add(domainOf(row.website));
     existing.slugs.add(row.slug);
-    const counts = existing.armCounts.get(row.niche) ?? [0, 0];
+    const counts: ArmCounts = existing.armCounts.get(row.niche) ?? [0, 0];
     if (row.arm) counts[PRICE_ARMS.indexOf(row.arm as 59 | 79)] += 1;
     existing.armCounts.set(row.niche, counts);
   }
