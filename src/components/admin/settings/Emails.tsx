@@ -1,5 +1,5 @@
 import { and, asc, eq, not } from "drizzle-orm";
-import { offerSentence, type TemplateValues } from "@/lib/emailTemplate";
+import { buildersPhrase, offerSentence, type TemplateValues } from "@/lib/emailTemplate";
 import { db } from "@/server/db/client";
 import { businesses } from "@/server/db/schema";
 import { previewExpired } from "@/server/leads/previewExpiry";
@@ -15,6 +15,7 @@ const MADE_UP: TemplateValues = {
   link: "https://defect.tech/p/k3m9q2xa",
   price: "59",
   offer: offerSentence(59),
+  builders: buildersPhrase("Wix"),
   sender: "",
   address: "",
 };

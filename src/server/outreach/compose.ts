@@ -1,5 +1,5 @@
 import "server-only";
-import { asClause, fillTemplate, offerSentence, unfilledPlaceholders, type OutreachSettings, type TemplateValues } from "@/lib/emailTemplate";
+import { asClause, buildersPhrase, fillTemplate, offerSentence, unfilledPlaceholders, type OutreachSettings, type TemplateValues } from "@/lib/emailTemplate";
 import { replySubject } from "@/lib/emailLinks";
 import { PREVIEW_DAYS_KEPT } from "@/lib/previewJobs";
 import type { Business } from "../db/schema";
@@ -34,6 +34,7 @@ export function templateValues(business: Business, settings: OutreachSettings, p
     link: previewLink(business),
     price: business.priceArm ? String(business.priceArm) : "{price}",
     offer: offerSentence(business.priceArm),
+    builders: buildersPhrase(business.platform),
     sender: settings.senderName,
     address: settings.mailingAddress || "{address}",
   };

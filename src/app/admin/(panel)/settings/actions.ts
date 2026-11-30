@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { fillTemplate, type TemplateValues } from "@/lib/emailTemplate";
+import { buildersPhrase, fillTemplate, type TemplateValues } from "@/lib/emailTemplate";
 import { listFromLines, MOST_SEARCHES_PER_NIGHT } from "@/lib/research";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
@@ -104,6 +104,7 @@ const TEST_VALUES: Omit<TemplateValues, "sender" | "address"> = {
   link: "https://defect.tech/p/k3m9q2xa",
   price: "59",
   offer: "",
+  builders: buildersPhrase("Wix"),
 };
 
 const TestEmail = z.object({ subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(2000) });
