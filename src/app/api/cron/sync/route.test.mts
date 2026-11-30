@@ -13,6 +13,7 @@ let mail: { mailboxes: number; newMessages: number; errors: string[] };
 let payments: { state: string };
 let cancellations: { state: string };
 let bots: { stopped: string[]; recovered: string[] } | Error;
+let previews: { checked: number; gone: string[]; unreachable: number } | Error;
 let mailRuns = 0;
 let paymentRuns = 0;
 mock.module("@/server/mail/sync", {
@@ -47,6 +48,15 @@ mock.module("@/server/bots/watch", {
   },
 });
 
+mock.module("@/server/leads/previewLiveness", {
+  namedExports: {
+    sweepPreviews: async () => {
+      if (previews instanceof Error) throw previews;
+      return previews;
+    },
+  },
+});
+
 const { GET } = await import("./route");
 const call = () => GET(new Request("https://defect.tech/api/cron/sync", { headers: { Authorization: "Bearer test-cron-secret" } }));
 
@@ -55,6 +65,7 @@ beforeEach(() => {
   payments = { state: "ok" };
   cancellations = { state: "ok" };
   bots = { stopped: [], recovered: [] };
+  previews = { checked: 3, gone: [], unreachable: 0 };
   mailRuns = 0;
   paymentRuns = 0;
 });
@@ -68,7 +79,7 @@ describe("the sync cron status", () => {
     payments = { state: "error" };
     const response = await call();
     assert.equal(response.status, 500);
-    assert.deepEqual(await response.json(), { mail, payments, cancellations, bots });
+    assert.deepEqual(await response.json(), { mail, payments, cancellations, bots, previews });
     assert.equal(mailRuns, 1);
     assert.equal(paymentRuns, 1);
   });
@@ -88,6 +99,14 @@ describe("the sync cron status", () => {
     const response = await call();
     assert.equal(response.status, 500);
     assert.deepEqual((await response.json()).bots, { error: "ADMIN_EMAILS is empty" });
+    assert.equal(mailRuns, 1);
+  });
+
+  it("is 500 when the preview check fails, and the rest still ran", async () => {
+    previews = new Error("the database is asleep");
+    const response = await call();
+    assert.equal(response.status, 500);
+    assert.deepEqual((await response.json()).previews, { error: "the database is asleep" });
     assert.equal(mailRuns, 1);
   });
 
