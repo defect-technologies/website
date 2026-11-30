@@ -1,9 +1,14 @@
-import { Info } from "@phosphor-icons/react/dist/ssr";
+/** Site-kit hides a preview's concept banner when the page is opened with this flag. */
+function embeddedPreviewUrl(previewUrl: string): string {
+  const url = new URL(previewUrl);
+  url.searchParams.set("embed", "1");
+  return url.toString();
+}
 
 /** The owner's actual new site, live and scrollable, in a browser window addressed to their own domain. */
 export default function SitePreviewFrame({ previewUrl, businessName, domain }: { previewUrl: string; businessName: string; domain: string }) {
   return (
-    <figure className="flex flex-col gap-3">
+    <figure>
       <div className="bg-surface shadow-lifted overflow-hidden rounded-2xl">
         <div className="bg-paper-shade flex h-9 items-center gap-3 px-3">
           <span className="flex gap-1.5" aria-hidden="true">
@@ -16,7 +21,7 @@ export default function SitePreviewFrame({ previewUrl, businessName, domain }: {
         {/* Phones see the site at their own width; larger screens see the desktop layout at half size. */}
         <div className="relative h-[34rem] overflow-hidden sm:aspect-[16/10] sm:h-auto">
           <iframe
-            src={previewUrl}
+            src={embeddedPreviewUrl(previewUrl)}
             title={`${businessName}'s new website`}
             loading="lazy"
             sandbox="allow-scripts allow-same-origin allow-popups allow-top-navigation-by-user-activation"
@@ -24,10 +29,6 @@ export default function SitePreviewFrame({ previewUrl, businessName, domain }: {
           />
         </div>
       </div>
-      <figcaption className="text-ink-soft flex items-start gap-2 px-1 text-sm text-pretty">
-        <Info size={18} weight="bold" className="mt-px shrink-0" aria-hidden="true" />
-        The bar at the top that says this is a concept only appears on the preview. Your live website won&rsquo;t have it.
-      </figcaption>
     </figure>
   );
 }
