@@ -12,6 +12,7 @@ import PlanCheckout from "@/components/welcome/PlanCheckout";
 import SectionHeading from "@/components/welcome/SectionHeading";
 import SignUpSteps from "@/components/welcome/SignUpSteps";
 import SitePreviewFrame from "@/components/welcome/SitePreviewFrame";
+import PreviewRebuilding from "@/components/welcome/PreviewRebuilding";
 import WelcomeVideo from "@/components/welcome/WelcomeVideo";
 import { WELCOME } from "@/content/headlines";
 import { afterSignUp, WELCOME_VIDEO } from "@/content/welcome";
@@ -21,6 +22,7 @@ import { env } from "@/server/env";
 import { freeLaunchAddress, launchDomainOf } from "@/server/integrations/domain";
 import { monthlyPriceOf } from "@/server/leads/priceArm";
 import { businessByLinkCode } from "@/server/leads/businesses";
+import { goneForVisitor } from "@/server/leads/previewLiveness";
 
 /** The metadata and the page both need this row; one request reads it once. */
 const leadForCode = cache(businessByLinkCode);
@@ -95,7 +97,8 @@ function CheckoutArea({ business, code }: { business: Business; code: string }) 
 export default async function WelcomePage({ params }: Props) {
   const { code } = await params;
   const business = await leadForCode(code);
-  if (!business?.previewUrl) notFound();
+  if (!business || !(business.previewUrl || business.previewGoneAt)) notFound();
+  if (await goneForVisitor(business)) return <PreviewRebuilding businessName={business.businessName} />;
   const price = monthlyPriceOf(business);
   return (
     <>
