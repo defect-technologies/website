@@ -7,6 +7,7 @@ export const PLACEHOLDERS = {
   link: "The link to their preview",
   price: "The lead's monthly price, 59 or 79",
   offer: "For a lead at $59, the sentence saying our usual price is $79 and they keep $59. Empty at $79",
+  builders: "Site builders to name: \"WordPress, Wix and Squarespace\" with theirs first, or \"Wix and Squarespace\" when we don't know theirs",
   sender: "Who the email is from",
   address: "The mailing address CAN-SPAM requires",
 } as const;
@@ -21,6 +22,23 @@ export function offerSentence(priceArm: number | null): string {
   if (!priceArm || priceArm >= REGULAR_MONTHLY_PRICE) return "";
   return ` Our usual price is $${REGULAR_MONTHLY_PRICE}, but you'll keep $${priceArm} for as long as you stay with us.`;
 }
+const NAMED_BUILDERS = ["WordPress", "Wix", "Squarespace"];
+/** Without their builder, the email names the two that most small-business sites we see are on. */
+const UNKNOWN_BUILDERS = "Wix and Squarespace";
+const NO_BUILDER = /^(|custom|unknown|custom or unknown|none|no website)$/i;
+
+function listed(names: string[]): string {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** The builders a cold email names, theirs first: a Wix site reads "Wix, WordPress and Squarespace". */
+export function buildersPhrase(platform: string): string {
+  const own = platform.trim();
+  if (NO_BUILDER.test(own)) return UNKNOWN_BUILDERS;
+  const known = NAMED_BUILDERS.find((name) => name.toLowerCase() === own.toLowerCase());
+  return listed([known ?? own, ...NAMED_BUILDERS.filter((name) => name !== known)]);
+}
+
 export type TemplateValues = Record<Placeholder, string>;
 
 export type OutreachSettings = {
