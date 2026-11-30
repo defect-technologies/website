@@ -75,7 +75,3 @@ export function tasteMarkdown(lessons: { text: string; createdBy: string }[]): s
   ]);
   return ["# Founder taste lessons", "", intro, "", ...sections].join("\n");
 }
-
-/** The rebuild a preview gets so the review page can point at its elements; it only moves the site to the newest kit. */
-export const POINTING_NOTE =
-  "Rebuild only to take the newest site-kit, so the founders' review page can point at elements in this preview. Keep the design, content, pages and wording exactly as they are.";

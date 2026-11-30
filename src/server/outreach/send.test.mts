@@ -34,6 +34,10 @@ mock.module("../mail/outbox", {
   },
 });
 
+/** What the preview's address answers to the check before each email: up unless a test says otherwise. */
+let previewStatus = 200;
+globalThis.fetch = (async () => new Response(null, { status: previewStatus, headers: previewStatus === 410 ? { "x-vercel-error": "DEPLOYMENT_DELETED" } : {} })) as typeof fetch;
+
 const pglite = new PGlite();
 const database = drizzle(pglite, { schema });
 (globalThis as { defectDb?: Promise<unknown> }).defectDb = Promise.resolve(database);
@@ -69,6 +73,7 @@ after(async () => {
 
 beforeEach(async () => {
   coldInboxes = null;
+  previewStatus = 200;
   await database.delete(activity);
   await database.delete(messages);
   await database.delete(businesses);
@@ -121,7 +126,7 @@ describe("the inbox a cold email goes from", () => {
     await database.update(businesses).set({ stage: "sent", firstSentAt: new Date(Date.now() - 9 * 86_400_000), mailboxId: null }).where(eq(businesses.id, businessId));
     const studioThread = { ...(await savedBusiness()), mailboxId: "studio" };
     const { failingChecks } = await import("./compose");
-    const problems = failingChecks(studioThread, { ...DEFAULT_SETTINGS, mailingAddress: "1 Main St", senderName: "Boris" }, { blocked: new Set(), expired: new Set(), mailboxes: coldInboxes }, { kind: "follow_up" });
+    const problems = failingChecks(studioThread, { ...DEFAULT_SETTINGS, mailingAddress: "1 Main St", senderName: "Boris" }, { blocked: new Set(), mailboxes: coldInboxes }, { kind: "follow_up" });
     assert.ok(problems.some((problem) => /first email went from hello@defect\.tech/.test(problem)));
   });
 });
@@ -161,6 +166,32 @@ describe("sendOutreach after a failure", () => {
     const result = await sendOutreach("first", businessId, founder);
     assert.equal(result.ok, true);
     assert.equal((await savedBusiness()).stage, "sent");
+  });
+});
+
+describe("the preview check before an email", () => {
+  it("refuses a first email to a preview Vercel deleted, sends nothing, and starts the lead over", async () => {
+    let sends = 0;
+    deliverImpl = async () => {
+      sends += 1;
+      return delivered("never");
+    };
+    previewStatus = 410;
+    const result = await sendOutreach("first", businessId, founder);
+    assert.equal(result.ok, false);
+    assert.match(result.ok ? "" : result.error, /^Nothing was sent: the preview at https:\/\/shop\.preview\.example is gone/);
+    assert.equal(sends, 0);
+    const lead = await savedBusiness();
+    assert.equal(lead.firstSentAt, null);
+    assert.equal(lead.stage, "new");
+    assert.equal(lead.previewUrl, "");
+  });
+
+  it("refuses an email while the preview doesn't load, and leaves the lead as it is", async () => {
+    previewStatus = 503;
+    const result = await sendOutreach("first", businessId, founder);
+    assert.match(result.ok ? "" : result.error, /didn't load \(it answered 503\)/);
+    assert.equal((await savedBusiness()).stage, "preview_built");
   });
 });
 

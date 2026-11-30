@@ -6,7 +6,7 @@ import type { FlagRow } from "./bots/flags";
 import { db } from "./db/client";
 import { businesses, designBoards, previewJobs, previewReviews, type Business, type PreviewJob } from "./db/schema";
 import type { ThreadSummary } from "./mail/threads";
-import { expiredPreviewsOnce, flagsOnce, queueOnce, runnerSettingsOnce, threadsOnce } from "./requestCache";
+import { flagsOnce, queueOnce, runnerSettingsOnce, threadsOnce } from "./requestCache";
 import { runnerStatus } from "./runner/status";
 
 /** The build columns the pipeline reads. The log, critic notes and launch result stay in the database. */
@@ -109,7 +109,6 @@ type Sources = {
   boards: Map<string, BoardFacts>;
   reviews: Map<string, "approved" | "changes">;
   built: Map<string, { repaired: boolean }>;
-  expired: Set<string>;
   flags: Map<string, FlagRow[]>;
   threads: Map<string, ThreadSummary>;
   abandoned: Set<string>;
@@ -148,7 +147,6 @@ function factsOf(business: Business, sources: Sources): LadderFacts {
     review: sources.reviews.get(business.id) ?? null,
     builtByRunner: Boolean(built),
     repaired: Boolean(built?.repaired),
-    previewExpired: sources.expired.has(business.id),
     sendBlockers: sources.blockers.get(business.id)?.length ?? 0,
     lastMessage,
     flagged: (sources.flags.get(business.id)?.length ?? 0) > 0,
@@ -184,13 +182,12 @@ function grouped<Key, Value>(items: Value[], keyOf: (item: Value) => Key | null)
 }
 
 async function readSources(): Promise<Sources & { all: Business[]; settings: LadderSettings }> {
-  const [all, jobs, boards, reviews, built, expired, flags, threads, runner, queue, settings] = await Promise.all([
+  const [all, jobs, boards, reviews, built, flags, threads, runner, queue, settings] = await Promise.all([
     (await db()).select().from(businesses).orderBy(desc(businesses.updatedAt)),
     latestJobs(),
     boardFacts(),
     presentReviews(),
     runnerPreviews(),
-    expiredPreviewsOnce(),
     flagsOnce(),
     threadsOnce(),
     runnerStatus(),
@@ -204,7 +201,6 @@ async function readSources(): Promise<Sources & { all: Business[]; settings: Lad
     boards,
     reviews,
     built,
-    expired,
     flags: grouped(flags, (row) => row.flag.businessId),
     threads: new Map(threads.map((thread) => [thread.business.id, thread])),
     abandoned: new Set(runner.abandoned.map((job) => job.id)),

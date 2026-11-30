@@ -1,8 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gte, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { REDRAWN, REDRAWN_PREFIX, REPLACED, REVISE_PREFIX } from "@/lib/boards";
-import { ACTIVE_JOB_STATUSES, BOARDS_STEP, isKitUpdate, type JobKind, type PreviewJobStatus, SKIPPED_STEP } from "@/lib/previewJobs";
-import { POINTING_NOTE } from "@/lib/review";
+import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, type JobKind, type PreviewJobStatus, SKIPPED_STEP } from "@/lib/previewJobs";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, designBoards, previewJobs, type Business, type PreviewJob } from "../db/schema";
@@ -22,29 +21,11 @@ export async function activeJobFor(businessId: string): Promise<PreviewJob | nul
 const REQUEST_ACTION: Record<JobKind, (note: string) => string> = {
   preview: (note) => (note ? "requested a preview rebuild" : "requested a preview"),
   launch: () => "requested a launch",
-  redeploy: () => "asked for an expired preview to be put back up",
 };
-
-/**
- * A request takes over a kit-only update still queued for the lead: the update was filling a runner with nothing
- * better to do, and a founder's choice or note is better. Before this, Boris's revision of a design sat behind the
- * update and lost its place in the queue.
- */
-async function takeOver(existing: PreviewJob, requestedBy: string, note: string): Promise<RequestResult> {
-  const [job] = await (await db())
-    .update(previewJobs)
-    .set({ requestedBy, note })
-    .where(and(eq(previewJobs.id, existing.id), eq(previewJobs.status, "queued")))
-    .returning();
-  if (!job) return { job: existing, created: false };
-  await record(requestedBy, REQUEST_ACTION[job.kind as JobKind](note), { businessId: job.businessId, detail: note });
-  return { job, created: true };
-}
 
 /** Queues a build (or a launch) for the lead, or returns the job already queued or running. */
 export async function requestPreview(lead: Business, requestedBy: string, note = "", kind: JobKind = "preview"): Promise<RequestResult> {
   const existing = await activeJobFor(lead.id);
-  if (existing?.status === "queued" && kind === "preview" && isKitUpdate(existing.note) && !isKitUpdate(note)) return takeOver(existing, requestedBy, note);
   if (existing) return { job: existing, created: false };
   const [job] = await (await db())
     .insert(previewJobs)
@@ -73,6 +54,18 @@ export async function latestJob(businessId: string, kind: JobKind): Promise<Prev
     .orderBy(desc(previewJobs.createdAt))
     .limit(1);
   return job ?? null;
+}
+
+/** The lead's present preview with the kit the runner built it on: empty when no reported build made it. */
+export async function builtPreviewOf(lead: Business): Promise<BuiltPreview> {
+  if (!lead.previewUrl) return { previewUrl: "", kitVersion: "" };
+  const [job] = await (await db())
+    .select({ kitVersion: previewJobs.kitVersion })
+    .from(previewJobs)
+    .where(and(eq(previewJobs.businessId, lead.id), eq(previewJobs.status, "done"), eq(previewJobs.previewUrl, lead.previewUrl)))
+    .orderBy(desc(previewJobs.finishedAt))
+    .limit(1);
+  return { previewUrl: lead.previewUrl, kitVersion: job?.kitVersion ?? "" };
 }
 
 /** Failed builds since the lead's last successful one. */
@@ -146,28 +139,20 @@ const claimedBy = (runnerName: string) => ({ status: "claimed" as const, claimed
 /**
  * Which queued jobs a claim takes. "asked" is work someone is waiting on: a choice to build, a note, a retry, a
  * launch. "redraw" is new designs a founder asked for, three new ones or revisions of one, which build nothing.
- * "backfill" is the kit-only update of an old preview, which only fills a runner that has nothing better to do.
- * A founder's decision about the lead's newest board makes even a job queued as an update theirs.
  */
-export type QueuedWork = "asked" | "redraw" | "backfill";
+export type QueuedWork = "asked" | "redraw";
 
 /** The lead's newest board was decided this way, and nothing has acted on it yet. */
 const newestBoardDecided = (decision: ReturnType<typeof sql>) =>
   sql`exists (select 1 from ${designBoards} decided where decided.business_id = ${previewJobs.businessId} and decided.chosen_at is not null and ${decision}
     and not exists (select 1 from ${designBoards} newer where newer.business_id = decided.business_id and newer.created_at > decided.created_at))`;
 
-const choiceWaits = newestBoardDecided(sql`decided.chosen_letter in ('a', 'b', 'c') and decided.built_job_id is null`);
 /** Every way a board is drawn again (src/lib/boards.ts): three new, with or without a selected option, Redraw all, or a revision. */
 const redrawWaits = newestBoardDecided(
   sql`(decided.chosen_letter in (${REDRAWN}, ${REPLACED}) or starts_with(decided.chosen_letter, ${REDRAWN_PREFIX}) or starts_with(decided.chosen_letter, ${REVISE_PREFIX}))`,
 );
 
-function queuedWorkIs(work: QueuedWork) {
-  const kitUpdate = sql`starts_with(${previewJobs.note}, ${POINTING_NOTE})`;
-  if (work === "redraw") return redrawWaits;
-  if (work === "backfill") return sql`${kitUpdate} and not ${choiceWaits} and not ${redrawWaits}`;
-  return sql`(not ${kitUpdate} or ${choiceWaits}) and not ${redrawWaits}`;
-}
+const queuedWorkIs = (work: QueuedWork) => (work === "redraw" ? redrawWaits : sql`not ${redrawWaits}`);
 
 /**
  * Claims the oldest queued job of a kind this runner can do, in one statement. SKIP LOCKED means two runners

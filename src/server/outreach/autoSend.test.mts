@@ -37,6 +37,9 @@ mock.module("../mail/outbox", {
   },
 });
 
+// Every preview here is up: the check before each email asks its address.
+globalThis.fetch = (async () => new Response(null, { status: 200 })) as typeof fetch;
+
 const pglite = new PGlite();
 const database = drizzle(pglite, { schema });
 (globalThis as { defectDb?: Promise<unknown> }).defectDb = Promise.resolve(database);

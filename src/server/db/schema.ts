@@ -51,6 +51,10 @@ export const businesses = pgTable(
     previewBuiltAt: timestamp("preview_built_at", { withTimezone: true }),
     previewRequestedAt: timestamp("preview_requested_at", { withTimezone: true }),
     previewRequestedBy: text("preview_requested_by").notNull().default(""),
+    /** When a check last asked Vercel whether the preview still answers (server/leads/previewLiveness.ts). */
+    previewCheckedAt: timestamp("preview_checked_at", { withTimezone: true }),
+    /** When a check found the preview gone (Vercel answered 404 or 410). A new build clears it. */
+    previewGoneAt: timestamp("preview_gone_at", { withTimezone: true }),
 
     firstSentAt: timestamp("first_sent_at", { withTimezone: true }),
     followUpSentAt: timestamp("follow_up_sent_at", { withTimezone: true }),
@@ -350,7 +354,7 @@ export const previewJobs = pgTable(
     apiEquivalentUsd: real("api_equivalent_usd"),
     logTail: text("log_tail").notNull().default(""),
     attempts: integer("attempts").notNull().default(0),
-    /** preview builds and redeploys a preview; launch puts a paid site live on its own Vercel project. */
+    /** preview builds a preview; launch puts a paid site live on its own Vercel project. */
     kind: text("kind").notNull().default("preview"),
     /** A launch's outcome: { projectId, liveUrl, records: [{ host, type, name, value }] }. */
     result: jsonb("result"),
@@ -358,6 +362,8 @@ export const previewJobs = pgTable(
     criticNotes: jsonb("critic_notes").$type<CriticNote[]>(),
     /** Whether the runner was told to repair the built site rather than build it, decided when it claimed the job. A repair doesn't count against the daily cap. */
     repair: boolean("repair").notNull().default(false),
+    /** The site-kit version the runner built this preview on, as it reported it. Empty for a build that reported none. */
+    kitVersion: text("kit_version").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

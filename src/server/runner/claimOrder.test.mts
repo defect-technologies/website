@@ -20,7 +20,6 @@ const { businesses, designBoards, previewJobs } = await import("../db/schema");
 const { buildsToday, requestPreview, runNext } = await import("./jobs");
 const { claimNext } = await import("./api");
 const { updateRunnerSettings } = await import("./settings");
-const { POINTING_NOTE } = await import("@/lib/review");
 const { NEW_DESIGN_NOTE } = await import("@/lib/previewJobs");
 const database = await db();
 
@@ -36,10 +35,19 @@ async function lead(fields: Record<string, unknown> = {}) {
   return row;
 }
 
-const builtLead = () => lead({ previewUrl: `https://old-${made + 1}.vercel.app`, stage: "preview_built", previewRequestedAt: new Date() });
+/** The site-kit version the runner in these tests builds on. */
+const KIT = "0.17.7";
+
+/** A lead whose preview the runner built on this kit. */
+async function builtLead(kitVersion = KIT) {
+  const previewUrl = `https://old-${made + 1}.vercel.app`;
+  const row = await lead({ previewUrl, stage: "preview_built", previewRequestedAt: new Date() });
+  await database.insert(previewJobs).values({ businessId: row.id, requestedBy: "auto-queue", status: "done", previewUrl, kitVersion, finishedAt: new Date(Date.now() - 60_000) });
+  return row;
+}
 
 async function ask(): Promise<Claim | null> {
-  const answer = await claimNext({ name: "runner-1" } as never, new Request("https://defect.tech/api/runner/next?runner=runner-order"));
+  const answer = await claimNext({ name: "runner-1" } as never, new Request(`https://defect.tech/api/runner/next?runner=runner-order&kit=${KIT}`));
   if (answer instanceof Response) return null;
   const claim = answer as Claim;
   await database.update(previewJobs).set({ status: "done", finishedAt: new Date() }).where(eq(previewJobs.id, claim.job.id));
@@ -62,19 +70,6 @@ beforeEach(async () => {
   await updateRunnerSettings({ dailyCap: 10, autoQueue: true, designBoards: true, mostDesignsWaiting: 20, pausedUntil: null }, "one@example.com");
 });
 
-test("an unreviewed preview queued for a kit-only update gets three new designs, before new leads", async () => {
-  const old = await builtLead();
-  await requestPreview(old, "admin", POINTING_NOTE);
-  const fresh = await lead();
-  const first = await ask();
-  assert.equal(first?.lead.id, old.id);
-  assert.equal(first?.job.note, NEW_DESIGN_NOTE, "the builder is asked for a new design, not the old one on a newer kit");
-  assert.equal(first?.boards, true);
-  const second = await ask();
-  assert.equal(second?.lead.id, fresh.id);
-  assert.equal(second?.boards, true, "a first build stops at its three designs");
-});
-
 test("a founder's note goes before new designs", async () => {
   await lead();
   const noted = await builtLead();
@@ -86,11 +81,8 @@ test("designs go on past the daily cap, and builds stop at it", async () => {
   await updateRunnerSettings({ dailyCap: 0 }, "one@example.com");
   const noted = await builtLead();
   await requestPreview(noted, "bot:outreach", "The owner asked for a new look.");
-  const old = await builtLead();
-  await requestPreview(old, "admin", POINTING_NOTE);
   const fresh = await lead();
-  assert.equal((await ask())?.lead.id, old.id, "another bot's request is built the long way, so it waits for tomorrow, designs don't");
-  assert.equal((await ask())?.lead.id, fresh.id);
+  assert.equal((await ask())?.lead.id, fresh.id, "another bot's request is built the long way, so it waits for tomorrow, designs don't");
   assert.equal(await ask(), null);
 });
 
@@ -109,22 +101,10 @@ test("with design boards off, the daily cap stops new leads too", async () => {
 test("new designs stop once as many wait for a choice as Setup allows, and the runner is told so", async () => {
   await updateRunnerSettings({ mostDesignsWaiting: 2, dailyCap: 0 }, "one@example.com");
   await waitingDesigns(2);
-  await requestPreview(await builtLead(), "admin", POINTING_NOTE);
   await lead();
   assert.equal(await ask(), null);
   const answer = (await claimNext({ name: "runner-1" } as never, new Request("https://defect.tech/api/runner/next?runner=runner-order"))) as Response;
   assert.equal(answer.headers.get("X-Runner-Reason"), "2 designs wait for a founder's choice, as many as Settings > Automation allows, so no new ones are drawn.", "not the daily cap");
-});
-
-test("with design boards off, a new lead is built before a kit-only update, which keeps its design", async () => {
-  await updateRunnerSettings({ designBoards: false }, "one@example.com");
-  const old = await builtLead();
-  await requestPreview(old, "admin", POINTING_NOTE);
-  const fresh = await lead();
-  assert.equal((await ask())?.lead.id, fresh.id);
-  const update = await ask();
-  assert.equal(update?.lead.id, old.id);
-  assert.equal(update?.job.note, POINTING_NOTE);
 });
 
 /** A lead whose old preview got new designs, which wait for a choice: the boards job carried "Start a new design." */
@@ -136,18 +116,17 @@ async function redesignedLead() {
   return { owner, board };
 }
 
-test("a revision of a lead whose kit-only update was queued before it is drawn first, past the cap and the designs waiting", async () => {
+test("a revision is drawn first, past the cap and the designs waiting", async () => {
   await updateRunnerSettings({ dailyCap: 0, mostDesignsWaiting: 1 }, "one@example.com");
   const { owner, board } = await redesignedLead();
-  await requestPreview(await builtLead(), "admin", POINTING_NOTE);
-  // As happened on Nov 15: the Review page had queued the lead's kit update again, then Boris revised its design.
-  await database.insert(previewJobs).values({ businessId: owner.id, requestedBy: "admin", note: POINTING_NOTE, createdAt: new Date(Date.now() + 1000) });
+  await requestPreview(owner, "boris.nezlobin@gmail.com", NEW_DESIGN_NOTE);
+  await requestPreview(await builtLead(), "bot:outreach", "The owner asked for a new look.");
   const store = await import("../boards/store");
   await store.redrawBoards(board.id, "Fonts too basic.", "boris.nezlobin@gmail.com", { base: "c" });
   const claim = await ask();
-  assert.equal(claim?.lead.id, owner.id, "Boris's revision, not the older update for another lead");
+  assert.equal(claim?.lead.id, owner.id, "Boris's revision, not another bot's request that waits for the cap");
   assert.deepEqual(claim?.boardsAgain, { feedback: "Fonts too basic.", by: "Boris", base: "c", board: board.id });
-  assert.equal(claim?.job.note, NEW_DESIGN_NOTE, "it carries the note behind the boards, not the kit update's");
+  assert.equal(claim?.job.note, NEW_DESIGN_NOTE);
 });
 
 test("three new designs with a selected option, and Redraw all, are drawn past the cap like any redraw", async () => {
@@ -166,26 +145,6 @@ test("three new designs with a selected option, and Redraw all, are drawn past t
   const second = await ask();
   assert.equal(second?.lead.id, replaced.owner.id, "Redraw all's jobs are not held back by the daily cap");
   assert.deepEqual(second?.boardsAgain, { feedback: "", by: "Boris", replaced: true, board: replaced.board.id });
-});
-
-test("a founder's decision takes over a kit-only update queued for the same lead, and a lead with boards is never queued one again", async () => {
-  const { owner } = await redesignedLead();
-  const queued = await requestPreview(owner, "admin", POINTING_NOTE);
-  const taken = await requestPreview(owner, "boris.nezlobin@gmail.com", NEW_DESIGN_NOTE);
-  assert.equal(taken.job.id, queued.job.id);
-  assert.equal(taken.created, true);
-  assert.equal(taken.job.note, NEW_DESIGN_NOTE);
-  assert.equal(taken.job.requestedBy, "boris.nezlobin@gmail.com");
-  const again = await requestPreview(owner, "admin", POINTING_NOTE);
-  assert.equal(again.created, false, "an update never takes over a founder's job");
-
-  await database.update(previewJobs).set({ status: "done" });
-  await database.update(previewJobs).set({ startedAt: new Date("2026-10-12T00:00:00Z"), previewUrl: owner.previewUrl }).where(eq(previewJobs.businessId, owner.id));
-  const { queuePointingUpdates } = await import("../review/pointingUpdates");
-  const plain = await builtLead();
-  await database.insert(previewJobs).values({ businessId: plain.id, requestedBy: "auto-queue", status: "done", previewUrl: plain.previewUrl, startedAt: new Date("2026-10-12T00:00:00Z") });
-  const item = (lead: typeof owner) => ({ id: lead.id, businessName: lead.businessName, website: lead.website, previewUrl: lead.previewUrl, stage: lead.stage, previewBuiltAt: null, niche: "", area: "" });
-  assert.equal(await queuePointingUpdates([item(owner), item(plain)]), 1, "only the lead without boards gets the update");
 });
 
 test("a founder can have a queued build taken next, and one that already started stays where it is", async () => {
@@ -242,6 +201,21 @@ test("a retry of a failed repair is a repair, and a retry of a new site counts l
   await requestPreview(fresh, RUNNER_ACTOR, RETRY_NOTE);
   assert.equal((await ask())?.lead.id, noted.id, "the retried repair goes past the cap");
   assert.equal(await ask(), null, "the retried new site waits for tomorrow");
+});
+
+test("a note on a site built on an older kit is a full build on the current kit, held to the daily cap", async () => {
+  await updateRunnerSettings({ dailyCap: 0, designBoards: false }, "one@example.com");
+  const old = await builtLead("0.16.2");
+  await requestPreview(old, "brendan@g.studio", "The phone number is wrong.");
+  const unknown = await builtLead("");
+  await requestPreview(unknown, "brendan@g.studio", "The phone number is wrong.");
+  assert.equal(await ask(), null, "neither is a repair, so both wait for tomorrow's builds");
+
+  await updateRunnerSettings({ dailyCap: 5 }, "one@example.com");
+  const claim = (await ask()) as RepairClaim | null;
+  assert.equal(claim?.lead.id, old.id);
+  assert.equal(claim?.repair, undefined, "the runner is told to build it, not repair it");
+  assert.equal((await claimed(claim!.job.id)).repair, false);
 });
 
 test("Claude's usage pause stops repairs too", async () => {

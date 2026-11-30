@@ -177,28 +177,17 @@ function dockNotice(result: ReviewResult | null, micError: string) {
 }
 
 type PointOptions = {
-  addPointing: StudioActions["addPointing"];
   bridgeState: BridgeState;
-  businessId: string;
-  /** Notes not sent yet would be lost when the rebuild replaces this preview. */
-  hasNotes: boolean;
   setPointing: (update: (on: boolean) => boolean) => void;
   setResult: (result: ReviewResult) => void;
-  startTransition: (work: () => Promise<void>) => void;
-  leave: () => void;
 };
 
-/** Points when the preview can; a preview built before pointing worked is rebuilt on the newest kit instead. */
-function pointHandler({ addPointing, bridgeState, businessId, hasNotes, setPointing, setResult, startTransition, leave }: PointOptions) {
+/** Points when the preview can. One that never connects is written about as a whole page. */
+function pointHandler({ bridgeState, setPointing, setResult }: PointOptions) {
   return () => {
     if (bridgeState === "connected") return setPointing((on) => !on);
     if (bridgeState === "connecting") return setResult({ ok: false, message: "Still connecting to the preview. Try again in a moment." });
-    if (hasNotes) return setResult({ ok: false, message: "This preview can't point yet. Send your notes: their rebuild adds pointing." });
-    startTransition(async () => {
-      const outcome = await addPointing(businessId);
-      setResult(outcome);
-      if (outcome.ok) window.setTimeout(leave, 2500);
-    });
+    setResult({ ok: false, message: "This preview can't point at its parts. Write your note about the page as a whole." });
   };
 }
 
@@ -301,8 +290,7 @@ function Studio({ item, ...queue }: Props) {
     });
   };
 
-  const nextHref = queue.nextId ? reviewHref(paths, queue.nextId) : paths.review;
-  const point = pointHandler({ addPointing: actions.addPointing, bridgeState: bridge.state, businessId: item.id, hasNotes: notes.length > 0 || Boolean(draft.text.trim()), setPointing, setResult, startTransition, leave: () => router.replace(nextHref) });
+  const point = pointHandler({ bridgeState: bridge.state, setPointing, setResult });
 
   useStudioShortcuts({ point, stopPointing: () => setPointing(false), talk: dictation.toggle, submit, flipDesign: designView.flip });
   const compare: Compare = { design: item.design, view: designView.view, onView: designView.setView, picture: designView.picture };
