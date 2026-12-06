@@ -32,5 +32,4 @@ test("the email about a built site says what was built and why it waits", () => 
   assert.match(forOwner.body, /The owner still sees the earlier preview/);
   assert.match(forOwner.body, /Review it: https:\/\/defect\.tech\/admin$/);
 
-  assert.match(previewWaitsEmail({ business: "Acme Roofing", build: "updated", wait: null, link, list }).body, /^The preview for Acme Roofing is updated\. You can now point at its parts\./);
 });

@@ -1,8 +1,7 @@
-import { and, asc, eq, not } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { offerSentence, type TemplateValues } from "@/lib/emailTemplate";
 import { db } from "@/server/db/client";
 import { businesses } from "@/server/db/schema";
-import { previewExpired } from "@/server/leads/previewExpiry";
 import { templateValues } from "@/server/outreach/compose";
 import { outreachSettingsOnce } from "@/server/requestCache";
 import Fold from "../Fold";
@@ -34,7 +33,7 @@ const OTHER_MESSAGES: [string, string][] = [
 /** The emails the admin writes from a template, previewed with the business that is next to be emailed. */
 export default async function Emails() {
   const settings = await outreachSettingsOnce();
-  const [next] = await (await db()).select().from(businesses).where(and(eq(businesses.stage, "preview_built"), not(previewExpired()))).orderBy(asc(businesses.previewBuiltAt)).limit(1);
+  const [next] = await (await db()).select().from(businesses).where(and(eq(businesses.stage, "preview_built"), isNull(businesses.previewGoneAt))).orderBy(asc(businesses.previewBuiltAt)).limit(1);
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       <EmailsEditor settings={settings} sample={next ? templateValues(next, settings) : MADE_UP} sampleName={next ? next.businessName : "a made-up bakery"} />

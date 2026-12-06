@@ -1,5 +1,3 @@
-import { POINTING_NOTE } from "./review";
-
 /** Where a preview build is. Active ones block a second build of the same lead. */
 export const PREVIEW_JOB_STATUSES = ["queued", "claimed", "running", "done", "failed", "waiting_for_usage"] as const;
 export type PreviewJobStatus = (typeof PREVIEW_JOB_STATUSES)[number];
@@ -63,19 +61,15 @@ export function hiddenOutcomes(value: string | undefined): BuildOutcome[] {
   return BUILD_OUTCOMES.filter((outcome) => named.has(outcome));
 }
 
-/**
- * A preview build (or rebuild with a note), a launch onto the client's own Vercel project, or a redeploy: the site the
- * runner already built, deployed again unchanged because the cleanup deleted its old preview. A redeploy uses no Claude.
- */
-export const JOB_KINDS = ["preview", "launch", "redeploy"] as const;
+/** A preview build (or rebuild with a note), or a launch onto the client's own Vercel project. */
+export const JOB_KINDS = ["preview", "launch"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 /**
- * How long an owner has their preview, counted from the first email to them. engine/ops/cleanup_previews.py reads this
- * number from the admin with the previews to keep (server/leads/previewExpiry.ts) and deletes every other preview
- * deployment older than it, so no email may link to one that was deleted.
+ * How old a preview deployment that no lead uses gets before the daily cleanup deletes it. engine/ops/cleanup_previews.py
+ * reads this number from the admin with the previews to keep (server/leads/previewsToKeep.ts), which it never deletes.
  */
-export const PREVIEW_DAYS_KEPT = 30;
+export const UNUSED_PREVIEW_DAYS = 30;
 
 /** How many times a lead's build may fail in a row before it's left for a founder. */
 export const MAX_FAILED_BUILDS = 2;
@@ -86,11 +80,6 @@ export const RETRY_NOTE = "The last build of this site failed. Read verify/repor
 /** What a founder wrote in a job's note, without the automatic retry's own words. */
 export function founderNote(note: string): string {
   return note.replace(RETRY_NOTE, "").trim();
-}
-
-/** The kit-only update of an old preview, which the Review page queues so it can point at the preview's parts. */
-export function isKitUpdate(note: string): boolean {
-  return founderNote(note) === POINTING_NOTE;
 }
 
 /** The line in a note that asks the builder for a new design. The pipeline reads the same line (pipeline.py, note_lines). */
@@ -114,17 +103,20 @@ export function changesBuiltPreview(note: string, previewUrl: string): boolean {
 /** The name the runner's own requests carry, such as the retry of a failed build. */
 export const RUNNER_ACTOR = "bot:runner";
 
+/** The lead's present preview as the runner built it: its address and the site-kit version it was built on. */
+export type BuiltPreview = { previewUrl: string; kitVersion: string };
+
 /**
  * Whether the runner repairs the built site with this job's note and does not build it again: a founder's note about
- * the preview the lead has. The repair reads nothing again, plans nothing and asks no outside reviewer, because the
- * founder who wrote the note looks at the result. Another bot's request is built the long way, with its outside review.
- * So is the update that lets the review page point at a preview: a repair keeps the site's kit, and that update exists
- * to take the newest one.
+ * the preview the lead has, built on the kit the runner has now. The repair reads nothing again, plans nothing and asks
+ * no outside reviewer, because the founder who wrote the note looks at the result. Another bot's request is built the
+ * long way, with its outside review. So is a note on a site built on an older kit (or one whose kit nobody reported): a
+ * repair keeps the site's kit, and only the current kit is supported, so the note becomes a full build on it.
  */
-export function isRepair(job: { kind: string; note: string; requestedBy: string }, previewUrl: string): boolean {
+export function isRepair(job: { kind: string; note: string; requestedBy: string }, built: BuiltPreview, currentKit: string): boolean {
   const byAnotherBot = job.requestedBy.startsWith("bot:") && job.requestedBy !== RUNNER_ACTOR;
-  const takesNewKit = founderNote(job.note) === POINTING_NOTE;
-  return job.kind === "preview" && !byAnotherBot && !takesNewKit && changesBuiltPreview(job.note, previewUrl);
+  const onCurrentKit = Boolean(currentKit) && built.kitVersion === currentKit;
+  return job.kind === "preview" && !byAnotherBot && onCurrentKit && changesBuiltPreview(job.note, built.previewUrl);
 }
 
 /** Settings the founders control from Settings > Automation. */

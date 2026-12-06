@@ -9,7 +9,6 @@ import { coldMailboxes } from "../mail/outbox";
 import { outreachSettings } from "../settings";
 import { requestThreads } from "../inbound/threads";
 import { PACIFIC_MIDNIGHT } from "./pacificDay";
-import { everyExpiredPreview } from "../leads/previewExpiry";
 import { blockers, composeBody, failingChecks, composeSubject, firstKindFor, templateFor, templateValues, type EmailKind, type RequestThread, type SendContext } from "./compose";
 
 export type QueueItem = {
@@ -92,8 +91,8 @@ function toItem(kind: EmailKind, business: Business, { settings, send, firstSubj
 
 export async function outreachQueue() {
   const settings = await outreachSettings();
-  const [ready, due, blocked, sent, expired, mailboxes] = await Promise.all([readyForFirstEmail(), dueForFollowUp(settings), blockedContacts(), sentToday(), everyExpiredPreview(), coldMailboxes()]);
-  const send = { blocked, expired, mailboxes };
+  const [ready, due, blocked, sent, mailboxes] = await Promise.all([readyForFirstEmail(), dueForFollowUp(settings), blockedContacts(), sentToday(), coldMailboxes()]);
+  const send = { blocked, mailboxes };
   const requested = ready.filter((b) => firstKindFor(b) === "requested");
   const [subjects, threads] = await Promise.all([firstSubjects(due.map((b) => b.id)), requestThreads(requested.map((b) => b.id))]);
   return {
