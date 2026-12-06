@@ -110,6 +110,14 @@ export const SIGNED_UP: Headline = {
   seed: 101,
 };
 
+export const NOT_FOUND: Headline = {
+  id: "page-not-found",
+  lines: ["we can't find", "that page."],
+  typeface: "display",
+  ink: INK,
+  seed: 103,
+};
+
 export const ALL_HEADLINES: Headline[] = [
   WORDMARK,
   ...CONVERSATION,
@@ -120,6 +128,7 @@ export const ALL_HEADLINES: Headline[] = [
   ...Object.values(TEAM_NAMES),
   WELCOME,
   SIGNED_UP,
+  NOT_FOUND,
 ];
 
 export const SPEAKER_LABEL: Record<Speaker, string> = {

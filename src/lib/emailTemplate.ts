@@ -65,7 +65,7 @@ export const DEFAULT_SETTINGS: OutreachSettings = {
     "",
     "I was looking at {business}'s website and noticed {problem}. I made you a new version to show what it could look like: {link}",
     "",
-    "If you like it, it's ${price} a month to keep it live, with no setup fee. That covers hosting and the changes you ask for.{offer} When your hours or prices change, reply to one of our emails and we'll usually have it updated the same day.",
+    "If you like it, it's ${price} a month to keep it live, with no setup fee. That covers hosting and the changes you ask for.{offer} When your hours or prices change, reply to one of our emails and we'll usually have it updated the same business day.",
     "",
     "What do you think?",
     "",
@@ -90,7 +90,7 @@ export const DEFAULT_SETTINGS: OutreachSettings = {
   requestEmail: [
     "Hi {first_name}, thanks for asking us to build a website for {business}. Here it is: {link}",
     "",
-    "If you like it, it's ${price} a month to keep it live, with no setup fee. That covers hosting and the changes you ask for.{offer} When your hours or prices change, reply to one of our emails and we'll usually have it updated the same day.",
+    "If you like it, it's ${price} a month to keep it live, with no setup fee. That covers hosting and the changes you ask for.{offer} When your hours or prices change, reply to one of our emails and we'll usually have it updated the same business day.",
     "",
     "Warmly,",
     "The Defect Technologies team",

@@ -14,8 +14,8 @@ export function WebsitesSection() {
       <div className="flex flex-col gap-8">
         <PaintedHeadline as="h2" headline={WEBSITES} style={{ fontSize: "clamp(3rem, 9vw, 7rem)" }} />
         <p className={BODY}>
-          We design beautiful, interactive websites for small businesses, for a fraction of what an agency charges. When something changes, email us and we&rsquo;ll have it up by the next business
-          day.
+          We design beautiful, interactive websites for small businesses, for a fraction of what an agency charges. When your hours or prices change, email us. We&rsquo;ll usually have
+          the update up the same business day.
         </p>
       </div>
       <ScrapeReveal
@@ -108,7 +108,10 @@ export function SavingsSection() {
         <PriceTable />
         <PriceStack />
       </div>
-      <p className={BODY}>Hosting and every change you send us are included.</p>
+      <p className={BODY}>
+        The price includes hosting and the everyday updates you email us, like new hours, prices, photos and announcements. Bigger jobs like a new page or an online store aren&rsquo;t
+        part of the plan. We never charge for one without asking you first.
+      </p>
       <p className="text-ink-soft text-sm">
         Freelancer prices come from{" "}
         <a className="decoration-ink/30 hover:decoration-ink underline underline-offset-4" href={FREELANCER_SOURCE.href}>
