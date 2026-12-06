@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ButtonLink } from "./Button";
-import { CLIENT_SIGN_IN } from "@/content/siteLinks";
+import PortalLink from "./PortalLink";
 
 /** On "start" the visitor is already requesting a website, and on "welcome" we've already built theirs, so neither offers it. */
 type Page = "home" | "team" | "start" | "welcome" | "other";
@@ -29,9 +29,7 @@ export default function SiteNav({ page }: { page: Page }) {
         <Link href={home ? "/team" : "/"} className={`${LINK} ${WIDE_ONLY}`}>
           {home ? "Team" : "Home"}
         </Link>
-        <Link href={CLIENT_SIGN_IN.href} className={`${LINK} ${signInVisibility}`}>
-          {CLIENT_SIGN_IN.label}
-        </Link>
+        <PortalLink className={`${LINK} ${signInVisibility}`} />
         {offersRequest(page) && (
           <ButtonLink href="/start" size="sm">
             Request a website

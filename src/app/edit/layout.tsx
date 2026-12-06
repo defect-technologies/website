@@ -1,7 +1,8 @@
+import { titleTemplate } from "@/lib/pageTitle";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: { default: "Edit your site", template: "%s · defect.tech" },
+  title: { default: "Edit your site", template: titleTemplate("defect.tech") },
   robots: { index: false, follow: false },
 };
 

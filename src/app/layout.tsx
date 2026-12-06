@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { titleTemplate } from "@/lib/pageTitle";
 import { Big_Shoulders, Dr_Sugiyama, Geist } from "next/font/google";
 import "./globals.css";
 import { DESCRIPTION, LEGAL_NAME, OPEN_GRAPH, SITE_NAME, SITE_URL } from "@/lib/seo";
@@ -22,7 +23,7 @@ const body = Geist({
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: "defect.tech: website design for small businesses, $79 a month", template: "%s · defect.tech" },
+  title: { default: "defect.tech: website design for small businesses, $79 a month", template: titleTemplate("defect.tech") },
   description: DESCRIPTION,
   applicationName: SITE_NAME,
   authors: [{ name: LEGAL_NAME, url: SITE_URL }],

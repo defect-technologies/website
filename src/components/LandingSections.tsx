@@ -108,10 +108,7 @@ export function SavingsSection() {
         <PriceTable />
         <PriceStack />
       </div>
-      <p className={BODY}>
-        The price includes hosting and the everyday updates you email us, like new hours, prices, photos and announcements. Bigger jobs like a new page or an online store aren&rsquo;t
-        part of the plan. We never charge for one without asking you first.
-      </p>
+      <p className={BODY}>Hosting and every change you send us are included.</p>
       <p className="text-ink-soft text-sm">
         Freelancer prices come from{" "}
         <a className="decoration-ink/30 hover:decoration-ink underline underline-offset-4" href={FREELANCER_SOURCE.href}>
