@@ -4,6 +4,7 @@ import { DEFAULT_SPOT_CHECK_SETTINGS, type SpotCheckSettings } from "@/lib/spotC
 import { record } from "./activity";
 import { db } from "./db/client";
 import { businesses, designerClaims, settings, spotChecks, type Business, type SpotCheck } from "./db/schema";
+import { askPreview } from "./leads/previewLiveness";
 import { storedSetting } from "./settings";
 
 const SETTINGS_KEY = "spot_checks";
@@ -122,4 +123,13 @@ export async function spotCheckNotes(since: Date | null, limit: number) {
     reviewedBy: check.reviewedBy,
     reviewedAt: check.reviewedAt?.toISOString() ?? null,
   }));
+}
+
+/** A spot check whose preview Vercel deleted can't be rated, so the half-hourly sync passes it over (api/cron/sync). */
+export async function skipGoneSpotChecks(checker: string): Promise<{ checked: number; skipped: number }> {
+  const open = await openSpotChecks();
+  const answers = await Promise.all(open.map((row) => askPreview(row.check.previewUrl)));
+  const gone = open.filter((_, index) => answers[index].state === "gone");
+  await Promise.all(gone.map((row) => skipSpotCheck(row.check.id, checker)));
+  return { checked: open.length, skipped: gone.length };
 }
