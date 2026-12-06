@@ -37,7 +37,7 @@ export default function TeamPage() {
               <figcaption className="flex flex-1 flex-col items-center gap-4 text-center">
                 <PaintedHeadline as="h2" headline={TEAM_NAMES[person.key]} style={NAME_SIZE} />
                 <p className={BIO}>{person.bio}</p>
-                <a href={person.site} className={SITE_LINK}>
+                <a href={person.site} target="_blank" rel="noreferrer" className={SITE_LINK}>
                   {siteLabel(person)}
                   <ArrowUpRight aria-hidden="true" weight="bold" className="size-4" />
                 </a>
