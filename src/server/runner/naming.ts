@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { nameProblem } from "@/lib/businessName";
 import { record } from "../activity";
 import type { Business } from "../db/schema";
 import { updateBusiness } from "../leads/businesses";
@@ -12,10 +13,16 @@ import { updateBusiness } from "../leads/businesses";
  */
 export const BuildName = z.string().trim().min(1).max(120).optional();
 
-/** The lead under the name its build uses, renamed when that differs from what the lead finder guessed. */
+const RUNNER = "runner";
+
+/**
+ * The lead under the name its build uses, renamed when that differs from what the lead finder guessed, and confirmed as
+ * the business's name. A build that read no name reports a placeholder (its slug, a place), which is neither.
+ */
 export async function withBuildName(lead: Business, name: string | undefined): Promise<Business> {
-  if (!name || name === lead.businessName) return lead;
-  await updateBusiness(lead.id, { businessName: name });
-  await record("bot:runner", "renamed the lead from its build", { businessId: lead.id, detail: `${lead.businessName} → ${name}` });
-  return { ...lead, businessName: name };
+  if (!name || nameProblem(name, lead)) return lead;
+  if (name === lead.businessName && lead.nameConfirmedBy) return lead;
+  await updateBusiness(lead.id, { businessName: name, nameConfirmedBy: RUNNER });
+  if (name !== lead.businessName) await record("bot:runner", "renamed the lead from its build", { businessId: lead.id, detail: `${lead.businessName} → ${name}` });
+  return { ...lead, businessName: name, nameConfirmedBy: RUNNER };
 }

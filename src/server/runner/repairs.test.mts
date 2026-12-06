@@ -39,6 +39,7 @@ let made = 0;
 async function reviewedLead(name: string) {
   made += 1;
   const [lead] = await database.insert(businesses).values({ businessName: name, slug: `repair-${made}`, linkCode: `repair-${made}`, website: `https://repair-${made}.example`, previewUrl: OLD, stage: "preview_built" } as never).returning();
+  await database.insert(previewJobs).values({ businessId: lead.id, requestedBy: "auto-queue", status: "done", previewUrl: OLD, kitVersion: "0.17.7", finishedAt: new Date() });
   const { job } = await requestPreview(lead, "one@example.com", "1. On / at phone width: Too much text.");
   await database.insert(previewReviews).values({ businessId: lead.id, previewUrl: OLD, verdict: "changes", notes: NOTES, jobId: job.id, reviewedBy: "one@example.com" });
   return { lead, job };
@@ -57,7 +58,7 @@ test("a repair picture counts only when it is in our store, in the lead's repair
 
 test("the runner is handed the founder's notes with a repair, and nothing it does not need", async () => {
   const { lead, job } = await reviewedLead("Acme Roofing");
-  const claim = (await claimNext({ name: "runner-1" } as never, new Request("https://admin.example/api/runner/next?runner=runner-repairs"))) as { job: { id: string }; repair?: boolean; repairNotes?: unknown };
+  const claim = (await claimNext({ name: "runner-1" } as never, new Request("https://admin.example/api/runner/next?runner=runner-repairs&kit=0.17.7"))) as { job: { id: string }; repair?: boolean; repairNotes?: unknown };
   assert.equal(claim.job.id, job.id);
   assert.equal(claim.repair, true);
   assert.deepEqual(claim.repairNotes, {

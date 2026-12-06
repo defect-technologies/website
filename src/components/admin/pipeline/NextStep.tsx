@@ -5,7 +5,6 @@ import { approvePreviewAction, launchSiteAction, requestPreviewAction, runNextAc
 import { buttonClasses } from "@/components/Button";
 import type { OutreachSettings } from "@/lib/emailTemplate";
 import { causeSpec, type Cause } from "@/lib/ladder";
-import { PREVIEW_DAYS_KEPT } from "@/lib/previewJobs";
 import type { Business } from "@/server/db/schema";
 import type { QueueItem } from "@/server/outreach/queue";
 import type { PipelineRow } from "@/server/pipeline";
@@ -30,8 +29,8 @@ export type StepContext = {
   queueItem: QueueItem | null;
   limitReached: boolean;
   outreach: OutreachSettings;
-  /** The command that builds the site on a founder's own computer. */
-  command: string;
+  /** The command that builds the site on a founder's own computer, once the lead has its price. */
+  command: string | null;
   canLaunch: boolean;
   launchDomain: string | null;
 };
@@ -90,7 +89,8 @@ function NoteBuild({ business, label }: { business: Business; label: string }) {
   );
 }
 
-function OwnComputer({ command }: { command: string }) {
+function OwnComputer({ command }: { command: string | null }) {
+  if (!command) return null;
   return (
     <div className="flex flex-col gap-2">
       <p className="text-ink-soft text-sm">To build it on your computer, run this command.</p>
@@ -214,30 +214,6 @@ function checkCard({ row }: StepContext): CardParts {
         <NoteBuild business={business} label="Rebuild with this note" />
       </>
     ),
-  };
-}
-
-function expiredCard({ row }: StepContext): CardParts {
-  return {
-    say: "The preview expired",
-    sub: `This preview was deleted: an owner's ${PREVIEW_DAYS_KEPT} days with it were over, or it was built before previews were kept until the first email. The runner puts it back up, and then it continues from here.`,
-    more: <NoteBuild business={row.business} label="Rebuild with this note" />,
-  };
-}
-
-/** Nothing puts this preview back: the runner tried and failed, so the site has to be built again. */
-function goneCard({ row, detail }: StepContext): CardParts {
-  const reason = detail.history.find((item) => item.text.startsWith("couldn't put an expired preview back up"))?.text.split(": ").slice(1).join(": ");
-  return {
-    say: "The preview is gone",
-    sub: (
-      <>
-        <p>It was deleted, and the runner could not put it back up. A new build draws new designs first.</p>
-        {reason && <p className="text-ink-faint line-clamp-3 text-sm">{reason}</p>}
-      </>
-    ),
-    actions: startNow(row.business, "Build it again"),
-    more: <NoteBuild business={row.business} label="Build with this note" />,
   };
 }
 
@@ -430,12 +406,8 @@ const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardPa
   check_repair: checkCard,
   check_held: checkCard,
   check_waiting: checkCard,
-  check_gone: goneCard,
-  check_expired: expiredCard,
   send_blocked: sendCard,
   send_manual: sendCard,
-  send_gone: goneCard,
-  send_expired: expiredCard,
   send_ready: sendCard,
   emailed_opened: emailedCard,
   emailed_followed_up: emailedCard,

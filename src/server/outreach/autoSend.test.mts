@@ -21,18 +21,24 @@ mock.module("next/headers", { namedExports: { cookies: async () => ({}) } });
 mock.module("next/cache", { namedExports: { revalidatePath: () => {} } });
 
 let sentTo: string[] = [];
+async function recordDelivery(compose: (from: null) => { to: string; from: { email: string }; subject: string; body: string }) {
+  const email = compose(null);
+  sentTo.push(email.to);
+  return { gmailId: `g-${sentTo.length}`, threadId: `t-${sentTo.length}`, headerMessageId: `<${sentTo.length}@x>`, mailbox: null, email };
+}
 mock.module("../mail/outbox", {
   namedExports: {
-    deliver: async (compose: (from: null) => { to: string; from: { email: string }; subject: string; body: string }) => {
-      const email = compose(null);
-      sentTo.push(email.to);
-      return { gmailId: `g-${sentTo.length}`, threadId: `t-${sentTo.length}`, headerMessageId: `<${sentTo.length}@x>`, mailbox: null, email };
-    },
+    deliver: recordDelivery,
+    deliverCold: recordDelivery,
+    coldMailboxes: async () => null,
     connectedMailboxes: async () => [],
     sendingMailbox: async () => null,
     NoSendingInbox: class extends Error {},
   },
 });
+
+// Every preview here is up: the check before each email asks its address.
+globalThis.fetch = (async () => new Response(null, { status: 200 })) as typeof fetch;
 
 const pglite = new PGlite();
 const database = drizzle(pglite, { schema });
@@ -51,7 +57,7 @@ const TUESDAY_MORNING = new Date("2026-11-24T18:30:00Z");
 async function addLead(slug: string, email: string) {
   const [{ id }] = await database
     .insert(businesses)
-    .values({ slug, linkCode: `code-${slug}`, businessName: slug, email, previewUrl: `https://${slug}.preview.example`, priceArm: 59, problemSummary: "the site is slow", stage: "preview_built" })
+    .values({ slug, linkCode: `code-${slug}`, businessName: `Marigold Bakery ${slug}`, nameConfirmedBy: "runner", email, previewUrl: `https://${slug}.preview.example`, priceArm: 59, problemSummary: "the site is slow", stage: "preview_built" })
     .returning({ id: businesses.id });
   return id;
 }

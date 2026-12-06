@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { boardStateOf, LADDER, placeOf, STEP_CAUSES, stepFromSlug, stepNumber, stepSlug, STEPS, type LadderFacts } from "./ladder";
 import { BOARDS_STEP, RETRY_NOTE, SKIPPED_STEP } from "./previewJobs";
-import { POINTING_NOTE } from "./review";
 
 const SETTINGS = { designBoards: true, autoSend: true };
 
@@ -22,7 +21,6 @@ const lead = (facts: Partial<LadderFacts> = {}): LadderFacts => ({
   review: null,
   builtByRunner: false,
   repaired: false,
-  previewExpired: false,
   sendBlockers: 0,
   lastMessage: null,
   flagged: false,
@@ -58,9 +56,9 @@ test("a first build draws designs when boards are on, and builds the site when a
   assert.equal(causeOf(lead({ board: "redraw", job: job("done", { step: BOARDS_STEP }) })), "design_drawing");
 });
 
-test("a note about a built preview is repaired in Build, and a kit-only update draws new designs", () => {
+test("a note about a built preview is built in Build, and a new build of it draws new designs", () => {
   assert.equal(causeOf(built({ job: job("queued", { note: "Make the heading smaller." }) })), "build_queued");
-  assert.equal(causeOf(built({ job: job("queued", { note: POINTING_NOTE }) })), "design_drawing");
+  assert.equal(causeOf(built({ job: job("queued") })), "design_drawing");
 });
 
 test("a failed, left or paused build is in Build, and a skipped one is closed", () => {
@@ -73,7 +71,6 @@ test("a failed, left or paused build is in Build, and a skipped one is closed", 
 test("a built site waits in Check until someone approves it", () => {
   assert.equal(causeOf(built()), "check_waiting");
   assert.equal(causeOf(built({ repaired: true })), "check_repair");
-  assert.equal(causeOf(built({ previewExpired: true })), "check_expired");
   assert.equal(causeOf(lead({ previewUrl: "https://a.vercel.app", builtByRunner: true, job: job("done", { step: "Deployed" }) })), "check_held");
 });
 
@@ -81,22 +78,9 @@ test("an approved site is in Send, and says what stops its first email", () => {
   const approved = (facts: Partial<LadderFacts> = {}) => built({ review: "approved", ...facts });
   assert.equal(causeOf(approved()), "send_ready");
   assert.equal(causeOf(approved({ sendBlockers: 1 })), "send_blocked");
-  assert.equal(causeOf(approved({ previewExpired: true })), "send_expired");
   assert.equal(causeOf(approved(), { designBoards: true, autoSend: false }), "send_manual");
   // A preview the runner didn't build can't be reviewed, so it waits for a founder to send it.
   assert.equal(causeOf(built({ builtByRunner: false })), "send_manual");
-});
-
-test("a redeploy of an expired preview moves the business nowhere", () => {
-  assert.equal(causeOf(built({ previewExpired: true, job: job("queued", { kind: "redeploy" }) })), "check_expired");
-});
-
-test("an expired preview the runner could not put back is gone, and waits for a founder", () => {
-  const failed = job("failed", { kind: "redeploy", step: "Failed" });
-  assert.equal(causeOf(built({ previewExpired: true, job: failed })), "check_gone");
-  assert.equal(causeOf(built({ previewExpired: true, review: "approved", job: failed })), "send_gone");
-  // A failed redeploy of a preview that is up again says nothing about the business.
-  assert.equal(causeOf(built({ job: failed })), "check_waiting");
 });
 
 test("after the first email the stage places the business", () => {

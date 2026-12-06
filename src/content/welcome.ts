@@ -6,12 +6,20 @@
 
 export type Step = { title: string; detail: string };
 
+/** Where the website goes live: the owner's own domain, or a free defect.tech address when they have none they control. */
+export type LaunchAddress = { domain: string | null; freeAddress: string };
+
+function goingLive({ domain, freeAddress }: LaunchAddress): string {
+  if (domain) return `We'll put your website online. Your portal will show you how to connect ${domain} to it.`;
+  return `We'll put your website online at ${freeAddress}. You can connect a domain of your own later from your portal.`;
+}
+
 /** In the order onboarding runs: the portal opens at payment, then changes, then the launch at their domain. */
-export function afterSignUp(domain: string | null): Step[] {
+export function afterSignUp(address: LaunchAddress): Step[] {
   return [
     { title: "Sign in to your portal", detail: "We'll email you a link right away. Your portal shows each step to putting your website live and what we need from you." },
     { title: "Tell us what to change", detail: "Let us know anything you'd like changed on the website. We'll get right to work on it!" },
-    { title: "Your website goes live", detail: `We'll put your website online. Your portal will show you how to connect ${domain ?? "your domain"} to it.` },
+    { title: "Your website goes live", detail: goingLive(address) },
   ];
 }
 

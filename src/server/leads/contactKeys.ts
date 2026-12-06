@@ -1,4 +1,5 @@
 import "server-only";
+import { SHARED_WEBSITE_HOSTS } from "@/lib/ownedDomain";
 import { domainOf } from "../mail/mime";
 
 /** Email providers anyone can sign up to. Matching or blocking one of these by domain would tie every Gmail user together. */
@@ -7,11 +8,6 @@ export const SHARED_MAIL_DOMAINS = new Set([
   "aol.com", "comcast.net", "att.net", "sbcglobal.net", "verizon.net", "msn.com", "proton.me", "protonmail.com",
 ]);
 
-/** Sites many businesses list as their website, so one business's page there says nothing about the next. */
-const SHARED_WEBSITE_HOSTS = new Set([
-  "facebook.com", "m.facebook.com", "instagram.com", "yelp.com", "linktr.ee", "google.com", "sites.google.com",
-  "maps.google.com", "tiktok.com", "x.com", "twitter.com", "linkedin.com", "nextdoor.com",
-]);
 
 export type Contact = { email: string; website?: string | null; placeId?: string | null };
 

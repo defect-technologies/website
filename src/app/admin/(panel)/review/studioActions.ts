@@ -7,7 +7,7 @@ import { requireFounder } from "@/server/auth/session";
 import type { ReviewAsk } from "@/lib/reviewAsks";
 import type { SplitNote } from "@/server/review/noteWriter";
 import { addTasteLessons, restoreTasteLesson, retireTasteLesson, updateTasteLesson } from "@/server/review/taste";
-import { addPointing, answerProposal, approveReview, asksFor, businessFrom, type ProposalAnswerInput, type ReviewInput, type ReviewResult, sendReview, splitSpoken } from "@/server/review/verdicts";
+import { answerProposal, approveReview, asksFor, businessFrom, type ProposalAnswerInput, type ReviewInput, type ReviewResult, sendReview, splitSpoken } from "@/server/review/verdicts";
 
 export type { ReviewResult };
 
@@ -45,12 +45,6 @@ export async function answerProposalAction(input: ProposalAnswerInput): Promise<
   return answerProposal(founder.email, input);
 }
 
-/** Queues the kit-only rebuild for a preview built before pointing worked. */
-export async function addPointingAction(businessId: string): Promise<ReviewResult> {
-  const founder = await requireFounder();
-  // No revalidation here: the page shows its message, then opens the next preview itself.
-  return addPointing(founder.email, await businessFrom(businessId));
-}
 
 const LessonId = z.uuid();
 

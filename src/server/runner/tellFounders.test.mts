@@ -36,7 +36,6 @@ const { claimNext, reportDone } = await import("./api");
 const { BoardsBody, reportBoards } = await import("./boards");
 const { updateRunnerSettings } = await import("./settings");
 const { tellFounders } = await import("./tellFounders");
-const { POINTING_NOTE } = await import("@/lib/review");
 const database = await db();
 
 let made = 0;
@@ -96,11 +95,6 @@ test("a built site that waits for a look is emailed, and the email says why it w
   await reportDone(shown.job.id, { status: "done", previewUrl: "https://shown-2.vercel.app" });
   assert.match(lastEmail().body, /The owner still sees the earlier preview until one of you approves this one\./);
   assert.match(lastEmail().body, /Review it: https:\/\/admin\.example\/admin$/, "its flag is answered on To do");
-
-  await clearYourTurn();
-  const pointed = await leadWithRunningJob("Pointed Roofing", { previewUrl: "https://pointed-1.vercel.app" }, POINTING_NOTE);
-  await reportDone(pointed.job.id, { status: "done", previewUrl: "https://pointed-2.vercel.app" });
-  assert.match(lastEmail().body, /^The preview for Pointed Roofing is updated\. You can now point at its parts\./);
 });
 
 test("only the first thing to wait on Today is emailed, and the next comes once the list is cleared", async () => {

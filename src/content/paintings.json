@@ -58,5 +58,9 @@
   "page-not-found": {
     "width": 1163,
     "height": 449
+  },
+  "being-rebuilt": {
+    "width": 1441,
+    "height": 449
   }
 }

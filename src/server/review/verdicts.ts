@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { CRITIC_KINDS, CRITIC_TARGETS } from "@/lib/critics";
-import { compileReviewNote, DEVICES, MAX_NOTE_TEXT, MAX_NOTES, POINTING_NOTE } from "@/lib/review";
+import { compileReviewNote, DEVICES, MAX_NOTE_TEXT, MAX_NOTES } from "@/lib/review";
 import { record } from "../activity";
 import { closeFlagsOn } from "../bots/flags";
 import { db } from "../db/client";
@@ -84,13 +84,6 @@ export async function approveReview(reviewer: string, input: ReviewInput): Promi
   await (await db()).insert(previewReviews).values({ businessId: lead.id, previewUrl: review.previewUrl, verdict: "approved", reviewedBy: reviewer });
   await record(reviewer, "approved the preview", { businessId: lead.id });
   return { ok: true, message: "Approved." };
-}
-
-/** Queues the kit-only rebuild for a preview built before pointing worked. */
-export async function addPointing(reviewer: string, lead: Business | null): Promise<ReviewResult> {
-  if (!lead) return { ok: false, message: "That lead isn't here any more." };
-  const { created } = await requestPreview(lead, reviewer, POINTING_NOTE);
-  return created ? { ok: true, message: "Updating this preview so you can point at it. It comes back here when it's built." } : { ok: false, message: "This preview is already rebuilding." };
 }
 
 /** The business a review names, when the ID is one. */

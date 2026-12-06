@@ -158,6 +158,7 @@ async function createLead(fields: AcceptFields, request: InboundRequest): Promis
       slug: uniqueSlug(fields.businessName, slugs),
       linkCode: newLinkCode(),
       businessName: fields.businessName,
+      nameConfirmedBy: "owner",
       website: fields.website,
       email: fields.email,
       ownerFirstName: firstNameOf(fields.name),

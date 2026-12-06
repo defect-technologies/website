@@ -1,4 +1,5 @@
 import "server-only";
+import { PREVIEW_ALIAS_DOMAIN } from "@/lib/previewHosts";
 import { and, desc, eq, isNotNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { record } from "../activity";
@@ -19,10 +20,11 @@ import { ownedLead } from "./leads";
 
 export const ReplyBody = z.object({ body: z.string().trim().min(1).max(10_000) });
 
-const RAW_PREVIEW = /https?:\/\/[a-z0-9-]+\.vercel\.app\S*/i;
+/** A preview's own address, which skips /p/<code> and so the check that the preview still answers. */
+const RAW_PREVIEW = new RegExp(`https?://[a-z0-9-]+\\.(?:vercel\\.app|${PREVIEW_ALIAS_DOMAIN.replaceAll(".", "\\.")})\\S*`, "i");
 
 export function checkBody(body: string) {
-  if (RAW_PREVIEW.test(body)) throw new BotError(422, "The email links a raw vercel.app address. Use the previewLink or siteUrl from the admin API instead.");
+  if (RAW_PREVIEW.test(body)) throw new BotError(422, "The email links a preview's own address. Use the previewLink or siteUrl from the admin API instead.");
   if (/urldefense\.(?:com|proofpoint\.com)/i.test(body)) throw new BotError(422, "The email has a urldefense link copied from another email. Use links from the admin API.");
 }
 

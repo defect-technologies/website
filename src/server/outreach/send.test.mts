@@ -21,15 +21,22 @@ mock.module("next/headers", { namedExports: { cookies: async () => ({}) } });
 mock.module("next/cache", { namedExports: { revalidatePath: () => {} } });
 
 type Delivery = Awaited<ReturnType<typeof import("../mail/outbox").deliver>>;
+let coldInboxes: { id: string; email: string; isSender: boolean }[] | null = null;
 let deliverImpl: (compose: (from: null) => unknown) => Promise<Delivery>;
 mock.module("../mail/outbox", {
   namedExports: {
     deliver: (compose: (from: null) => unknown) => deliverImpl(compose),
+    deliverCold: (compose: (from: null) => unknown) => deliverImpl(compose),
+    coldMailboxes: async () => coldInboxes,
     connectedMailboxes: async () => [],
     sendingMailbox: async () => null,
     NoSendingInbox: class extends Error {},
   },
 });
+
+/** What the preview's address answers to the check before each email: up unless a test says otherwise. */
+let previewStatus = 200;
+globalThis.fetch = (async () => new Response(null, { status: previewStatus, headers: previewStatus === 410 ? { "x-vercel-error": "DEPLOYMENT_DELETED" } : {} })) as typeof fetch;
 
 const pglite = new PGlite();
 const database = drizzle(pglite, { schema });
@@ -65,6 +72,8 @@ after(async () => {
 });
 
 beforeEach(async () => {
+  coldInboxes = null;
+  previewStatus = 200;
   await database.delete(activity);
   await database.delete(messages);
   await database.delete(businesses);
@@ -73,7 +82,8 @@ beforeEach(async () => {
     .values({
       slug: "shop",
       linkCode: "abc123",
-      businessName: "Shop",
+      businessName: "Sunrise Bakery",
+      nameConfirmedBy: "runner",
       email: "owner@shop.example",
       previewUrl: "https://shop.preview.example",
       priceArm: 59,
@@ -81,6 +91,44 @@ beforeEach(async () => {
       stage: "preview_built",
     })
     .returning({ id: businesses.id });
+});
+
+describe("the business's name", () => {
+  it("refuses to email a placeholder name, and an unconfirmed one before the first email", async () => {
+    deliverImpl = async () => delivered("never");
+    await database.update(businesses).set({ businessName: "Los Angeles, CA" }).where(eq(businesses.id, businessId));
+    const placeholder = await sendOutreach("first", businessId, founder);
+    assert.match(placeholder.ok ? "" : placeholder.error, /is a place/);
+    await database.update(businesses).set({ businessName: "Sunrise Bakery", nameConfirmedBy: "" }).where(eq(businesses.id, businessId));
+    const unconfirmed = await sendOutreach("first", businessId, founder);
+    assert.match(unconfirmed.ok ? "" : unconfirmed.error, /real name/);
+    assert.equal((await savedBusiness()).firstSentAt, null);
+  });
+});
+
+describe("the inbox a cold email goes from", () => {
+  it("refuses a first email while only the studio inbox is marked as the sender, and sends nothing", async () => {
+    coldInboxes = [{ id: "studio", email: "hello@defect.tech", isSender: true }];
+    let sent = 0;
+    deliverImpl = async () => {
+      sent += 1;
+      return delivered("never");
+    };
+    const result = await sendOutreach("first", businessId, founder);
+    assert.equal(result.ok, false);
+    assert.match(result.ok ? "" : result.error, /never goes out from defect\.tech/);
+    assert.equal(sent, 0);
+    assert.equal((await savedBusiness()).firstSentAt, null);
+  });
+
+  it("refuses a follow-up whose first email went from the studio inbox", async () => {
+    coldInboxes = [{ id: "studio", email: "hello@defect.tech", isSender: false }, { id: "cold", email: "brendan@getdefect.com", isSender: true }];
+    await database.update(businesses).set({ stage: "sent", firstSentAt: new Date(Date.now() - 9 * 86_400_000), mailboxId: null }).where(eq(businesses.id, businessId));
+    const studioThread = { ...(await savedBusiness()), mailboxId: "studio" };
+    const { failingChecks } = await import("./compose");
+    const problems = failingChecks(studioThread, { ...DEFAULT_SETTINGS, mailingAddress: "1 Main St", senderName: "Boris" }, { blocked: new Set(), mailboxes: coldInboxes }, { kind: "follow_up" });
+    assert.ok(problems.some((problem) => /first email went from hello@defect\.tech/.test(problem)));
+  });
 });
 
 describe("sendOutreach after a failure", () => {
@@ -121,12 +169,38 @@ describe("sendOutreach after a failure", () => {
   });
 });
 
+describe("the preview check before an email", () => {
+  it("refuses a first email to a preview Vercel deleted, sends nothing, and starts the lead over", async () => {
+    let sends = 0;
+    deliverImpl = async () => {
+      sends += 1;
+      return delivered("never");
+    };
+    previewStatus = 410;
+    const result = await sendOutreach("first", businessId, founder);
+    assert.equal(result.ok, false);
+    assert.match(result.ok ? "" : result.error, /^Nothing was sent: the preview at https:\/\/shop\.preview\.example is gone/);
+    assert.equal(sends, 0);
+    const lead = await savedBusiness();
+    assert.equal(lead.firstSentAt, null);
+    assert.equal(lead.stage, "new");
+    assert.equal(lead.previewUrl, "");
+  });
+
+  it("refuses an email while the preview doesn't load, and leaves the lead as it is", async () => {
+    previewStatus = 503;
+    const result = await sendOutreach("first", businessId, founder);
+    assert.match(result.ok ? "" : result.error, /didn't load \(it answered 503\)/);
+    assert.equal((await savedBusiness()).stage, "preview_built");
+  });
+});
+
 describe("the daily limit at the moment of sending", () => {
   it("lets only one of two founders send when one email is left under the limit", async () => {
     await saveOutreachSettings({ ...DEFAULT_SETTINGS, mailingAddress: "1 Main St, Los Angeles, CA", senderName: "Boris", dailyLimit: 1 }, "test");
     const [{ id: otherId }] = await database
       .insert(businesses)
-      .values({ slug: "other", linkCode: "def456", businessName: "Other", email: "owner@other.example", previewUrl: "https://other.preview.example", priceArm: 59, problemSummary: "the site is slow", stage: "preview_built" })
+      .values({ slug: "other", linkCode: "def456", businessName: "Marigold Florist", nameConfirmedBy: "runner", email: "owner@other.example", previewUrl: "https://other.preview.example", priceArm: 59, problemSummary: "the site is slow", stage: "preview_built" })
       .returning({ id: businesses.id });
     let sends = 0;
     deliverImpl = async () => {

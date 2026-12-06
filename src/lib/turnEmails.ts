@@ -14,13 +14,12 @@ export function designsWaitEmail(business: string, options: { letter: string; na
   };
 }
 
-/** A first build, a rebuild a note asked for, or the update that lets the review page point at a preview's parts. */
-export type BuildKind = "built" | "rebuilt" | "updated";
+/** A first build, or a rebuild a note asked for. */
+export type BuildKind = "built" | "rebuilt";
 
 const WHAT_HAPPENED: Record<BuildKind, (business: string) => string> = {
   built: (business) => `The site for ${business} is built.`,
   rebuilt: (business) => `The site for ${business} is rebuilt with the changes its note asked for.`,
-  updated: (business) => `The preview for ${business} is updated. You can now point at its parts.`,
 };
 
 /** Why the preview waits on a founder in particular, when it does. */

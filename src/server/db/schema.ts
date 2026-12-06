@@ -26,6 +26,8 @@ export const businesses = pgTable(
     slug: text("slug").notNull(),
     linkCode: text("link_code").notNull(),
     businessName: text("business_name").notNull(),
+    /** Who vouched that businessName is the business's real name: "runner" (read off its site by a build), "owner", or a founder's email. Empty until someone does. */
+    nameConfirmedBy: text("name_confirmed_by").notNull().default(""),
     website: text("website").notNull().default(""),
     email: text("email").notNull().default(""),
     ownerFirstName: text("owner_first_name").notNull().default(""),
@@ -49,6 +51,10 @@ export const businesses = pgTable(
     previewBuiltAt: timestamp("preview_built_at", { withTimezone: true }),
     previewRequestedAt: timestamp("preview_requested_at", { withTimezone: true }),
     previewRequestedBy: text("preview_requested_by").notNull().default(""),
+    /** When a check last asked Vercel whether the preview still answers (server/leads/previewLiveness.ts). */
+    previewCheckedAt: timestamp("preview_checked_at", { withTimezone: true }),
+    /** When a check found the preview gone (Vercel answered 404 or 410). A new build clears it. */
+    previewGoneAt: timestamp("preview_gone_at", { withTimezone: true }),
 
     firstSentAt: timestamp("first_sent_at", { withTimezone: true }),
     followUpSentAt: timestamp("follow_up_sent_at", { withTimezone: true }),
@@ -73,7 +79,7 @@ export const businesses = pgTable(
     dnsBackup: text("dns_backup").notNull().default(""),
     /** Where the site launches when it isn't the domain of the lead's old website, such as a defect.tech subdomain. Set by a founder. */
     launchDomain: text("launch_domain").notNull().default(""),
-    /** "lead_finder" for leads we found, "request" for businesses that asked us through the form or by email. */
+    /** Where the lead came from (see LeadSource). Only "request" gets the request email; the rest get cold email. */
     source: text("source").$type<LeadSource>().notNull().default("lead_finder"),
     /** For a business with no website: what the owner told us about it, which the builder works from instead of a crawl. */
     brief: text("brief").notNull().default(""),
@@ -348,7 +354,7 @@ export const previewJobs = pgTable(
     apiEquivalentUsd: real("api_equivalent_usd"),
     logTail: text("log_tail").notNull().default(""),
     attempts: integer("attempts").notNull().default(0),
-    /** preview builds and redeploys a preview; launch puts a paid site live on its own Vercel project. */
+    /** preview builds a preview; launch puts a paid site live on its own Vercel project. */
     kind: text("kind").notNull().default("preview"),
     /** A launch's outcome: { projectId, liveUrl, records: [{ host, type, name, value }] }. */
     result: jsonb("result"),
@@ -356,6 +362,8 @@ export const previewJobs = pgTable(
     criticNotes: jsonb("critic_notes").$type<CriticNote[]>(),
     /** Whether the runner was told to repair the built site rather than build it, decided when it claimed the job. A repair doesn't count against the daily cap. */
     repair: boolean("repair").notNull().default(false),
+    /** The site-kit version the runner built this preview on, as it reported it. Empty for a build that reported none. */
+    kitVersion: text("kit_version").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -621,7 +629,11 @@ export const prospects = pgTable(
   ],
 );
 
-export type LeadSource = "lead_finder" | "request";
+/**
+ * "lead_finder" for leads it found, "queued" for a business a founder or Claude queued by its website, and "request"
+ * only for a business that asked us itself, through the form on defect.tech or by email to hello@.
+ */
+export type LeadSource = "lead_finder" | "queued" | "request";
 
 /** A student designer who chooses designs and reviews builds in the founders' place. Emails are stored lowercased. */
 export const designers = pgTable(

@@ -7,7 +7,7 @@ import type { Business } from "@/server/db/schema";
 import { owns } from "@/server/designers/claims";
 import type { SplitNote } from "@/server/review/noteWriter";
 import { jobById } from "@/server/runner/jobs";
-import { addPointing, answerProposal, approveReview, asksFor, businessFrom, type ProposalAnswerInput, proposalAnswerIn, type ReviewInput, type ReviewResult, sendReview, splitSpoken } from "@/server/review/verdicts";
+import { answerProposal, approveReview, asksFor, businessFrom, type ProposalAnswerInput, proposalAnswerIn, type ReviewInput, type ReviewResult, sendReview, splitSpoken } from "@/server/review/verdicts";
 
 const NOT_YOURS: ReviewResult = { ok: false, message: "This design isn't one of yours." };
 
@@ -34,11 +34,6 @@ export async function approveDesignerReviewAction(input: ReviewInput): Promise<R
   const result = await approveReview(own.email, input);
   if (result.ok) revalidatePath("/designer", "layout");
   return result;
-}
-
-export async function addDesignerPointingAction(businessId: string): Promise<ReviewResult> {
-  const own = await ownLead(businessId);
-  return own ? addPointing(own.email, own.lead) : NOT_YOURS;
 }
 
 export async function splitDesignerNotesAction(transcript: string): Promise<SplitNote[]> {

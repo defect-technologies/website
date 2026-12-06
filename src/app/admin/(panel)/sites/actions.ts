@@ -2,14 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { nameProblem, nameProblemFix } from "@/lib/businessName";
 import { asClause } from "@/lib/emailTemplate";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
-import { STAGES } from "@/server/db/schema";
+import { STAGES, type Business } from "@/server/db/schema";
 import { BRAND_FILE_TYPES, MAX_BRAND_FILE_BYTES } from "@/lib/brandFiles";
 import { isUploadFor, removeBrandFile, saveBrandFile } from "@/server/leads/brandFiles";
 import { businessById, updateBusiness } from "@/server/leads/businesses";
 import { importLeads } from "@/server/leads/import";
+import { ensurePriceArm } from "@/server/leads/priceArm";
 import { isActive, jobById, launchBlocker, requestPreview, runNext, updateJob } from "@/server/runner/jobs";
 import { closeFlagsOn } from "@/server/bots/flags";
 
@@ -42,7 +44,25 @@ const LeadEdit = z.object({
   siteUrl: optionalUrl,
   vercelProjectId: z.string().trim().max(100),
   note: z.string().max(4000),
+  confirmName: z.literal("on").optional(),
 });
+
+/** A founder vouches for the name by writing a new one or ticking the box, unless it still reads as a placeholder. */
+function nameConfirmation(business: Business, name: string, ticked: boolean, founder: string): { nameConfirmedBy: string; warning: string } {
+  const problem = nameProblem(name, business);
+  if (problem) return { nameConfirmedBy: "", warning: ` ${nameProblemFix(name, problem)}` };
+  const vouched = ticked || name !== business.businessName;
+  return { nameConfirmedBy: vouched ? founder : business.nameConfirmedBy, warning: "" };
+}
+
+/** A lead's price is assigned once. After its preview shows it, it changes only through a rebuild at the new price. */
+function priceChangeProblem(business: Business, arm: number | null): string | null {
+  if (arm === business.priceArm) return null;
+  if (arm === null) return "A lead keeps its price once it has one. Pick $59 or $79.";
+  if (business.paidAt) return "This client already pays their price at Stripe, so it can't change here.";
+  if (business.previewUrl) return `The preview shows $${business.priceArm} a month. Use "Rebuild at $${arm} a month" so the preview, welcome page and checkout agree.`;
+  return null;
+}
 
 export async function saveLeadAction(id: string, _previous: FormResult, form: FormData): Promise<FormResult> {
   const founder = await requireFounder();
@@ -50,12 +70,37 @@ export async function saveLeadAction(id: string, _previous: FormResult, form: Fo
   if (!business) return { ok: false, message: "That business no longer exists." };
   const parsed = LeadEdit.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, message: z.prettifyError(parsed.error) };
-  const fields = { ...parsed.data, emailProblem: parsed.data.emailProblem ? asClause(parsed.data.emailProblem) : "" };
+  const { confirmName, ...edited } = parsed.data;
+  const priceProblem = priceChangeProblem(business, edited.priceArm);
+  if (priceProblem) return { ok: false, message: priceProblem };
+  const fields = { ...edited, emailProblem: edited.emailProblem ? asClause(edited.emailProblem) : "" };
+  const { nameConfirmedBy, warning } = nameConfirmation(business, fields.businessName, Boolean(confirmName), founder.email);
   const launched = fields.stage === "live" && !business.launchedAt ? { launchedAt: new Date() } : {};
-  await updateBusiness(id, { ...fields, ...launched });
+  await updateBusiness(id, { ...fields, nameConfirmedBy, ...launched });
+  // A preview link pasted by hand needs the price its welcome page and checkout will charge.
+  const saved = await businessById(id);
+  if (saved?.previewUrl) await ensurePriceArm(saved);
   await record(founder.email, "edited lead", { businessId: id });
   revalidatePath("/admin", "layout");
-  return { ok: true, message: "Saved." };
+  return { ok: true, message: `Saved.${warning}` };
+}
+
+const PriceRebuildForm = z.object({ id: z.uuid(), priceArm: z.enum(["59", "79"]).transform(Number) });
+
+/**
+ * Moves an unsent lead to the other price and rebuilds its preview, so the banner, welcome page and checkout keep
+ * showing one price. Once the owner has been emailed a price or has paid one, it stays.
+ */
+export async function changePriceAndRebuildAction(form: FormData) {
+  const founder = await requireFounder();
+  const parsed = PriceRebuildForm.safeParse(Object.fromEntries(form));
+  const lead = parsed.success ? await businessById(parsed.data.id) : null;
+  if (!parsed.success || !lead || lead.paidAt || lead.firstSentAt || lead.priceArm === parsed.data.priceArm) return;
+  const arm = parsed.data.priceArm;
+  await updateBusiness(lead.id, { priceArm: arm });
+  await record(founder.email, "changed the price", { businessId: lead.id, detail: `$${lead.priceArm ?? "none"} to $${arm} a month` });
+  await requestPreview({ ...lead, priceArm: arm }, founder.email, `The price changed to $${arm} a month. Build the preview again so its banner and checkout link show $${arm}.`);
+  revalidatePath("/admin", "layout");
 }
 
 /** Queues a build on the preview runner, optionally with a founder's note for a rebuild. */

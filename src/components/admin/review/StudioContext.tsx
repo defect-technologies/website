@@ -9,7 +9,6 @@ import type { ProposalAnswerInput, ReviewInput, ReviewResult } from "@/server/re
 export type StudioActions = {
   send: (input: ReviewInput) => Promise<ReviewResult>;
   approve: (input: ReviewInput) => Promise<ReviewResult>;
-  addPointing: (businessId: string) => Promise<ReviewResult>;
   splitSpoken: (transcript: string) => Promise<SplitNote[]>;
   asks: (businessId: string) => Promise<{ previewUrl: string; asks: ReviewAsk[] }>;
   answerProposal: (input: ProposalAnswerInput) => Promise<boolean>;

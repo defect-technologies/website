@@ -1,14 +1,14 @@
 import "server-only";
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { cache } from "react";
 import type { OutreachSettings, TemplateValues } from "@/lib/emailTemplate";
 import { db } from "../db/client";
 import { businesses, messages, type Business } from "../db/schema";
 import { blockedContacts } from "../leads/businesses";
+import { coldMailboxes } from "../mail/outbox";
 import { outreachSettings } from "../settings";
 import { requestThreads } from "../inbound/threads";
 import { PACIFIC_MIDNIGHT } from "./pacificDay";
-import { everyExpiredPreview } from "../leads/previewExpiry";
 import { blockers, composeBody, failingChecks, composeSubject, firstKindFor, templateFor, templateValues, type EmailKind, type RequestThread, type SendContext } from "./compose";
 
 export type QueueItem = {
@@ -57,7 +57,7 @@ async function dueForFollowUp(settings: OutreachSettings) {
         lte(businesses.firstSentAt, cutoff),
         isNull(businesses.followUpSentAt),
         isNull(businesses.repliedAt),
-        eq(businesses.source, "lead_finder"),
+        ne(businesses.source, "request"),
         or(eq(businesses.stage, "sent"), eq(businesses.stage, "clicked")),
       ),
     )
@@ -91,8 +91,8 @@ function toItem(kind: EmailKind, business: Business, { settings, send, firstSubj
 
 export async function outreachQueue() {
   const settings = await outreachSettings();
-  const [ready, due, blocked, sent, expired] = await Promise.all([readyForFirstEmail(), dueForFollowUp(settings), blockedContacts(), sentToday(), everyExpiredPreview()]);
-  const send = { blocked, expired };
+  const [ready, due, blocked, sent, mailboxes] = await Promise.all([readyForFirstEmail(), dueForFollowUp(settings), blockedContacts(), sentToday(), coldMailboxes()]);
+  const send = { blocked, mailboxes };
   const requested = ready.filter((b) => firstKindFor(b) === "requested");
   const [subjects, threads] = await Promise.all([firstSubjects(due.map((b) => b.id)), requestThreads(requested.map((b) => b.id))]);
   return {

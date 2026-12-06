@@ -131,10 +131,13 @@ type Claim = { job: { id: string; note: string }; lead: { id: string }; boards?:
  * What the runner is handed for the lead's next job, as GET /api/runner/next answers it. It asks under its own name:
  * the admin puts a runner's unfinished claims back in the queue, and the tests above leave some under "runner-1".
  */
+/** The site-kit version the runner builds on, and every preview here was built on: a note on one is a repair. */
+const KIT = "0.17.7";
+
 async function claimed(lead: { id: string }, note: string) {
   const [current] = await database.select().from(businesses).where(eq(businesses.id, lead.id));
   await requestPreview(current, "brendan@g.studio", note);
-  const claim = (await claimNext({ name: "runner-1" } as never, new Request("https://defect.tech/api/runner/next?runner=runner-notes"))) as Claim;
+  const claim = (await claimNext({ name: "runner-1" } as never, new Request(`https://defect.tech/api/runner/next?runner=runner-notes&kit=${KIT}`))) as Claim;
   assert.equal(claim.lead.id, lead.id, "the job claimed is the one just queued");
   return claim;
 }
@@ -152,6 +155,7 @@ test("a founder's note about a built preview gets no boards, so the build keeps 
   await finish(first.job.id);
 
   await database.update(businesses).set({ previewUrl: "https://noted-roofing-1.vercel.app" }).where(eq(businesses.id, lead.id));
+  await database.update(previewJobs).set({ previewUrl: "https://noted-roofing-1.vercel.app", kitVersion: KIT }).where(eq(previewJobs.id, first.job.id));
   const change = await claimed(lead, "On / at phone width, the <h1>: too large.");
   assert.equal(change.boards, undefined, "boards would stop this build and replace the design");
   assert.equal(change.repair, true, "the note's changes are made on the built site as it is");
