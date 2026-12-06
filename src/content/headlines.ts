@@ -56,7 +56,7 @@ export const CONVERSATION: ConversationLine[] = [
   youSay("something-beautiful", "something beautiful?", 0.96, 23),
   studioSays("oh", "oh.", 1.25, 37),
   youSay("oh-question", "oh?", 1.25, 41),
-  studioSays("in-my-sleep", "I make that in my sleep.", 1, 53),
+  studioSays("we-can-do-that", "we can do that.", 1, 53),
 ];
 
 export const WEBSITES: Headline = {

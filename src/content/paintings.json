@@ -19,10 +19,6 @@
     "width": 353,
     "height": 280
   },
-  "in-my-sleep": {
-    "width": 2085,
-    "height": 280
-  },
   "we-make-websites": {
     "width": 883,
     "height": 482
@@ -62,5 +58,9 @@
   "being-rebuilt": {
     "width": 1441,
     "height": 482
+  },
+  "we-can-do-that": {
+    "width": 1396,
+    "height": 280
   }
 }
