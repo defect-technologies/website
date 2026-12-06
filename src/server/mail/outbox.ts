@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { asc, desc } from "drizzle-orm";
 import { db } from "../db/client";
 import { mailboxes, type Mailbox } from "../db/schema";
+import { coldSenderFor } from "@/lib/coldSender";
 import { devShortcutsEnabled } from "../env";
 import { sendEmail, type SentEmail } from "./gmail";
 import type { OutgoingEmail } from "./mime";
@@ -31,13 +32,35 @@ function devDelivery(email: OutgoingEmail): SentEmail {
 
 export type Delivery = SentEmail & { mailbox: Mailbox | null };
 
-export async function deliver(
-  compose: (from: Mailbox | null) => OutgoingEmail,
-  preferredMailboxId?: string | null,
-): Promise<Delivery & { email: OutgoingEmail }> {
-  const mailbox = await sendingMailbox(preferredMailboxId);
+type Composer = (from: Mailbox | null) => OutgoingEmail;
+
+async function deliverFrom(mailbox: Mailbox | null, compose: Composer): Promise<Delivery & { email: OutgoingEmail }> {
   if (!mailbox && !devShortcutsEnabled) throw new NoSendingInbox();
   const email = compose(mailbox);
   const sent = mailbox ? await sendEmail(mailbox, email) : devDelivery(email);
   return { ...sent, mailbox, email };
+}
+
+export async function deliver(compose: Composer, preferredMailboxId?: string | null): Promise<Delivery & { email: OutgoingEmail }> {
+  return deliverFrom(await sendingMailbox(preferredMailboxId), compose);
+}
+
+export class NoColdSender extends Error {}
+
+/**
+ * The inboxes a cold email may go out from, or null on a laptop with the dev shortcut on and no inbox connected,
+ * where mail is only recorded.
+ */
+export async function coldMailboxes(): Promise<Mailbox[] | null> {
+  const all = await connectedMailboxes();
+  return all.length === 0 && devShortcutsEnabled ? null : all;
+}
+
+/** Sends a cold email from the marked cold sender, or the follow-up's own thread inbox. It never falls back to another inbox. */
+export async function deliverCold(compose: Composer, threadMailboxId?: string | null): Promise<Delivery & { email: OutgoingEmail }> {
+  const mailboxes = await coldMailboxes();
+  if (!mailboxes) return deliverFrom(null, compose);
+  const { mailbox, problem } = coldSenderFor(mailboxes, threadMailboxId);
+  if (!mailbox) throw new NoColdSender(problem);
+  return deliverFrom(mailbox, compose);
 }

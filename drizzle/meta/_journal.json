@@ -197,6 +197,34 @@
       "when": 1795918285616,
       "tag": "0027_founder_answers",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795996029935,
+      "tag": "0028_studio_inbox_never_cold_sender",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795996191889,
+      "tag": "0029_business_name_confirmed",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795996427646,
+      "tag": "0030_price_arm_before_first_build",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795996552058,
+      "tag": "0031_queued_leads_are_cold",
+      "breakpoints": true
     }
   ]
 }

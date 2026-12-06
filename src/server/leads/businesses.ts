@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { stagesBefore } from "@/lib/stages";
 import { db } from "../db/client";
 import { businesses, doNotContact, type Business, type Stage } from "../db/schema";
-import { contactKeys, isSharedDomainKey } from "./contactKeys";
+import { contactKeys, isSharedDomainKey, type Contact } from "./contactKeys";
 
 export async function businessById(id: string): Promise<Business | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
@@ -49,9 +49,15 @@ export async function blockedContacts(): Promise<Set<string>> {
   return new Set([...keys, ...optedOut.flatMap(contactKeys)]);
 }
 
-/** Opt-outs are permanent: the business, by its email (its domain unless that's a shared provider), its website and its Google place. */
-export async function optOut(business: Business, reason: string) {
-  const rows = contactKeys(business).map((domain) => ({ domain, reason }));
+export type OptOutTarget = Pick<Business, "id" | "email" | "website" | "placeId">;
+
+/**
+ * Opt-outs are permanent: the business, by its email (its domain unless that's a shared provider), its website and its
+ * Google place, plus any other address they wrote from.
+ */
+export async function optOut(business: OptOutTarget, reason: string, alsoFrom: Contact[] = []) {
+  const keys = new Set([business, ...alsoFrom].flatMap(contactKeys));
+  const rows = [...keys].map((domain) => ({ domain, reason }));
   if (rows.length > 0) await (await db()).insert(doNotContact).values(rows).onConflictDoNothing();
   await updateBusiness(business.id, { stage: "opted_out" });
 }

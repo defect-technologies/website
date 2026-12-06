@@ -10,7 +10,7 @@ export function MakeSenderButton({ mailboxId }: { mailboxId: string }) {
   const [pending, startTransition] = useTransition();
   return (
     <Button size="sm" variant="ghost" disabled={pending} onClick={() => startTransition(() => makeSenderAction(mailboxId))} icon={<Star size={16} aria-hidden="true" />}>
-      Send from this one
+      Send cold email from this one
     </Button>
   );
 }

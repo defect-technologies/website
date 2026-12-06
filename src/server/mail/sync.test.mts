@@ -48,6 +48,7 @@ after(async () => {
 
 beforeEach(async () => {
   await database.delete(schema.activity);
+  await database.delete(schema.doNotContact);
   await database.delete(messages);
   await database.delete(businesses);
   await database.delete(mailboxes);
@@ -77,11 +78,31 @@ const savedMailbox = async () => (await database.select().from(mailboxes).where(
 
 describe("syncMail", () => {
   it("stores a reply and moves the lead to replied", async () => {
-    inboxBatch = { emails: [reply("r1", "No thanks, remove me.", new Date())], resumeFrom: null };
+    inboxBatch = { emails: [reply("r1", "Looks great, how do I sign up?", new Date())], resumeFrom: null };
     const result = await syncMail();
     assert.equal(result.newMessages, 1);
     const [lead] = await database.select().from(businesses).where(eq(businesses.id, businessId));
     assert.equal(lead.stage, "replied");
+  });
+
+  it("opts the business out for good when the reply says no thanks, so a re-import or a sister location is blocked", async () => {
+    await database.update(businesses).set({ email: "owner@shop.example", website: "https://shop.example", placeId: "place-1" }).where(eq(businesses.id, businessId));
+    inboxBatch = { emails: [{ ...reply("r1", "No thanks, remove me.", new Date()), from: "dana@gmail.com" }], resumeFrom: null };
+    await database.insert(messages).values({ businessId, direction: "out", kind: "first", threadId: "thread-r1", fromAddress: "cold@example.com", toAddress: "owner@shop.example", body: "Hi" });
+    await syncMail();
+    const [lead] = await database.select().from(businesses).where(eq(businesses.id, businessId));
+    assert.equal(lead.stage, "opted_out");
+    const keys = (await database.select().from(schema.doNotContact)).map((row) => row.domain).sort();
+    assert.deepEqual(keys, ["dana@gmail.com", "place:place-1", "shop.example"]);
+  });
+
+  it("keeps a paying client a client when they write unsubscribe", async () => {
+    await database.update(businesses).set({ stage: "live", paidAt: new Date() }).where(eq(businesses.id, businessId));
+    inboxBatch = { emails: [reply("r1", "Please unsubscribe me from the monthly report.", new Date())], resumeFrom: null };
+    await syncMail();
+    const [lead] = await database.select().from(businesses).where(eq(businesses.id, businessId));
+    assert.equal(lead.stage, "live");
+    assert.equal((await database.select().from(schema.doNotContact)).length, 0);
   });
 
   it("starts the next run where this run stopped when older mail is still unread", async () => {

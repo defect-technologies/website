@@ -30,8 +30,8 @@ export type StepContext = {
   queueItem: QueueItem | null;
   limitReached: boolean;
   outreach: OutreachSettings;
-  /** The command that builds the site on a founder's own computer. */
-  command: string;
+  /** The command that builds the site on a founder's own computer, once the lead has its price. */
+  command: string | null;
   canLaunch: boolean;
   launchDomain: string | null;
 };
@@ -90,7 +90,8 @@ function NoteBuild({ business, label }: { business: Business; label: string }) {
   );
 }
 
-function OwnComputer({ command }: { command: string }) {
+function OwnComputer({ command }: { command: string | null }) {
+  if (!command) return null;
   return (
     <div className="flex flex-col gap-2">
       <p className="text-ink-soft text-sm">To build it on your computer, run this command.</p>

@@ -8,7 +8,6 @@ import { currentCallerKey } from "@/server/portal/callerKey";
 import { isOwnerOf, portalSite } from "@/server/portal/context";
 import { endPortalSession, requirePortalUser } from "@/server/portal/session";
 import { record } from "@/server/activity";
-import { launchDomainOf } from "@/server/integrations/domain";
 import { businessById } from "@/server/leads/businesses";
 import { launchBlocker, requestPreview } from "@/server/runner/jobs";
 import { clientSite } from "@/server/sites/clientSites";
@@ -64,7 +63,7 @@ export async function approvePreviewAction(form: FormData) {
   const slug = String(form.get("site") ?? "");
   const site = await portalSite(user, slug);
   const lead = site?.businessId && isOwnerOf(site) ? await businessById(site.businessId) : null;
-  if (!lead || launchBlocker(lead) || !launchDomainOf(lead)) redirect("/portal");
+  if (!lead || launchBlocker(lead)) redirect("/portal");
   const { job, created } = await requestPreview(lead, user.email, "The owner approved the preview in their portal.", "launch");
   if (created && job.kind === "launch") await record(user.email, "approved the preview and started the launch", { businessId: lead.id });
   revalidatePath("/portal");

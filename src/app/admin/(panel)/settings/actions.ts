@@ -6,7 +6,7 @@ import { fillTemplate, type TemplateValues } from "@/lib/emailTemplate";
 import { listFromLines, MOST_SEARCHES_PER_NIGHT } from "@/lib/research";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
-import { deliver } from "@/server/mail/outbox";
+import { deliverCold } from "@/server/mail/outbox";
 import { researchSettings, updateResearchSettings } from "@/server/research";
 import { updateCriticSettings } from "@/server/review/criticSettings";
 import { updateRunnerSettings } from "@/server/runner/settings";
@@ -116,7 +116,7 @@ export async function sendTestEmailAction(email: { subject: string; body: string
   const settings = await outreachSettings();
   const values: TemplateValues = { ...TEST_VALUES, sender: settings.senderName, address: settings.mailingAddress || "{address}" };
   try {
-    await deliver((from) => ({ from: { name: settings.senderName, email: from?.email ?? "outbox@dev.localhost" }, to: founder.email, subject: `Test: ${fillTemplate(parsed.data.subject, values)}`, body: fillTemplate(parsed.data.body, values), threadId: null, inReplyTo: null }));
+    await deliverCold((from) => ({ from: { name: settings.senderName, email: from?.email ?? "outbox@dev.localhost" }, to: founder.email, subject: `Test: ${fillTemplate(parsed.data.subject, values)}`, body: fillTemplate(parsed.data.body, values), threadId: null, inReplyTo: null }));
   } catch (error) {
     return { ok: false, message: `Nothing was sent. ${(error as Error).message}` };
   }

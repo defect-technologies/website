@@ -11,7 +11,7 @@ import type { BoardRedraw } from "@/lib/boards";
 import type { RepairNotes } from "@/lib/repairs";
 import type { BotKey, BrandFile, Business, PreviewJob } from "../db/schema";
 import { env } from "../env";
-import { launchDomainOf } from "../integrations/domain";
+import { launchHostOf } from "../integrations/domain";
 import { saveLaunchedSite } from "../sites/clientSites";
 import { closeFlagsOn, raiseFlag } from "../bots/flags";
 import { BotError } from "../bots/http";
@@ -22,6 +22,7 @@ import { choiceForJob, choiceWaitsFor, countBoardsWaiting, newestBoardFor, noteB
 import { inspoForRunner } from "../boards/inspo";
 import { brandFilesFor } from "../leads/brandFiles";
 import { buildBrief } from "../leads/buildCommand";
+import { ensurePriceArm, type PricedLead } from "../leads/priceArm";
 import { welcomeLink } from "../outreach/compose";
 import { updateBusiness } from "../leads/businesses";
 import { BuildName, withBuildName } from "./naming";
@@ -105,7 +106,7 @@ function launchPayload(job: PreviewJob, lead: Business) {
   if (job.kind !== "launch") return {};
   const editorSecret = env.editorSecret();
   if (!editorSecret) throw new BotError(503, "EDITOR_SECRET isn't set on the admin, so a site can't be launched yet.");
-  return { launch: { domain: launchDomainOf(lead) ?? "", editorSecret } };
+  return { launch: { domain: launchHostOf(lead), editorSecret } };
 }
 
 /** Stages at which the owner has been sent their preview. */
@@ -120,7 +121,7 @@ const OWNER_HAS_SEEN: Business["stage"][] = ["sent", "clicked", "replied", "paid
  * site as it is, and `repairNotes` are the founder's notes it pictures before and after. A founder's choice is always
  * built, so its job is never a repair.
  */
-function jobPayload(job: PreviewJob, lead: Business, checkoutUrl: string, files: { brand: BrandFile[]; inspo: Inspo[] }, boards: { on: boolean; choice: BoardChoice | null; redraw: BoardRedraw | null }, repair: { on: boolean; notes: RepairNotes | null }) {
+function jobPayload(job: PreviewJob, lead: PricedLead, checkoutUrl: string, files: { brand: BrandFile[]; inspo: Inspo[] }, boards: { on: boolean; choice: BoardChoice | null; redraw: BoardRedraw | null }, repair: { on: boolean; notes: RepairNotes | null }) {
   return {
     job: { id: job.id, attempt: job.attempts, note: job.note, kind: job.kind },
     ...(job.kind === "preview" && boards.on ? { boards: true } : {}),
@@ -134,7 +135,7 @@ function jobPayload(job: PreviewJob, lead: Business, checkoutUrl: string, files:
       businessName: lead.businessName,
       website: lead.website,
       brief: buildBrief(lead),
-      priceArm: lead.priceArm ?? 59,
+      priceArm: lead.priceArm,
       // The preview the owner has been shown, once one was sent: their notes are changes to it, not a new design.
       ownerPreviewUrl: OWNER_HAS_SEEN.includes(lead.stage) ? lead.previewUrl : "",
       checkoutUrl,
@@ -264,7 +265,7 @@ export async function claimNext(key: BotKey, request: Request) {
   const limits = await limitsNow();
   const job = await claimWork(runnerName, search, limits);
   if (!job) return idle(await whyIdle(limits));
-  const lead = await leadForJob(job);
+  const lead = await ensurePriceArm(await leadForJob(job));
   await record(ACTOR, CLAIMED[job.kind as JobKind], { businessId: lead.id, detail: `${runnerName}, attempt ${job.attempts}` });
   const { boards, repair } = await designAndRepairFor(job, lead);
   // A client who has paid already has their plan, so their previews carry no "Make it live" button.
@@ -416,15 +417,14 @@ async function finishBuilt(job: PreviewJob, lead: Business, body: Done) {
   await tellFoundersPreviewWaits(job, lead, ownerHasOne ? "owner" : held ? "held" : null);
 }
 
-/** The address the site answers on once the owner connects their domain, or the Vercel one until then. */
-function liveAddress(lead: Business, liveUrl: string) {
-  const domain = launchDomainOf(lead);
-  return domain ? `https://${domain}` : liveUrl;
+/** The address the site answers on: the owner's domain once they connect it, or the free defect.tech address. */
+function liveAddress(lead: Business) {
+  return `https://${launchHostOf(lead)}`;
 }
 
 async function finishLaunched(job: PreviewJob, lead: Business, body: Done) {
   if (!body.launch) throw new BotError(400, "A finished launch needs launch: { projectId, liveUrl, records }.");
-  const siteUrl = liveAddress(lead, body.launch.liveUrl);
+  const siteUrl = liveAddress(lead);
   await updateBusiness(lead.id, { vercelProjectId: body.launch.projectId, siteUrl, launchedAt: lead.launchedAt ?? new Date() });
   await closeFlagsOn(lead.id, ["launch"], "Closed itself: the site launched.", ACTOR);
   await saveLaunchedSite({ slug: lead.slug, ownerEmail: lead.ownerEmail || lead.email, url: siteUrl, businessId: lead.id, createdBy: ACTOR });

@@ -1,5 +1,7 @@
 import "server-only";
 import { asClause, fillTemplate, offerSentence, unfilledPlaceholders, type OutreachSettings, type TemplateValues } from "@/lib/emailTemplate";
+import { nameProblem, nameProblemFix } from "@/lib/businessName";
+import { coldSenderFor, type ColdMailbox } from "@/lib/coldSender";
 import { replySubject } from "@/lib/emailLinks";
 import { PREVIEW_DAYS_KEPT } from "@/lib/previewJobs";
 import type { Business } from "../db/schema";
@@ -47,7 +49,7 @@ const TEMPLATE: Record<EmailKind, (settings: OutreachSettings) => string> = {
 
 export const templateFor = (kind: EmailKind, settings: OutreachSettings) => TEMPLATE[kind](settings);
 
-/** A business we found gets the cold email; one that asked us gets the request email. */
+/** Only a business that asked us (the form or an email to hello@) gets the request email; every other lead gets the cold one. */
 export const firstKindFor = (business: Business): EmailKind => (business.source === "request" ? "requested" : "first");
 
 export function composeBody(kind: EmailKind, business: Business, settings: OutreachSettings, problem?: string) {
@@ -60,8 +62,11 @@ export function composeSubject(kind: EmailKind, business: Business, settings: Ou
   return fillTemplate(settings.subject, templateValues(business, settings));
 }
 
-/** Who can't be emailed (opted-out addresses and domains), and which leads' previews the cleanup has deleted. */
-export type SendContext = { blocked: Set<string>; expired: Set<string> };
+/**
+ * Who can't be emailed (opted-out addresses and domains), which leads' previews the cleanup has deleted, and the
+ * connected inboxes a cold email could go out from (null on a laptop with no inbox, where mail is only recorded).
+ */
+export type SendContext = { blocked: Set<string>; expired: Set<string>; mailboxes: ColdMailbox[] | null };
 
 /** fixedByEditing marks what the founder covers by writing the email themselves: the address and the problem line. */
 type Check = { failed: (b: Business, s: OutreachSettings, context: SendContext) => boolean; fix: string; coldOnly?: boolean; fixedByEditing?: boolean };
@@ -90,8 +95,27 @@ type CheckOptions = { kind?: EmailKind; edited?: boolean };
 
 const applies = (check: Check, { kind = "first", edited = false }: CheckOptions) => !(kind === "requested" && check.coldOnly) && !(edited && check.fixedByEditing);
 
+/** Why no inbox may send this cold email, or null when one may. A request email goes from hello@ and needs none. */
+function coldSenderProblem(business: Business, { mailboxes }: SendContext, kind: EmailKind): string | null {
+  if (kind === "requested" || !mailboxes) return null;
+  return coldSenderFor(mailboxes, kind === "follow_up" ? business.mailboxId : null).problem ?? null;
+}
+
+/**
+ * Why the business's name can't go in an email: it is a placeholder, or nobody has vouched for it before the first email.
+ * A follow-up repeats a name already sent, and a founder who writes the email themselves has read the name.
+ */
+export function businessNameProblem(business: Business, { kind = "first", edited = false }: CheckOptions = {}): string | null {
+  const problem = nameProblem(business.businessName, business);
+  if (problem) return nameProblemFix(business.businessName, problem);
+  if (kind === "follow_up" || edited || business.nameConfirmedBy) return null;
+  return `Check that "${business.businessName}" is the business's real name, then confirm it in Details. No build or founder has confirmed it yet.`;
+}
+
 export function failingChecks(business: Business, settings: OutreachSettings, context: SendContext, options: CheckOptions = {}): string[] {
-  return CHECKS.filter((check) => applies(check, options) && check.failed(business, settings, context)).map((check) => check.fix);
+  const failing = CHECKS.filter((check) => applies(check, options) && check.failed(business, settings, context)).map((check) => check.fix);
+  const dynamic = [businessNameProblem(business, options), coldSenderProblem(business, context, options.kind ?? "first")];
+  return [...failing, ...dynamic.filter((problem): problem is string => Boolean(problem))];
 }
 
 export function blockers(business: Business, settings: OutreachSettings, context: SendContext, body: string, options: CheckOptions = {}): string[] {

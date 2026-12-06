@@ -245,9 +245,10 @@ export const ProspectRenames = z.object({
 });
 
 /**
- * Corrects audited businesses' names, and the lead made from one while it's still new (never contacted, so no owner
- * has seen the old name). The lead finder named some businesses after a city or a placeholder ('Los Angeles, CA',
- * 'MySite'); a refreshed audit fixes the name too, but re-auditing would also replace everything else.
+ * Corrects audited businesses' names, and the lead made from one at any stage before its first email (so no owner has
+ * seen the old name). The lead finder named some businesses after a city or a placeholder ('Los Angeles, CA',
+ * 'MySite'); a refreshed audit fixes the name too, but re-auditing would also replace everything else. The new name is
+ * the lead finder's guess, so it waits for a build or a founder to confirm it.
  */
 export async function renameProspects(names: { id: string; businessName: string }[]): Promise<{ prospects: number; leads: number; renamed: { from: string; to: string; businessId: string | null }[] }> {
   const database = await db();
@@ -258,7 +259,11 @@ export async function renameProspects(names: { id: string; businessName: string 
     if (!before || before.name === businessName) continue;
     await database.update(prospects).set({ businessName, updatedAt: new Date() }).where(eq(prospects.id, id));
     if (before.businessId) {
-      const changed = await database.update(businesses).set({ businessName }).where(and(eq(businesses.id, before.businessId), eq(businesses.stage, "new"))).returning({ id: businesses.id });
+      const changed = await database
+        .update(businesses)
+        .set({ businessName, nameConfirmedBy: "", updatedAt: new Date() })
+        .where(and(eq(businesses.id, before.businessId), isNull(businesses.firstSentAt), ne(businesses.businessName, businessName)))
+        .returning({ id: businesses.id });
       leads += changed.length;
     }
     renamed.push({ from: before.name, to: businessName, businessId: before.businessId });

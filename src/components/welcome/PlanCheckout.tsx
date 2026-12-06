@@ -70,8 +70,13 @@ function StripeCheckout({ code, email, publishableKey, onFail }: { code: string;
   );
 }
 
+/** What paying signs them up for, said where they pay: the price, that it renews, and how to stop it. */
+function RenewalTerms({ monthlyPrice }: { monthlyPrice: number }) {
+  return <p className="text-ink-soft text-sm text-pretty">Your plan renews every month at ${monthlyPrice} until you cancel. You can cancel online anytime from your portal.</p>;
+}
+
 /** The account email, then Stripe's checkout form inside the page. A checkout only starts once they continue. */
-export default function PlanCheckout({ code, publishableKey, suggestedEmail }: { code: string; publishableKey: string; suggestedEmail: string }) {
+export default function PlanCheckout({ code, publishableKey, suggestedEmail, monthlyPrice }: { code: string; publishableKey: string; suggestedEmail: string; monthlyPrice: number }) {
   const [email, setEmail] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
@@ -89,6 +94,7 @@ export default function PlanCheckout({ code, publishableKey, suggestedEmail }: {
         </Button>
       </p>
       <StripeCheckout key={email} code={code} email={email} publishableKey={publishableKey} onFail={fail} />
+      <RenewalTerms monthlyPrice={monthlyPrice} />
     </div>
   );
 }

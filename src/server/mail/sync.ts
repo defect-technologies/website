@@ -5,7 +5,8 @@ import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, mailboxes, messages, settings, type Business, type Mailbox } from "../db/schema";
 import { recordUnmatchedEmail } from "../inbound/requests";
-import { advanceStage, updateBusiness } from "../leads/businesses";
+import { advanceStage, optOut, updateBusiness } from "../leads/businesses";
+import { stagesBefore } from "@/lib/stages";
 import { mailSince, MailboxNeedsReconnect, type IncomingEmail } from "./gmail";
 import { SHARED_MAIL_DOMAINS } from "../leads/contactKeys";
 import { domainOf } from "./mime";
@@ -19,10 +20,11 @@ export function looksLikeOptOut(body: string) {
   return OPT_OUT_WORDS.test(body.slice(0, 400));
 }
 
-type Lead = Pick<Business, "id" | "email" | "ownerEmail" | "website" | "stage" | "repliedAt" | "lastContactAt">;
+type Lead = Pick<Business, "id" | "email" | "ownerEmail" | "website" | "placeId" | "stage" | "repliedAt" | "lastContactAt">;
 const leadColumns = {
   id: businesses.id,
   email: businesses.email,
+  placeId: businesses.placeId,
   ownerEmail: businesses.ownerEmail,
   website: businesses.website,
   stage: businesses.stage,
@@ -88,8 +90,18 @@ async function store(mailbox: Mailbox, email: IncomingEmail, business: Lead, dir
   return inserted.length > 0;
 }
 
+/** A paying client who writes "unsubscribe" means the monthly report, not their plan, so only a prospect opts out this way. */
+const canOptOutByReply = (business: Lead) => stagesBefore("paid").includes(business.stage);
+
+/** "No thanks" ends it: the business and the address they wrote from go on the do-not-contact list, as the bots' opt-out does. */
+async function optOutByReply(business: Lead, email: IncomingEmail) {
+  await optOut(business, `Replied "${email.body.slice(0, 80).trim()}"`, [{ email: email.from }]);
+  await record("mail sync", "opted out by reply", { businessId: business.id, detail: email.from });
+}
+
 async function noteReply(business: Lead, email: IncomingEmail) {
   await updateBusiness(business.id, { repliedAt: business.repliedAt ?? email.at, lastContactAt: email.at });
+  if (looksLikeOptOut(email.body) && canOptOutByReply(business)) return optOutByReply(business, email);
   await advanceStage(business.id, "replied");
   const detail = looksLikeOptOut(email.body) ? "looks like an opt-out" : email.from;
   await record("mail sync", "reply received", { businessId: business.id, detail });

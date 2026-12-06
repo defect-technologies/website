@@ -3,7 +3,6 @@ import { SignJWT } from "jose";
 import { z } from "zod";
 import { env } from "../env";
 import type { BotKey, Business, PreviewJob } from "../db/schema";
-import { launchDomainOf } from "../integrations/domain";
 import { billingPortalLink } from "../integrations/stripe";
 import { latestJob, launchBlocker, requestPreview } from "../runner/jobs";
 import { actorOf, BotError } from "./http";
@@ -34,13 +33,12 @@ export async function requestCorrections(key: BotKey, id: string, body: z.infer<
   return { ok: true, jobId: job.id, alreadyRunning: !created, status: job.status };
 }
 
-/** POST /leads/:id/launch: puts a paid client's site live on its own project, at the domain on file. */
+/** POST /leads/:id/launch: puts a paid client's site live on its own project, at their domain or else its free defect.tech address. */
 export async function requestLaunch(key: BotKey, id: string) {
   requireBot(key, ["onboarding"], "launch sites");
   const lead = await ownedLead(key, id);
   const blocker = launchBlocker(lead);
   if (blocker) throw new BotError(409, blocker);
-  if (!launchDomainOf(lead)) throw new BotError(409, "This lead has no website address on file to launch at. Flag it for a founder.");
   const { job, created } = await requestPreview(lead, actorOf(key), "", "launch");
   if (job.kind !== "launch") throw new BotError(409, "A build for this lead is still running. Launch once it's done.");
   return { ok: true, jobId: job.id, alreadyRunning: !created, status: job.status };

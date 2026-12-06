@@ -50,16 +50,17 @@ const HOUR = 60 * 60;
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 const realFetch = globalThis.fetch;
 let stripeRequests: { url: URL; signal: AbortSignal | null | undefined }[] = [];
-let checkoutPages: { id: string; created: number; reference: string }[][] = [];
+type Checkout = { id: string; created: number; reference: string; completed?: number };
+let checkoutPages: Checkout[][] = [];
 
-function session({ id, created, reference }: { id: string; created: number; reference: string }) {
+function session({ id, created, reference, completed }: Checkout) {
   return {
     id,
     created,
     status: "complete",
     client_reference_id: reference,
     customer: "cus_1",
-    subscription: "sub_1",
+    subscription: completed ? { id: "sub_1", created: completed } : "sub_1",
     amount_total: 5900,
     customer_details: { email: "owner@example.com" },
   };
@@ -88,7 +89,8 @@ async function addLead(fields: Partial<typeof schema.businesses.$inferInsert> = 
 const leadNow = (id: string) => database.select().from(schema.businesses).where(eq(schema.businesses.id, id)).then((rows) => rows[0]!);
 const portalsOf = (id: string) => database.select().from(schema.clientSites).where(eq(schema.clientSites.businessId, id));
 const welcomesOf = (id: string) => database.select().from(schema.messages).where(eq(schema.messages.businessId, id));
-const flagsRaised = () => database.select().from(schema.activity).where(eq(schema.activity.priority, "urgent"));
+const flagsRaised = () => database.select().from(schema.flags).where(eq(schema.flags.priority, "urgent"));
+const flagsOn = (id: string) => database.select().from(schema.flags).where(eq(schema.flags.businessId, id));
 const longAgo = () => new Date(Date.now() - 60 * 60 * 1000);
 
 before(async () => {
@@ -108,6 +110,7 @@ beforeEach(async () => {
   welcomeFailure = null;
   welcomesSent = 0;
   await database.delete(schema.activity);
+  await database.delete(schema.flags);
   await database.delete(schema.messages);
   await database.delete(schema.clientSites);
   await database.delete(schema.settings);
@@ -127,6 +130,17 @@ describe("syncPayments", () => {
     assert.equal(paid.stage, "paid");
     assert.equal((await portalsOf(lead.id)).length, 1);
     assert.equal((await welcomesOf(lead.id)).length, 1);
+  });
+
+  it("puts the plan's price, its monthly renewal and how to cancel in the welcome email", async () => {
+    const lead = await addLead({ priceArm: 79 });
+    checkoutPages = [[{ id: "cs_1", created: nowSeconds(), reference: lead.id }]];
+
+    await syncPayments();
+
+    const [welcome] = await welcomesOf(lead.id);
+    assert.match(welcome.body, /\$79 a month and renews every month until you cancel/);
+    assert.match(welcome.body, /cancel online anytime from Billing in your portal: \S+\/portal\/billing/);
   });
 
   it("reads every page of completed checkouts before moving on", async () => {
@@ -181,6 +195,46 @@ describe("syncPayments", () => {
       (database as { update: unknown }).update = realUpdate;
     }
     assert.ok((await leadNow(fine.id)).paidAt);
+  });
+});
+
+describe("telling the founders about money", () => {
+  it("marks the payment at the moment Stripe completed the checkout, not when it opened", async () => {
+    const lead = await addLead();
+    const opened = nowSeconds() - 3 * HOUR;
+    const completed = nowSeconds() - HOUR;
+    checkoutPages = [[{ id: "cs_1", created: opened, reference: lead.id, completed }]];
+
+    await syncPayments();
+
+    assert.equal((await leadNow(lead.id)).paidAt?.getTime(), completed * 1000);
+    const listing = stripeRequests.find((request) => request.url.pathname === "/v1/checkout/sessions");
+    assert.equal(listing?.url.searchParams.get("expand[]"), "data.subscription");
+  });
+
+  it("opens a card for every payment", async () => {
+    const lead = await addLead();
+    checkoutPages = [[{ id: "cs_1", created: nowSeconds(), reference: lead.id }]];
+
+    await syncPayments();
+
+    const [card] = await flagsOn(lead.id);
+    assert.equal(card.topic, "billing");
+    assert.match(card.headline, /signed up at \$59\/month/);
+  });
+
+  it("flags a client who paid more than two business days ago and isn't live, once", async () => {
+    const late = await addLead({ paidAt: new Date(Date.now() - 6 * 24 * HOUR * 1000), stage: "paid", updatedAt: longAgo() });
+    const onTime = await addLead({ paidAt: new Date(Date.now() - 2 * HOUR * 1000), stage: "paid", updatedAt: longAgo() });
+    checkoutPages = [[]];
+
+    await syncPayments();
+    await database.update(schema.flags).set({ status: "closed" });
+    await syncPayments();
+
+    const cards = await flagsOn(late.id);
+    assert.equal(cards.filter((card) => /isn't live yet/.test(card.headline)).length, 1);
+    assert.equal((await flagsOn(onTime.id)).filter((card) => /isn't live yet/.test(card.headline)).length, 0);
   });
 });
 
