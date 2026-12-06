@@ -2,9 +2,10 @@ export type Typeface = "display" | "script";
 export type Speaker = "studio" | "you";
 
 /** Shared by the site and by the script that bakes the paintings, so both set the text identically. */
-export const TYPEFACES: Record<Typeface, { family: string; weight: number; lineHeight: number }> = {
-  display: { family: "Big Shoulders", weight: 900, lineHeight: 0.92 },
-  script: { family: "Dr Sugiyama", weight: 400, lineHeight: 1.25 },
+/** `descenderOverflow` is how far, in ems, a g, j, p, q or y reaches below the line box at that line height. */
+export const TYPEFACES: Record<Typeface, { family: string; weight: number; lineHeight: number; descenderOverflow: number }> = {
+  display: { family: "Big Shoulders", weight: 900, lineHeight: 0.92, descenderOverflow: 0.15 },
+  script: { family: "Dr Sugiyama", weight: 400, lineHeight: 1.25, descenderOverflow: 0.11 },
 };
 
 export type Headline = {
@@ -19,7 +20,8 @@ export type Headline = {
 
 /** How far a painting overhangs its text, in ems: a band reaches well past it, bare letters only by their ragged edges. */
 export function paintReach(headline: Headline) {
-  return headline.band ? { x: 0.45, y: 0.5 } : { x: 0.08, y: 0.1 };
+  const reach = headline.band ? { x: 0.45, y: 0.5 } : { x: 0.08, y: 0.1 };
+  return { x: reach.x, top: reach.y, bottom: reach.y + TYPEFACES[headline.typeface].descenderOverflow };
 }
 
 const INK = "#17161a";

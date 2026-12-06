@@ -61,7 +61,7 @@ export default function PaintedHeadline({ headline, as: Element = "p", className
       <span
         aria-hidden="true"
         className="pointer-events-none absolute"
-        style={{ inset: `-${reach.y}em -${reach.x}em` }}
+        style={{ inset: `-${reach.top}em -${reach.x}em -${reach.bottom}em` }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- drawn into a canvas by the knife, so it must be the original file */}
         <img

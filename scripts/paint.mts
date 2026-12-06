@@ -66,7 +66,7 @@ function headlineHtml(headline: Headline): string {
   const lines = headline.lines.map(escapeHtml).join("<br>");
   return `<!doctype html><html><head><link rel="stylesheet" href="${FONTS_CSS}"></head>
 <body style="margin:0;background:transparent">
-<div id="text" style="display:inline-block;white-space:pre;font-family:'${face.family}';font-weight:${face.weight};font-optical-sizing:none;font-size:${size}px;line-height:${face.lineHeight};color:${headline.ink};padding:${reach.y}em ${reach.x}em">${lines}</div>
+<div id="text" style="display:inline-block;white-space:pre;font-family:'${face.family}';font-weight:${face.weight};font-optical-sizing:none;font-size:${size}px;line-height:${face.lineHeight};color:${headline.ink};padding:${reach.top}em ${reach.x}em ${reach.bottom}em">${lines}</div>
 </body></html>`;
 }
 
@@ -164,9 +164,19 @@ async function writeDripLayers(headline: Headline, band: string[], raster: Raste
   await writeWebp(`${OUT_DIR}/${headline.id}-drips.webp`, dripLayer(wet, dry, raster.width, raster.height), raster.width, raster.height);
 }
 
+/** Ink on the raster's edge means the text box cut a letter off, so the painting would show a flat-bottomed g. */
+function assertNothingCut(headline: Headline, raster: Raster) {
+  const inkAt = (x: number, y: number) => raster.rgba[(y * raster.width + x) * 4 + 3] > 0;
+  const columns = Array.from({ length: raster.width }, (_, x) => x);
+  const rows = Array.from({ length: raster.height }, (_, y) => y);
+  const cut = columns.some((x) => inkAt(x, 0) || inkAt(x, raster.height - 1)) || rows.some((y) => inkAt(0, y) || inkAt(raster.width - 1, y));
+  if (cut) throw new Error(`${headline.id}: a letter touches the edge of its text box. Raise its typeface's descenderOverflow or paintReach.`);
+}
+
 async function paintHeadline(page: Page, headline: Headline) {
   await page.setContent(headlineHtml(headline), { waitUntil: "networkidle" });
   const raster = await screenshotRaw(page, "#text", true);
+  assertNothingCut(headline, raster);
   const rgba = headline.band ? paintBand(headline, headline.band, raster) : paintBareLetters(headline, raster);
   await writeWebp(`${OUT_DIR}/${headline.id}.webp`, rgba, raster.width, raster.height);
   if (headline.band) await writeDripLayers(headline, headline.band, raster, rgba);
