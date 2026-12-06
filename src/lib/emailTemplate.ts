@@ -26,6 +26,16 @@ const NAMED_BUILDERS = ["WordPress", "Wix", "Squarespace"];
 /** Without their builder, the email names the two that most small-business sites we see are on. */
 const UNKNOWN_BUILDERS = "Wix and Squarespace";
 const NO_BUILDER = /^(|custom|unknown|custom or unknown|none|no website)$/i;
+const AI_BUILDER_PREFIX = /^AI builder:\s*/;
+/** "GoDaddy" or "Square Online". The site audit's other labels describe a site instead: "AI-written (chatbot)", "Directory listing (yelp.com)". */
+const PRODUCT_NAME = /^[A-Z][\w.]*( [A-Z][\w.]*)*$/;
+
+function ownBuilder(platform: string): string {
+  const name = platform.trim().replace(AI_BUILDER_PREFIX, "");
+  const known = NAMED_BUILDERS.find((builder) => builder.toLowerCase() === name.toLowerCase());
+  if (known) return known;
+  return NO_BUILDER.test(name) || !PRODUCT_NAME.test(name) ? "" : name;
+}
 
 function listed(names: string[]): string {
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
@@ -33,10 +43,9 @@ function listed(names: string[]): string {
 
 /** The builders a cold email names, theirs first: a Wix site reads "Wix, WordPress and Squarespace". */
 export function buildersPhrase(platform: string): string {
-  const own = platform.trim();
-  if (NO_BUILDER.test(own)) return UNKNOWN_BUILDERS;
-  const known = NAMED_BUILDERS.find((name) => name.toLowerCase() === own.toLowerCase());
-  return listed([known ?? own, ...NAMED_BUILDERS.filter((name) => name !== known)]);
+  const own = ownBuilder(platform);
+  if (!own) return UNKNOWN_BUILDERS;
+  return listed([own, ...NAMED_BUILDERS.filter((name) => name !== own)]);
 }
 
 export type TemplateValues = Record<Placeholder, string>;

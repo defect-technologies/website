@@ -12,8 +12,18 @@ test("another builder goes first, ahead of the three", () => {
   assert.equal(buildersPhrase("GoDaddy"), "GoDaddy, WordPress, Wix and Squarespace");
 });
 
+test("an AI builder is named without the site audit's prefix", () => {
+  assert.equal(buildersPhrase("AI builder: Lovable"), "Lovable, WordPress, Wix and Squarespace");
+});
+
 test("without a known builder the email names Wix and Squarespace", () => {
   for (const platform of ["", "Custom or unknown", "unknown", "None"]) assert.equal(buildersPhrase(platform), "Wix and Squarespace");
+});
+
+test("a label describing the site is not named as a builder", () => {
+  for (const platform of ["AI-written (chatbot)", "AI-written or free host (github.io)", "Directory listing (yelp.com)"]) {
+    assert.equal(buildersPhrase(platform), "Wix and Squarespace");
+  }
 });
 
 test("the placeholder fills in a sentence", () => {

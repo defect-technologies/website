@@ -75,7 +75,7 @@ const WORDMARK_SIZE: CSSProperties = { fontSize: "clamp(4rem, 21vw, 12rem)" };
 /** The whole conversation at once, for readers who asked for less motion. */
 function StillStage() {
   return (
-    <section className="flex flex-col items-center gap-[14vh] px-4 py-[16vh]">
+    <section className="flex flex-col items-center gap-[14vh] overflow-x-clip px-4 py-[16vh]">
       <WordmarkFlourish shown={EVERYTHING.wordmarkShown} makeRoom>
         <PaintedHeadline as="h1" headline={WORDMARK} shown={EVERYTHING.wordmarkShown} style={WORDMARK_SIZE} />
       </WordmarkFlourish>

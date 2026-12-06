@@ -20,7 +20,7 @@ export default function StartPage() {
     <>
       <SiteNav page="start" />
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-12 px-4 pt-32 pb-[16vh] sm:px-8">
-        <PaintedHeadline as="h1" headline={QUESTION} style={{ fontSize: "clamp(2.5rem, 8vw, 6.5rem)" }} />
+        <PaintedHeadline as="h1" headline={QUESTION} style={{ fontSize: "clamp(min(2.5rem, 11vw), 8vw, 6.5rem)" }} />
         <RequestForm />
       </main>
       <SiteFooter />
