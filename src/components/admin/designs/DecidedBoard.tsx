@@ -1,6 +1,7 @@
 import { Card, Notice, When } from "@/components/admin/ui";
 import { type BoardOption, CLEARED, isRedrawn, revisedLetter, verdictOf } from "@/lib/boards";
 import type { BoardWithLead, revisionOf } from "@/server/boards/store";
+import NoteOutcome from "./NoteOutcome";
 import { BoardPicture, Letter, OptionFacts, Reach } from "./parts";
 
 /** What was decided about the board, in a sentence: an option chosen, or all three turned down. */
@@ -43,12 +44,7 @@ export function Decided({ board, by }: { board: BoardWithLead; by: string }) {
   return (
     <div className="flex flex-col gap-6">
       <Decision board={board} by={by} />
-      {board.feedback && (
-        <Card className="flex flex-col gap-2 p-5">
-          <h2 className="text-lg font-semibold">What they asked to change</h2>
-          <p className="max-w-prose text-pretty whitespace-pre-line">{board.feedback}</p>
-        </Card>
-      )}
+      {decided && <NoteOutcome feedback={board.feedback} reading={board.reading} context={{ verdict: decided.verdict, options: board.options, letter: decided.letter ?? "" }} />}
       <ul className="grid gap-5 lg:grid-cols-3">
         {board.options.map((option: BoardOption) => (
           <li key={option.letter} className={`bg-surface shadow-card flex flex-col gap-4 rounded-2xl p-3 ${option.letter === marked ? "ring-good ring-2" : "opacity-70"}`}>

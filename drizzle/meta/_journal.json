@@ -232,6 +232,13 @@
       "when": 1795998292859,
       "tag": "0032_preview_liveness",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796678806496,
+      "tag": "0033_design_note_reading",
+      "breakpoints": true
     }
   ]
 }

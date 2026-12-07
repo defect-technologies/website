@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or } from "drizzle-orm";
 import { cache } from "react";
 import { BOARD_LETTERS, type BoardDecision, type BoardLetter, type BoardOption, type BoardPick, type BoardRedraw, CLEARED, isRedrawn, redrawnMark, REPLACED, revisedLetter, revisingMark, UNJUDGED, verdictOf } from "@/lib/boards";
+import type { NoteReading } from "@/lib/noteReading";
 import { founderNote } from "@/lib/previewJobs";
 import { db } from "../db/client";
 import { businesses, designBoards, previewJobs, type DesignBoard } from "../db/schema";
@@ -246,7 +247,12 @@ export async function revisionOf(board: Pick<DesignBoard, "businessId" | "create
   return option ? { option, feedback: earlier!.feedback } : null;
 }
 
-export type BoardChoice = { letter: BoardLetter; feedback: string; by: string };
+/** Keeps what a decision's note asks for, read once it was made. */
+export async function saveReading(id: string, reading: NoteReading | null): Promise<void> {
+  if (reading) await (await db()).update(designBoards).set({ reading }).where(eq(designBoards.id, id));
+}
+
+export type BoardChoice = { letter: BoardLetter; feedback: string; by: string; reading: NoteReading | null };
 
 /** The lead's newest decided board that no other job has built from: what a build job for it is held to. */
 async function unbuiltDecision(businessId: string, jobId: string): Promise<DesignBoard | null> {
@@ -272,7 +278,7 @@ export async function choiceForJob(businessId: string, jobId: string): Promise<B
   const board = await unbuiltDecision(businessId, jobId);
   if (!board || !isLetter(board.chosenLetter)) return null;
   if (!board.builtJobId) await (await db()).update(designBoards).set({ builtJobId: jobId }).where(eq(designBoards.id, board.id));
-  return { letter: board.chosenLetter, feedback: board.feedback, by: (await deciders())(board.chosenBy ?? "").name };
+  return { letter: board.chosenLetter, feedback: board.feedback, by: (await deciders())(board.chosenBy ?? "").name, reading: board.reading ?? null };
 }
 
 /** The lead's newest boards, decided or not. */
