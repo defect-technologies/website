@@ -5,6 +5,7 @@ import { BOTS, FLAG_STATUSES } from "../../lib/bots";
 import type { CriticKind, CriticNote, CriticTarget } from "../../lib/critics";
 import type { SavedDraft } from "../../lib/emailDraft";
 import type { Fixer, FlagNeeds, FlagTopic } from "../../lib/flags";
+import type { FontRole, NoteReading } from "../../lib/noteReading";
 import type { InboundKind, InboundSource, InboundStatus } from "../../lib/inbound";
 import type { ReviewNote, ReviewVerdict } from "../../lib/review";
 import { ACTIVE_JOB_STATUSES, PREVIEW_JOB_STATUSES } from "../../lib/previewJobs";
@@ -561,6 +562,8 @@ export const designBoards = pgTable(
     pick: jsonb("pick").$type<BoardPick>(),
     chosenLetter: text("chosen_letter"),
     feedback: text("feedback").notNull().default(""),
+    /** What the note asks for, item by item, read when the decision was made (lib/noteReading.ts). */
+    reading: jsonb("reading").$type<NoteReading>(),
     chosenBy: text("chosen_by"),
     chosenAt: timestamp("chosen_at", { withTimezone: true }),
     /** The job that builds the site from the choice, once the runner has claimed it. */
@@ -568,6 +571,26 @@ export const designBoards = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("design_boards_business").on(table.businessId, table.createdAt), index("design_boards_waiting").on(table.chosenAt, table.createdAt), uniqueIndex("design_boards_job").on(table.jobId)],
+);
+
+/**
+ * Fonts a founder or designer banned while deciding on designs: no design draws them again, and verify fails a site
+ * that uses one. site-kit reads them from each site's lead/font-bans.json, which the runner writes.
+ */
+export const fontBans = pgTable(
+  "font_bans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    family: text("family").notNull(),
+    /** The role it is banned in; null bans it in every role. */
+    role: text("role").$type<FontRole>(),
+    /** The words that banned it. */
+    words: text("words").notNull(),
+    by: text("by").notNull(),
+    boardId: uuid("board_id").references(() => designBoards.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("font_bans_family_role").on(sql`lower(${table.family})`, sql`coalesce(${table.role}, '')`)],
 );
 
 /**
@@ -750,6 +773,7 @@ export type InspoPhoto = typeof inspoPhotos.$inferSelect;
 export type PreviewReview = typeof previewReviews.$inferSelect;
 export type TasteLesson = typeof tasteLessons.$inferSelect;
 export type DesignBoard = typeof designBoards.$inferSelect;
+export type FontBan = typeof fontBans.$inferSelect;
 export type Designer = typeof designers.$inferSelect;
 export type DesignerClaim = typeof designerClaims.$inferSelect;
 export type DesignerPayment = typeof designerPayments.$inferSelect;

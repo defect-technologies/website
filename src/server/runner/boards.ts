@@ -6,7 +6,9 @@ import { designsWaitEmail } from "@/lib/turnEmails";
 import { record } from "../activity";
 import { BotError } from "../bots/http";
 import { isBoardPicture, MAX_PICTURE_BYTES, pictureName, storeBoardPicture } from "../boards/pictures";
+import { fontBanFile } from "../boards/fontBans";
 import { decisions, newestBoards, saveBoards } from "../boards/store";
+import { deciders } from "../designers/people";
 import type { PreviewJob } from "../db/schema";
 import { isActive, jobById, leadForJob, updateJob } from "./jobs";
 import { BuildName, withBuildName } from "./naming";
@@ -83,10 +85,12 @@ export async function reportBoards(id: string, body: z.infer<typeof BoardsBody>)
 
 /**
  * GET /api/runner/boards: what the founders' choices so far teach the next build. `preferences` leans site-kit's draw
- * (lead/board-preferences.json), and `markdown` is what the option writer reads (lead/board-lessons.md).
+ * (lead/board-preferences.json), `markdown` is what the option writer reads (lead/board-lessons.md), and `fontBans` are
+ * the fonts founders and designers banned (lead/font-bans.json, which site-kit's font draw and verify read).
  */
 export async function boardMemory() {
-  const [decided, recent] = await Promise.all([decisions(), newestBoards(RECENT_COMPOSITION_BOARDS)]);
+  const [decided, recent, deciderOf] = await Promise.all([decisions(), newestBoards(RECENT_COMPOSITION_BOARDS), deciders()]);
   const compositions = recentCompositionsMarkdown(recent.map((board) => ({ business: board.businessName, options: board.options })));
-  return { preferences: boardPreferences(decided), markdown: boardLessonsMarkdown(decided), compositions, agreement: pickAgreement(decided), decided: decided.length };
+  const fontBans = await fontBanFile((email) => deciderOf(email).name);
+  return { preferences: boardPreferences(decided), markdown: boardLessonsMarkdown(decided), compositions, fontBans, agreement: pickAgreement(decided), decided: decided.length };
 }

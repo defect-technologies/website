@@ -111,8 +111,8 @@ test("the first founder's choice stands, queues nothing by itself, and is carrie
   const [lead] = await database.select().from(businesses).where(eq(businesses.id, waiting.businessId));
   await requestPreview(lead, "boris.nezlobin@gmail.com");
   const build = (await claimNextJob("runner-1"))!;
-  assert.deepEqual(await store.choiceForJob(lead.id, build.id), { letter: "c", feedback: "Quieter orange.", by: "Boris" });
-  assert.deepEqual(await store.choiceForJob(lead.id, build.id), { letter: "c", feedback: "Quieter orange.", by: "Boris" }, "the same job, cut off and claimed again");
+  assert.deepEqual(await store.choiceForJob(lead.id, build.id), { letter: "c", feedback: "Quieter orange.", by: "Boris", reading: null });
+  assert.deepEqual(await store.choiceForJob(lead.id, build.id), { letter: "c", feedback: "Quieter orange.", by: "Boris", reading: null }, "the same job, cut off and claimed again");
   assert.equal(await store.choiceForJob(lead.id, "11111111-1111-1111-1111-111111111111"), null, "a later rebuild does not carry the choice again");
 });
 
@@ -185,14 +185,14 @@ test("the job that builds a founder's choice carries the note of the job that ma
   const build = await claimed(lead, await store.noteBehindBoards(board));
   assert.equal(build.job.note, "Start a new design.\nUse their red.");
   assert.equal(build.boards, true);
-  assert.deepEqual(build.board, { letter: "b", feedback: "", by: "Brendan" });
+  assert.deepEqual(build.board, { letter: "b", feedback: "", by: "Brendan", reading: null });
   await finish(build.job.id);
 
   await store.chooseBoard((await boardFromNotedPreview(lead)).id, "a", "", "brendan@g.studio");
   const chosen = await claimed(lead, "On / at phone width, the <h1>: too large.");
   assert.equal(chosen.boards, true, "a choice is always built, also with a note about the preview");
   assert.equal(chosen.repair, undefined, "so its job is not a repair");
-  assert.deepEqual(chosen.board, { letter: "a", feedback: "", by: "Brendan" });
+  assert.deepEqual(chosen.board, { letter: "a", feedback: "", by: "Brendan", reading: null });
   await finish(chosen.job.id);
 });
 
