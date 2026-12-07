@@ -10,9 +10,9 @@ export function Card({ className = "", ...rest }: HTMLAttributes<HTMLDivElement>
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <h1 className="font-display text-5xl leading-none font-black">{title}</h1>
-      {children && <div className="flex flex-wrap items-center gap-3">{children}</div>}
+    <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+      <h1 className="font-display min-w-0 text-5xl leading-none font-black text-balance wrap-break-word lg:flex-1">{title}</h1>
+      {children && <div className="flex flex-wrap items-center gap-3 lg:shrink-0 lg:flex-nowrap">{children}</div>}
     </header>
   );
 }
