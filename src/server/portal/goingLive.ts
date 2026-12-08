@@ -1,13 +1,13 @@
 import "server-only";
 import { ACTIVE_JOB_STATUSES, type PreviewJobStatus } from "@/lib/previewJobs";
+import type { LaunchRecord } from "@/lib/launchRecords";
 import { buildAndLaunchState } from "../bots/sites";
 import { domainFacts, launchDomainOf } from "../integrations/domain";
+import { pendingOneClick, type OneClick } from "../integrations/oneClickDns";
 import { businessById } from "../leads/businesses";
 import type { PortalSite } from "../sites/clientSites";
 
 export type StepState = "done" | "current" | "waiting";
-
-export type DnsRecord = { host: string; type: string; name: string; value: string };
 
 /** Where a new client's website stands, step by step, and what the owner can do at each. */
 export type GoingLive = {
@@ -16,7 +16,9 @@ export type GoingLive = {
   dnsHost: string | null;
   makingChanges: boolean;
   liveUrl: string;
-  records: DnsRecord[];
+  records: LaunchRecord[];
+  /** The DNS provider where the owner can approve the records in one step, or null when they add them by hand. */
+  oneClickAt: string | null;
   launchFailed: boolean;
   steps: { changes: StepState; live: StepState; domain: StepState };
 };
@@ -35,13 +37,27 @@ function stepsFor(launch: LaunchState, domain: string | null): GoingLive["steps"
   };
 }
 
-/** The launch checklist is the owner's: editors never see it. */
-export async function goingLiveFor(site: PortalSite): Promise<GoingLive | null> {
+/** An owner's lead with its builds, launch, domain and one-click route. Editors never get it. */
+async function launchOf(site: PortalSite) {
   if (site.role !== "owner") return null;
   const lead = site.businessId ? await businessById(site.businessId) : null;
   if (!lead) return null;
   const domain = launchDomainOf(lead);
   const [{ previewBuild, launch }, facts] = await Promise.all([buildAndLaunchState(lead), domainFacts(lead.website).catch(() => null)]);
+  const oneClick = await pendingOneClick(domain, facts?.dnsHost ?? null, launch);
+  return { lead, domain, previewBuild, launch, facts, oneClick };
+}
+
+/** Where the owner approves their domain's records in one step, if their DNS provider offers it. */
+export async function oneClickForSite(site: PortalSite): Promise<OneClick | null> {
+  return (await launchOf(site))?.oneClick ?? null;
+}
+
+/** The launch checklist is the owner's: editors never see it. */
+export async function goingLiveFor(site: PortalSite): Promise<GoingLive | null> {
+  const state = await launchOf(site);
+  if (!state) return null;
+  const { lead, domain, previewBuild, launch, facts, oneClick } = state;
   return {
     previewUrl: lead.previewUrl,
     domain,
@@ -49,6 +65,7 @@ export async function goingLiveFor(site: PortalSite): Promise<GoingLive | null> 
     makingChanges: isActive(previewBuild?.status),
     liveUrl: launch?.liveUrl ?? "",
     records: launch?.records ?? [],
+    oneClickAt: oneClick?.provider ?? null,
     launchFailed: launch?.status === "failed",
     steps: stepsFor(launch, domain),
   };

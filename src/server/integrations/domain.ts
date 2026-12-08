@@ -45,7 +45,7 @@ export function domainOf(website: string) {
   }
 }
 
-async function fetchJson(url: string, accept: string) {
+export async function fetchJson(url: string, accept = "application/json") {
   try {
     const response = await fetch(url, { headers: { accept, "user-agent": "defect.tech-admin/1.0 (+https://defect.tech)" }, signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS), cache: "no-store" });
     return response.ok ? await response.json() : null;
@@ -54,10 +54,17 @@ async function fetchJson(url: string, accept: string) {
   }
 }
 
-async function nameserversOf(domain: string): Promise<string[]> {
-  const answer = await fetchJson(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=NS`, "application/dns-json");
+const RECORD_TYPES = { NS: 2, TXT: 16 } as const;
+
+/** The data of a name's public records of one type, without trailing dots or TXT quotes. */
+export async function publicRecords(name: string, type: keyof typeof RECORD_TYPES): Promise<string[]> {
+  const answer = await fetchJson(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${type}`, "application/dns-json");
   const records: { type: number; data: string }[] = answer?.Answer ?? [];
-  return records.filter((record) => record.type === 2).map((record) => record.data.replace(/\.$/, "").toLowerCase());
+  return records.filter((record) => record.type === RECORD_TYPES[type]).map((record) => record.data.replace(/\.$/, "").replace(/^"|"$/g, ""));
+}
+
+async function nameserversOf(domain: string): Promise<string[]> {
+  return (await publicRecords(domain, "NS")).map((nameserver) => nameserver.toLowerCase());
 }
 
 type RdapEntity = { roles?: string[]; vcardArray?: [string, [string, unknown, string, string][]] };
