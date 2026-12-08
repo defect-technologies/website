@@ -6,6 +6,7 @@ import { z } from "zod";
 import { emailPortalLink, safeNext, setPassword, signInWithLink, signInWithPassword, type PasswordChange } from "@/server/portal/accounts";
 import { currentCallerKey } from "@/server/portal/callerKey";
 import { isOwnerOf, portalSite } from "@/server/portal/context";
+import { oneClickForSite } from "@/server/portal/goingLive";
 import { endPortalSession, requirePortalUser } from "@/server/portal/session";
 import { record } from "@/server/activity";
 import { businessById } from "@/server/leads/businesses";
@@ -68,6 +69,16 @@ export async function approvePreviewAction(form: FormData) {
   if (created && job.kind === "launch") await record(user.email, "approved the preview and started the launch", { businessId: lead.id });
   revalidatePath("/portal");
   redirect(`/portal?site=${encodeURIComponent(slug)}`);
+}
+
+/** Sends the owner to their DNS provider to approve the launch's records. The site comes back as the callback's state. */
+export async function connectDomainAction(form: FormData) {
+  const user = await requirePortalUser();
+  const slug = String(form.get("site") ?? "");
+  const site = await portalSite(user, slug);
+  const oneClick = site && isOwnerOf(site) ? await oneClickForSite(site) : null;
+  if (oneClick) await record(user.email, `went to ${oneClick.provider} to connect their domain`, { businessId: site?.businessId ?? null });
+  redirect(oneClick ? await oneClick.url(slug) : `/portal?site=${encodeURIComponent(slug)}`);
 }
 
 const accountPage = (slug: string, result: string) => `/portal/account?site=${encodeURIComponent(slug)}&editors=${result}`;

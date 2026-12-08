@@ -7,7 +7,8 @@ import { record } from "../activity";
 import { db } from "../db/client";
 import { activity, businesses, messages, type Business, type BotKey } from "../db/schema";
 import { businessById, optOut, updateBusiness } from "../leads/businesses";
-import { domainFacts } from "../integrations/domain";
+import { domainFacts, launchDomainOf } from "../integrations/domain";
+import { pendingOneClick } from "../integrations/oneClickDns";
 import { BOT_READ_FRESH_MS, syncMailIfStale } from "../mail/sync";
 import { callLink, previewLink, welcomeLink } from "../outreach/compose";
 import { actorOf, BotError } from "./http";
@@ -125,8 +126,9 @@ export async function leadDetail(key: BotKey, id: string) {
   ]);
   const notes = history.filter((entry) => NOTE_ACTIONS.includes(entry.action)).map(({ at, actor, action, detail }) => ({ at, by: actor, handoff: action === "handoff note", text: detail }));
   const builds = await buildAndLaunchState(lead);
-  const editors = await editorEmailsOfBusiness(lead.id);
-  return { lead: { ...leadView(lead), editorEmails: editors }, domain, ...builds, messages: thread, notes, activity: history.map(({ at, actor, action, detail }) => ({ at, actor, action, detail })) };
+  const [editors, oneClick] = await Promise.all([editorEmailsOfBusiness(lead.id), pendingOneClick(launchDomainOf(lead), domain?.dnsHost ?? null, builds.launch)]);
+  const launch = builds.launch && { ...builds.launch, oneClickAt: oneClick?.provider ?? null };
+  return { lead: { ...leadView(lead), editorEmails: editors }, domain, ...builds, launch, messages: thread, notes, activity: history.map(({ at, actor, action, detail }) => ({ at, actor, action, detail })) };
 }
 
 export const NoteBody = z.object({ text: z.string().trim().min(1).max(4000), handoff: z.boolean().default(false) });

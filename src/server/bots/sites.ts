@@ -1,6 +1,7 @@
 import "server-only";
 import { SignJWT } from "jose";
 import { z } from "zod";
+import { VERCEL_A, type LaunchRecord } from "@/lib/launchRecords";
 import { env } from "../env";
 import type { BotKey, Business, PreviewJob } from "../db/schema";
 import { billingPortalLink } from "../integrations/stripe";
@@ -15,7 +16,6 @@ const SESSION_SECONDS = 5 * 60;
 /** site-kit's review link: shows the owner their site's unpublished changes and lets them publish those. */
 const REVIEW_TYPE = "review";
 const REVIEW_DAYS = 14;
-const VERCEL_A = "76.76.21.21";
 const LOOKUP_TIMEOUT_MS = 4000;
 
 function requireBot(key: BotKey, bots: string[], what: string) {
@@ -44,8 +44,7 @@ export async function requestLaunch(key: BotKey, id: string) {
   return { ok: true, jobId: job.id, alreadyRunning: !created, status: job.status };
 }
 
-type RecordType = "A" | "CNAME" | "TXT";
-type LaunchRecord = { host: string; type: RecordType; name: string; value: string };
+type RecordType = LaunchRecord["type"];
 type LaunchResult = { projectId: string; liveUrl: string; records: LaunchRecord[] };
 
 async function resolves(host: string, type: RecordType, expected: (data: string) => boolean): Promise<boolean> {

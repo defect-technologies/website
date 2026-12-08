@@ -4,6 +4,7 @@ import { buttonClasses } from "@/components/Button";
 import { Notice } from "@/components/admin/ui";
 import { BusiestTimes, InsightCards, RangePicker, RankedList, ReachedYou, VisitorsCard } from "@/components/portal/Dashboard";
 import PortalShell from "@/components/portal/PortalShell";
+import { isConnectResult, type ConnectResult } from "@/lib/domainConnectResult";
 import { hasAnyData, insights, parseRange } from "@/lib/siteAnalytics";
 import { siteName } from "@/server/editor/signInLinks";
 import { siteAnalytics } from "@/server/integrations/webAnalytics";
@@ -30,12 +31,12 @@ function SiteHeading({ site, name }: { site: PortalSite; name: string }) {
 }
 
 /** Before launch there are no numbers yet: the page is the checklist for getting the website live. */
-function BeforeLaunch({ context, going, name }: { context: Awaited<ReturnType<typeof portalContext>>; going: GoingLive | null; name: string }) {
+function BeforeLaunch({ context, going, name, connect }: { context: Awaited<ReturnType<typeof portalContext>>; going: GoingLive | null; name: string; connect: ConnectResult | null }) {
   return (
     <PortalShell context={context} path="/portal">
       <SiteHeading site={context.site} name={name} />
       {going ? (
-        <GoingLiveSteps going={going} slug={context.site.slug} name={name} />
+        <GoingLiveSteps going={going} slug={context.site.slug} name={name} connect={connect} />
       ) : (
         <p className="text-ink-soft flex items-start gap-2 text-pretty">
           <Clock size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -46,13 +47,14 @@ function BeforeLaunch({ context, going, name }: { context: Awaited<ReturnType<ty
   );
 }
 
-export default async function PortalDashboard({ searchParams }: { searchParams: Promise<{ site?: string; days?: string }> }) {
+export default async function PortalDashboard({ searchParams }: { searchParams: Promise<{ site?: string; days?: string; connect?: string }> }) {
   const query = await searchParams;
   const context = await portalContext(query.site);
   const { site } = context;
   const name = siteName(site.businessName, site.url);
   const lookUpGoingLive = async () => (site.businessId ? goingLiveFor(site) : null);
-  if (!isLive(site)) return <BeforeLaunch context={context} going={await lookUpGoingLive()} name={name} />;
+  const connect = isConnectResult(query.connect) ? query.connect : null;
+  if (!isLive(site)) return <BeforeLaunch context={context} going={await lookUpGoingLive()} name={name} connect={connect} />;
   const days = parseRange(query.days);
   const [going, analytics] = await Promise.all([lookUpGoingLive(), siteAnalytics(analyticsProject(site), days)]);
   if (analytics.state !== "ok") console.error(`[portal] Analytics for ${site.slug} unavailable`, analytics);
@@ -64,7 +66,7 @@ export default async function PortalDashboard({ searchParams }: { searchParams: 
         <SiteHeading site={site} name={name} />
         <RangePicker days={days} site={several ? site.slug : undefined} />
       </div>
-      {going && !isFinished(going) && <GoingLiveSteps going={going} slug={site.slug} name={name} />}
+      {going && !isFinished(going) && <GoingLiveSteps going={going} slug={site.slug} name={name} connect={connect} />}
       {analytics.state !== "ok" && <Notice tone="warn">Your numbers can&apos;t be loaded right now. Check back in a little while.</Notice>}
       {analytics.state === "ok" && !hasAnyData(analytics.data) && (
         <p className="text-ink-soft flex items-start gap-2 text-pretty">
