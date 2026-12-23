@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { buttonClasses, ButtonLink } from "@/components/Button";
 import PaintedHeadline from "@/components/PaintedHeadline";
 import SiteFooter from "@/components/SiteFooter";
+import OldSiteLosses from "@/components/OldSiteLosses";
 import SellerDetails from "@/components/SellerDetails";
 import SiteNav from "@/components/SiteNav";
 import { Notice } from "@/components/admin/ui";
@@ -25,6 +26,7 @@ import { env } from "@/server/env";
 import { freeLaunchAddress, launchDomainOf } from "@/server/integrations/domain";
 import { monthlyPriceOf } from "@/server/leads/priceArm";
 import { businessByLinkCode } from "@/server/leads/businesses";
+import { oldSiteLossesFor } from "@/server/leads/oldSiteLosses";
 import { goneForVisitor } from "@/server/leads/previewLiveness";
 
 /** The metadata and the page both need this row; one request reads it once. */
@@ -32,7 +34,8 @@ const leadForCode = cache(businessByLinkCode);
 
 type Props = { params: Promise<{ code: string }> };
 
-const SECTION = "mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-[10vh] sm:px-8";
+const COLUMN = "mx-auto flex w-full max-w-6xl flex-col px-4 py-[10vh] sm:px-8";
+const SECTION = `${COLUMN} gap-10`;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const business = await leadForCode((await params).code);
@@ -94,8 +97,9 @@ export default async function WelcomePage({ params }: Props) {
   const { code } = await params;
   const business = await leadForCode(code);
   if (!business || !(business.previewUrl || business.previewGoneAt)) notFound();
-  if (await goneForVisitor(business)) return <PreviewRebuilding businessName={business.businessName} />;
+  if (await goneForVisitor(business)) return <PreviewRebuilding businessName={business.businessName} takenDown={!business.previewUrl} />;
   const price = monthlyPriceOf(business);
+  const losses = await oldSiteLossesFor(business);
   return (
     <>
       <SiteNav page="welcome" />
@@ -120,6 +124,7 @@ export default async function WelcomePage({ params }: Props) {
           <SectionHeading id="questions">FAQs</SectionHeading>
           <QuestionList />
         </section>
+        <OldSiteLosses sentences={losses} heading={<SectionHeading id="losses">Not on your new website</SectionHeading>} note="Tell us if you need any of these." className={`${COLUMN} gap-6 text-lg`} />
         <section id="checkout" className={`${SECTION} scroll-mt-16 pb-[16vh]`} aria-labelledby="start">
           <div className="grid items-start gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
             <div className="flex flex-col gap-8 lg:sticky lg:top-24">

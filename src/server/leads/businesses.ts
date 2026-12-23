@@ -5,6 +5,7 @@ import { stagesBefore } from "@/lib/stages";
 import { db } from "../db/client";
 import { businesses, doNotContact, type Business, type Stage } from "../db/schema";
 import { contactKeys, isSharedDomainKey, type Contact } from "./contactKeys";
+import { cancelQueuedBuilds } from "./turnedAway";
 
 export async function businessById(id: string): Promise<Business | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
@@ -61,6 +62,7 @@ export async function optOut(business: OptOutTarget, reason: string, alsoFrom: C
   const rows = [...keys].map((domain) => ({ domain, reason }));
   if (rows.length > 0) await (await db()).insert(doNotContact).values(rows).onConflictDoNothing();
   await updateBusiness(business.id, { stage: "opted_out" });
+  await cancelQueuedBuilds(business.id);
 }
 
 export type LeadFilter = { stage?: Stage | "all"; niche?: string; arm?: number | null };

@@ -85,9 +85,8 @@ function textColumns(column: (name: string) => string) {
   return Object.fromEntries(Object.entries(TEXT_COLUMNS).map(([name, field]) => [field, column(name)]));
 }
 
-function toBusiness(row: Record<string, string>, existing: Existing, blocked: Set<string>): NewBusiness {
+function toBusiness(row: Record<string, string>, existing: Existing): NewBusiness {
   const column = (name: string) => row[name] ?? "";
-  const optedOut = isBlocked(blocked, { email: column("email"), website: column("website"), placeId: column("place_id") });
   return {
     ...textColumns(column),
     placeId: column("place_id") || null,
@@ -97,8 +96,8 @@ function toBusiness(row: Record<string, string>, existing: Existing, blocked: Se
     email: column("email").toLowerCase(),
     copyrightYear: intOrNull(column("copyright_year")),
     outdatedScore: intOrNull(column("outdated_score")) ?? 0,
-    priceArm: optedOut ? null : assignArm(row, existing),
-    stage: optedOut ? "opted_out" : "new",
+    priceArm: assignArm(row, existing),
+    stage: "new",
   };
 }
 
@@ -130,15 +129,17 @@ export async function importLeads(csv: string): Promise<{ added: number; skipped
   return addLeadRows(parseCsv(csv));
 }
 
-/** Adds rows in the lead finder's CSV columns. Businesses already here (by place ID or website) are skipped. */
+const asksToBeLeftAlone = (row: Record<string, string>, blocked: Set<string>) => isBlocked(blocked, { email: row.email ?? "", website: row.website, placeId: row.place_id });
+
+/** Adds rows in the lead finder's CSV columns. Businesses already here (by place ID or website) are skipped, and so is one on the do-not-contact list. */
 export async function addLeadRows(given: Record<string, string>[]): Promise<{ added: number; skipped: number }> {
   const rows = given.filter((row) => row.business_name);
   const existing = await loadExisting();
   const blocked = await blockedContacts();
   const fresh: NewBusiness[] = [];
   for (const row of rows) {
-    if (isDuplicate(row, existing)) continue;
-    const business = toBusiness(row, existing, blocked);
+    if (isDuplicate(row, existing) || asksToBeLeftAlone(row, blocked)) continue;
+    const business = toBusiness(row, existing);
     remember(business, existing);
     fresh.push(business);
   }
