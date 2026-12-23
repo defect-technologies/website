@@ -287,6 +287,11 @@ export async function replyToRequest(request: InboundRequest, body: string, by: 
   await record(by, "answered an email to hello@", { detail: `${request.subject || FORM_SUBJECT} → ${request.email}` });
 }
 
+/** A founder writes back and leaves the request open, to decide on it later. */
+export async function answerRequest(id: string, reply: string, by: string) {
+  await replyToRequest(await openRequest(id), reply, by);
+}
+
 export async function declineRequest(id: string, reply: string, by: string) {
   const request = await openRequest(id);
   await claimOpenRequest(id, { status: "declined", decidedBy: by });

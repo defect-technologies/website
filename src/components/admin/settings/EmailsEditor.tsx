@@ -1,9 +1,12 @@
 "use client";
 
 import { CheckCircle, FloppyDisk, PaperPlaneTilt, Warning } from "@phosphor-icons/react";
-import { useActionState, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import { useFormAction } from "@/hooks/useFormAction";
+import { attempt } from "@/lib/attempt";
+import { NOTHING_SAVED } from "@/lib/failures";
 import { saveEmailsAction, sendTestEmailAction, type SettingResult } from "@/app/admin/(panel)/settings/actions";
-import { fillTemplate, PLACEHOLDERS, type OutreachSettings, type Placeholder, type TemplateValues } from "@/lib/emailTemplate";
+import { fillTemplate, PLACEHOLDERS, templateProblems, type EmailTemplates, type OutreachSettings, type Placeholder, type TemplateValues } from "@/lib/emailTemplate";
 import { Button } from "../../Button";
 import { controlClass, TextField } from "../fields";
 import Fold from "../Fold";
@@ -31,13 +34,14 @@ function missingFrom(body: string, address: string): string[] {
   return missing;
 }
 
-function LegalCheck({ body, address }: { body: string; address: string }) {
-  const missing = missingFrom(body, address);
+/** Everything that would stop the email in view: its variables, its link, and what the law asks. */
+function SendCheck({ templates, body, address }: { templates: Partial<EmailTemplates>; body: string; address: string }) {
+  const missing = [...templateProblems(templates), ...missingFrom(body, address)];
   if (missing.length === 0) {
     return (
       <p className="text-good flex items-center gap-1.5 text-sm font-medium">
         <CheckCircle size={16} weight="fill" aria-hidden="true" />
-        The opt-out line and the address are there.
+        Nothing is missing.
       </p>
     );
   }
@@ -94,7 +98,7 @@ function Body({ id, value, onChange }: { id: string; value: string; onChange: (n
 function TestButton({ subject, body }: { subject: string; body: string }) {
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<SettingResult | null>(null);
-  const send = () => startTransition(async () => setResult(await sendTestEmailAction({ subject, body })));
+  const send = () => startTransition(async () => setResult(await attempt(() => sendTestEmailAction({ subject, body }), { ok: false, message: "The test didn't finish. Check your connection and try again." })));
   return (
     <>
       <Button variant="soft" onClick={send} disabled={pending} aria-busy={pending} icon={<PaperPlaneTilt size={18} aria-hidden="true" />}>
@@ -116,7 +120,7 @@ type Props = { settings: OutreachSettings; sample: TemplateValues; sampleName: s
  * asked us. One of them shows at a time, and Save keeps all three with the sender's name and address.
  */
 export default function EmailsEditor({ settings, sample, sampleName }: Props) {
-  const [state, action] = useActionState(saveEmailsAction, { ok: false, message: "" } as SettingResult);
+  const [state, action] = useFormAction(saveEmailsAction, { ok: false, message: "" } as SettingResult, () => ({ ok: false, message: NOTHING_SAVED }));
   const [which, setWhich] = useState<Which>("first");
   const [subject, setSubject] = useState(settings.subject);
   const [firstEmail, setFirstEmail] = useState(settings.firstEmail);
@@ -128,9 +132,9 @@ export default function EmailsEditor({ settings, sample, sampleName }: Props) {
   const values = { ...sample, sender: senderName, address: address || "{address}" };
 
   const EMAIL = {
-    first: { when: "It goes out after a site is approved.", subject, setSubject, body: firstEmail, setBody: setFirstEmail },
-    follow: { when: `It goes out ${settings.followUpAfterDays} days after the first email, if they did not reply. Its subject is the first subject with "Re:".`, subject: `Re: ${subject}`, setSubject: null, body: followUp, setBody: setFollowUp },
-    asked: { when: "It goes out from hello@defect.tech to a business that asked us, after its site is approved.", subject: requestSubject, setSubject: setRequestSubject, body: requestEmail, setBody: setRequestEmail },
+    first: { when: "It goes out after a site is approved.", subject, setSubject, body: firstEmail, setBody: setFirstEmail, templates: { subject, firstEmail } },
+    follow: { when: `It goes out ${settings.followUpAfterDays} days after the first email, if they did not reply. Its subject is the first subject with "Re:".`, subject: `Re: ${subject}`, setSubject: null, body: followUp, setBody: setFollowUp, templates: { followUp } },
+    asked: { when: "It goes out from hello@defect.tech to a business that asked us, after its site is approved.", subject: requestSubject, setSubject: setRequestSubject, body: requestEmail, setBody: setRequestEmail, templates: { requestSubject, requestEmail } },
   }[which];
 
   return (
@@ -148,7 +152,7 @@ export default function EmailsEditor({ settings, sample, sampleName }: Props) {
       </div>
       <TextField label="Subject" id="email-subject" value={EMAIL.subject} readOnly={!EMAIL.setSubject} onChange={(event) => EMAIL.setSubject?.(event.target.value)} className={EMAIL.setSubject ? "" : "text-ink-soft bg-paper-shade/50"} />
       <Body id="email-body" value={EMAIL.body} onChange={EMAIL.setBody} />
-      <LegalCheck body={EMAIL.body} address={address} />
+      <SendCheck templates={EMAIL.templates} body={EMAIL.body} address={address} />
       <Fold title={`Preview as ${sampleName} gets it`}>
         <Letter subject={fillTemplate(EMAIL.subject, values)} template={EMAIL.body} values={values} />
       </Fold>

@@ -1,5 +1,5 @@
 import "server-only";
-import { asClause, buildersPhrase, fillTemplate, offerSentence, unfilledPlaceholders, type OutreachSettings, type TemplateValues } from "@/lib/emailTemplate";
+import { asClause, buildersPhrase, fillTemplate, offerSentence, bracesIn, type OutreachSettings, type TemplateValues } from "@/lib/emailTemplate";
 import { nameProblem, nameProblemFix } from "@/lib/businessName";
 import { coldSenderFor, type ColdMailbox } from "@/lib/coldSender";
 import { replySubject } from "@/lib/emailLinks";
@@ -73,7 +73,7 @@ export function composeSubject(kind: EmailKind, business: Business, settings: Ou
 export type SendContext = { blocked: Set<string>; emailed: EmailedAddresses; mailboxes: ColdMailbox[] | null };
 
 /** fixedByEditing marks what the founder covers by writing the email themselves: the address and the problem line. */
-type Check = { failed: (b: Business, s: OutreachSettings, context: SendContext) => boolean; fix: string; coldOnly?: boolean; fixedByEditing?: boolean };
+type Check = { failed: (b: Business, s: OutreachSettings, context: SendContext) => boolean; fix: string; coldOnly?: boolean; fixedByEditing?: boolean; setup?: boolean };
 
 /** Reasons an email can't go yet, each written as what to do about it. */
 const CHECKS: Check[] = [
@@ -85,8 +85,8 @@ const CHECKS: Check[] = [
   { failed: (b) => Boolean(b.previewGoneAt), fix: "This preview is gone from Vercel. Rebuild it, and the email can go out once the new one is built." },
   { failed: (b) => !b.priceArm, fix: "Pick $59 or $79 for this lead." },
   { failed: (b) => !(b.emailProblem || b.problemSummary), fix: "Write the problem line.", coldOnly: true, fixedByEditing: true },
-  { failed: (_b, s) => !s.mailingAddress, fix: "Add the mailing address in Settings > Emails." },
-  { failed: (_b, s) => !s.senderName, fix: "Add the sender's name in Settings > Emails.", coldOnly: true },
+  { failed: (_b, s) => !s.mailingAddress, fix: "Add the mailing address in Settings > Emails.", setup: true },
+  { failed: (_b, s) => !s.senderName, fix: "Add the sender's name in Settings > Emails.", coldOnly: true, setup: true },
 ];
 
 const OPT_OUT_NOTICE = /no thanks|unsubscribe|opt out/i;
@@ -97,7 +97,7 @@ const BODY_CHECKS: { failed: (body: string, s: OutreachSettings) => boolean; fix
   { failed: (body) => !OPT_OUT_NOTICE.test(body), fix: 'Say how to stop the emails, such as: Not interested? Reply "no thanks" and we won\'t email again.' },
 ];
 
-type CheckOptions = { kind?: EmailKind; edited?: boolean };
+type CheckOptions = { kind?: EmailKind; edited?: boolean; subject?: string };
 
 const applies = (check: Check, { kind = "first", edited = false }: CheckOptions) => !(kind === "requested" && check.coldOnly) && !(edited && check.fixedByEditing);
 
@@ -118,15 +118,28 @@ export function businessNameProblem(business: Business, { kind = "first", edited
   return `Check that "${business.businessName}" is the business's real name, then confirm it in Details. No build or founder has confirmed it yet.`;
 }
 
+/** A real-looking name that nobody has vouched for yet, before the first email that would carry it. */
+export const needsNameConfirmation = (business: Business, kind: EmailKind) => kind !== "follow_up" && !business.nameConfirmedBy && !nameProblem(business.businessName, business);
+
+/** The reasons that only Settings can clear, which a page shows once above its cards. */
+export function emailSetupProblems(settings: OutreachSettings): string[] {
+  return CHECKS.filter((check) => check.setup && check.failed({} as Business, settings, {} as SendContext)).map((check) => check.fix);
+}
+
 export function failingChecks(business: Business, settings: OutreachSettings, context: SendContext, options: CheckOptions = {}): string[] {
   const failing = CHECKS.filter((check) => applies(check, options) && check.failed(business, settings, context)).map((check) => check.fix);
   const dynamic = [businessNameProblem(business, options), coldSenderProblem(business, context, options.kind ?? "first")];
   return [...failing, ...dynamic.filter((problem): problem is string => Boolean(problem))];
 }
 
+/** The email exists to show the preview, so its link has to be in it. With no preview yet, that check already stops it. */
+const lostPreviewLink = (business: Business, body: string, kind: EmailKind) => Boolean(business.previewUrl) && !body.includes(previewLink(business, linkBaseFor(kind)));
+
 export function blockers(business: Business, settings: OutreachSettings, context: SendContext, body: string, options: CheckOptions = {}): string[] {
   const failing = [...failingChecks(business, settings, context, options), ...BODY_CHECKS.filter((check) => check.failed(body, settings)).map((check) => check.fix)];
-  const leftovers = unfilledPlaceholders(body);
-  if (leftovers.length > 0 && failing.length === 0) failing.push(`The email has unfilled placeholders: ${leftovers.join(", ")}.`);
+  if (lostPreviewLink(business, body, options.kind ?? "first")) failing.push("Put the preview link back in the email.");
+  // A missing address or price leaves its variable behind, and has its own reason above.
+  const leftovers = failing.length === 0 ? bracesIn(`${options.subject ?? ""}\n${body}`) : [];
+  if (leftovers.length > 0) failing.push(`The email has an unfilled variable: ${leftovers.join(", ")}`);
   return failing;
 }
