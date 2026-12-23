@@ -189,3 +189,32 @@ test("a plan made by hand on the same customer replaces the ended one, and an ol
   assert.ok((await world.cards()).includes("Fern Cafe's payment didn't go through"));
   await world.close();
 });
+
+const byHandPlan = (id: string, extra: object = {}) => running({ id, created: secondsAgo(1), ...extra });
+
+test("a newer plan set to end still replaces the ended one, with its own end date", async () => {
+  const world = await cancellationSetup();
+  await world.client();
+  const endsAt = secondsAgo(-60);
+
+  await world.sync(ended(20), byHandPlan("sub_2", { cancel_at: endsAt }));
+
+  const back = await world.stored();
+  assert.equal(back.stripeSubscriptionId, "sub_2");
+  assert.equal(back.planEndsAt?.getTime(), endsAt * 1000);
+  await world.close();
+});
+
+test("a plan for the customer's other business never replaces an ended one", async () => {
+  const world = await cancellationSetup();
+  await world.client();
+  const other = await world.client({ slug: "moss", linkCode: "mosscode", businessName: "Moss Books", stripeSubscriptionId: "sub_other" });
+  const tagged = byHandPlan("sub_tagged", { metadata: { lead_id: other.id } });
+
+  await world.sync(ended(20), byHandPlan("sub_other"), tagged);
+
+  const stored = await world.database.select().from(world.businesses).where(world.eq(world.businesses.slug, "fern"));
+  assert.equal(stored[0].stripeSubscriptionId, "sub_1");
+  assert.ok(!(await world.cards()).includes("Fern Cafe signed up again"));
+  await world.close();
+});

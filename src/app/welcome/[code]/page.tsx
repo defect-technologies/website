@@ -87,7 +87,17 @@ function CheckoutArea({ business, code }: { business: Business; code: string }) 
       </Notice>
     );
   }
-  return <PlanCheckout code={code} publishableKey={publishableKey} suggestedEmail={business.ownerEmail || business.email} monthlyPrice={monthlyPriceOf(business)} />;
+  // A returning client's account keeps its address, and this page is open to anyone with the link, so it isn't filled in.
+  const keepsAccount = Boolean(business.paidAt && business.ownerEmail);
+  return (
+    <PlanCheckout
+      code={code}
+      publishableKey={publishableKey}
+      suggestedEmail={keepsAccount ? business.email : business.ownerEmail || business.email}
+      emailHint={keepsAccount ? "This email is for the payment. You'll still sign in to your portal with the same email as before." : undefined}
+      monthlyPrice={monthlyPriceOf(business)}
+    />
+  );
 }
 
 export default async function WelcomePage({ params }: Props) {

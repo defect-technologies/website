@@ -118,16 +118,17 @@ export function flagTakedowns(clients: (Client & { stripeSubscriptionId: string 
   );
 }
 
-/** A client who signed up again. `previousOwner` is who could sign in to the site before, when the payer's address replaced it. */
-export function flagReturn(client: Client, plan: string, previousOwner: string) {
-  const owner = previousOwner ? ` Their site's owner is now the address they paid with. It was ${previousOwner}.` : "";
+/** A client who signed up again. A payer who isn't the owner on file is named, for a founder to decide who owns the site. */
+export function flagReturn(client: Client, plan: string, { payer, owner }: { payer: string; owner: string }) {
+  const otherPayer =
+    payer && payer !== owner ? ` They paid with ${payer}, and the sign-in address is still ${owner}. If ${payer} should own the site, change the owner under Sites.` : "";
   return safely("a returning client", () =>
     tellFounders(client, {
       headline: `${nameOf(client)} signed up again`,
       needs: "fix",
       ask: "Check their site is still online, and launch it again if you took it down.",
       topic: "billing",
-      details: `${client.businessName} started a new plan (${plan}).${owner}`,
+      details: `${client.businessName} started a new plan (${plan}).${otherPayer}`,
     }),
   );
 }

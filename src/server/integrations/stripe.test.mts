@@ -47,7 +47,7 @@ mock.module("../mail/outbox", {
   },
 });
 
-const { syncPayments, billingPortalLink, finishWelcomeCheckout, recordEarlierPayment, stripeSummary } = await import("./stripe");
+const { syncPayments, billingPortalLink, finishWelcomeCheckout, paidWith, recordEarlierPayment, stripeSummary } = await import("./stripe");
 const { flagUnpaidCheckout } = await import("../alerts/money");
 
 const HOUR = 60 * 60;
@@ -588,16 +588,36 @@ describe("a client who comes back after their plan ended", () => {
     assert.equal((await leadNow(client.id)).stripeSubscriptionId, "sub_3");
   });
 
-  it("signs them in with the address they paid with, and tells the founders whose it replaced", async () => {
+  it("leaves the account with its owner when another address pays, and names that address to the founders", async () => {
     const client = await addEndedClient();
-    await realSites.addClientSite({ slug: client.slug, ownerEmail: "old@example.com", url: client.previewUrl, businessId: client.id, createdBy: "test" });
-    checkoutPages = [[newPlan(client.id)]];
+    await realSites.addClientSite({ slug: client.slug, ownerEmail: "owner@example.com", url: client.previewUrl, businessId: client.id, createdBy: "test" });
+    checkoutPages = [[newPlan(client.id, { customer_details: { email: "Other@Example.com" } })]];
 
     await syncPayments();
 
     assert.equal((await realSites.clientSite(client.slug))?.ownerEmail, "owner@example.com");
+    assert.equal((await leadNow(client.id)).ownerEmail, "owner@example.com");
+    assert.deepEqual(delivered.map((email) => email.to), ["owner@example.com"]);
     const [card] = await flagsOn(client.id);
-    assert.match(card.details, /old@example\.com/);
+    assert.match(card.details, /other@example\.com.*owner@example\.com/);
+  });
+
+  it("shows the sign-in address back only to a checkout paid with it", async () => {
+    const client = await addEndedClient();
+    checkoutPages = [[newPlan(client.id, { customer_details: { email: "Other@Example.com" } })]];
+
+    assert.equal(await paidWith("cs_back", "owner@example.com"), false);
+    assert.equal(await paidWith("cs_back", "other@example.com"), true);
+  });
+
+  it("gives the account to the payer only when it has no owner yet", async () => {
+    const client = await addEndedClient({ ownerEmail: "" });
+    checkoutPages = [[newPlan(client.id, { customer_details: { email: "first@example.com" } })]];
+
+    await syncPayments();
+
+    assert.equal((await leadNow(client.id)).ownerEmail, "first@example.com");
+    assert.equal((await realSites.clientSite(client.slug))?.ownerEmail, "first@example.com");
   });
 
   it("isn't held up by the checkout that started the ended plan", async () => {

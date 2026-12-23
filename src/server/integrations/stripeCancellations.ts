@@ -26,19 +26,27 @@ const plansOf = (client: Business, subscriptions: Plans) =>
 
 const storedPlan = (client: Business, subscriptions: Plans) => subscriptions.get(client.stripeSubscriptionId ?? "");
 
-/** The plan that took over from a client's ended one. Only a newer plan counts, so the old one is never taken back. */
-function replacementFor(client: Business, subscriptions: Plans): ListedSubscription | undefined {
+const isForAnother = (client: Business, subscription: ListedSubscription, taken: Set<string>) =>
+  taken.has(subscription.id) || Boolean(subscription.metadata?.lead_id && subscription.metadata.lead_id !== client.id);
+
+/**
+ * The plan that took over from a client's ended one. Only a newer plan counts, so the old one is never taken back.
+ * One customer can pay for two businesses, so a plan that another client holds or is tagged for is left to them.
+ */
+function replacementFor(client: Business, subscriptions: Plans, taken: Set<string>): ListedSubscription | undefined {
   const stored = storedPlan(client, subscriptions);
   if (stored?.status !== "canceled") return undefined;
   return plansOf(client, subscriptions)
-    .filter((subscription) => isCharging(subscription) && subscription.created > stored.created)
+    .filter((subscription) => CHARGING_STATUSES.includes(subscription.status) && subscription.created > stored.created && !isForAnother(client, subscription, taken))
     .sort((a, b) => b.created - a.created)[0];
 }
 
 async function adoptReplacements(clients: Business[], subscriptions: Plans) {
+  const taken = new Set(clients.map((client) => client.stripeSubscriptionId ?? ""));
   for (const client of clients) {
-    const next = replacementFor(client, subscriptions);
+    const next = replacementFor(client, subscriptions, taken);
     if (!next) continue;
+    taken.add(next.id);
     const plan = { subscriptionId: next.id, customerId: next.customer, label: planLabel(next.items?.data[0], null), startedAt: new Date(next.created * 1000) };
     await welcomeBack(client, plan, "");
   }

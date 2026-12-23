@@ -31,6 +31,28 @@ await client("ended", yesterday());
 
 const page = (code: string) => WelcomePage({ params: Promise.resolve({ code }) });
 
+type Node = { type?: unknown; props?: Record<string, unknown> };
+
+/** The first element in the page's tree drawn by the component of this name. */
+function elementNamed(node: unknown, name: string): Node | undefined {
+  if (Array.isArray(node)) return node.map((child) => elementNamed(child, name)).find(Boolean);
+  const element = node as Node | null | undefined;
+  if (!element?.props) return undefined;
+  if (typeof element.type === "function" && element.type.name === name) return element;
+  return elementNamed(element.props.children, name);
+}
+
+test("a returning client's sign-in address isn't filled into the public checkout", async () => {
+  process.env.STRIPE_PUBLISHABLE_KEY = "pk_test_stand_in";
+  await database.insert(businesses).values({ slug: "left", linkCode: "left", businessName: "left", email: "shop@example.com", ownerEmail: "private@example.com", previewUrl: "https://left.example", paidAt: yesterday(), planEndsAt: yesterday() });
+
+  const area = elementNamed(await page("left"), "CheckoutArea") as Node;
+  const checkout = (area.type as (props: unknown) => Node)(area.props);
+
+  assert.equal(checkout.props?.suggestedEmail, "shop@example.com");
+  assert.match(String(checkout.props?.emailHint), /same email as before/);
+});
+
 test("a current client sees that they're signed up, and can't start a second checkout", async () => {
   assert.equal((await page("running")).type, SignedUpClient);
   assert.equal(await recordEarlierPaymentAction("running"), true);

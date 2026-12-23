@@ -384,6 +384,12 @@ export async function finishWelcomeCheckout(sessionId: string, business: Busines
   return "complete";
 }
 
+/** True when this checkout was paid with that address, so the page may show the address back to the payer. */
+export async function paidWith(sessionId: string, email: string): Promise<boolean> {
+  const session = await stripe<CheckoutSession>(`/checkout/sessions/${sessionId}`).catch(() => null);
+  return session?.customer_details?.email?.toLowerCase() === email.toLowerCase();
+}
+
 /** Records the checkout an owner has just come back from, without waiting for the sync. */
 async function recordReturn(session: CheckoutSession, business: Business) {
   if (!business.paidAt) await markPaid(session, business);
