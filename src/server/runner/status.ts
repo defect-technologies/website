@@ -5,6 +5,7 @@ import { DEFAULT_BUILD_MINUTES, etaFor, median, queueStarts, splitActive, type E
 import { FINISHED_JOB_STATUSES } from "@/lib/previewJobs";
 import { db } from "../db/client";
 import { businesses, previewJobs, type PreviewJob } from "../db/schema";
+import { queueOrder } from "./jobs";
 
 export type JobRow = PreviewJob & { businessName: string };
 export type CurrentBuild = JobRow & { eta: Eta };
@@ -19,7 +20,7 @@ async function queuedOrActiveJobs(statuses: readonly PreviewJob["status"][]): Pr
     .from(previewJobs)
     .innerJoin(businesses, eq(previewJobs.businessId, businesses.id))
     .where(inArray(previewJobs.status, [...statuses]))
-    .orderBy(asc(previewJobs.createdAt))
+    .orderBy(...queueOrder)
     .limit(400);
   return flatten(rows);
 }

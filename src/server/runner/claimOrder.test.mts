@@ -11,13 +11,14 @@ import { startEmptyTestDatabase } from "../emptyTestDatabase";
 
 mock.module("server-only", { namedExports: {} });
 process.env.AUTH_SECRET ??= "test-only-auth-secret-test-only-auth-secret";
+process.env.EDITOR_SECRET = "test-editor-secret-test-editor-secret";
 
 const closeDatabase = await startEmptyTestDatabase();
 after(closeDatabase);
 const { eq } = await import("drizzle-orm");
 const { db } = await import("../db/client");
 const { businesses, designBoards, previewJobs } = await import("../db/schema");
-const { buildsToday, requestPreview, runNext } = await import("./jobs");
+const { builtPreview, buildsToday, failuresInARow, latestJob, launchBlocker, requestPreview, runNext, updateJob } = await import("./jobs");
 const { claimNext } = await import("./api");
 const { updateRunnerSettings } = await import("./settings");
 const { NEW_DESIGN_NOTE } = await import("@/lib/previewJobs");
@@ -222,4 +223,44 @@ test("Claude's usage pause stops repairs too", async () => {
   await updateRunnerSettings({ dailyCap: 0, pausedUntil: new Date(Date.now() + 3_600_000).toISOString() }, "one@example.com");
   await requestPreview(await builtLead(), "brendan@g.studio", "The phone number is wrong.");
   assert.equal(await ask(), null);
+});
+
+test("a launch queued after two previews is claimed first", async () => {
+  for (let index = 0; index < 2; index++) await requestPreview(await builtLead(), "brendan@g.studio", "Make the hours bigger.");
+  const paid = await builtLead();
+  await requestPreview(paid, "brendan@g.studio", "", "launch");
+  const claim = (await claimNext({ name: "runner-1" } as never, new Request(`https://defect.tech/api/runner/next?runner=runner-order&kit=${KIT}&can=launch`))) as Claim;
+  assert.equal(claim.lead.id, paid.id);
+});
+
+test("a retry moved to the front of the queue still counts as the newest job", async () => {
+  const site = await lead();
+  const earlier = (ago: number) => ({ createdAt: new Date(Date.now() - ago), finishedAt: new Date(Date.now() - ago) });
+  await database.insert(previewJobs).values([
+    { businessId: site.id, requestedBy: "test", status: "done", ...earlier(120_000) },
+    { businessId: site.id, requestedBy: "test", status: "failed", ...earlier(60_000) },
+  ]);
+  await requestPreview(await builtLead(), "brendan@g.studio", "Make the hours bigger.");
+  await database.update(previewJobs).set({ createdAt: new Date(Date.now() - 300_000) }).where(eq(previewJobs.status, "queued"));
+  const retry = (await requestPreview(site, "brendan@g.studio", "Try again.")).job;
+  assert.equal(await runNext(retry.id), true);
+  assert.equal((await latestJob(site.id, "preview"))?.id, retry.id);
+  await updateJob(retry.id, { status: "failed", finishedAt: new Date() });
+  assert.equal(await failuresInARow(site.id), 2);
+});
+
+test("a cancelled client's first launch waits for them to resume, and a live one can still relaunch", async () => {
+  const cancelled = await builtLead();
+  const unlaunched = { ...cancelled, paidAt: new Date(), cancelledAt: new Date() };
+  assert.match(launchBlocker(unlaunched) ?? "", /cancelled/);
+  assert.equal(launchBlocker({ ...unlaunched, launchedAt: new Date() }), null);
+});
+
+test("only an address a finished build of this lead reported is its preview", async () => {
+  const site = await builtLead();
+  const alias = `https://${site.slug}.preview.defect.tech`;
+  await database.insert(previewJobs).values({ businessId: site.id, requestedBy: "test", status: "done", previewUrl: alias, finishedAt: new Date() });
+  assert.equal(await builtPreview(site.id, alias), true);
+  assert.equal(await builtPreview(site.id, "https://someone-else.vercel.app"), false);
+  assert.equal(await builtPreview(site.id, ""), false);
 });

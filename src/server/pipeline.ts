@@ -7,6 +7,7 @@ import { db } from "./db/client";
 import { businesses, designBoards, previewJobs, previewReviews, type Business, type PreviewJob } from "./db/schema";
 import type { ThreadSummary } from "./mail/threads";
 import { flagsOnce, queueOnce, runnerSettingsOnce, threadsOnce } from "./requestCache";
+import { newestFirst } from "./runner/jobs";
 import { runnerStatus } from "./runner/status";
 
 /** The build columns the pipeline reads. The log, critic notes and launch result stay in the database. */
@@ -46,7 +47,7 @@ async function latestJobs(): Promise<Map<string, PipelineJob>> {
       finishedAt: previewJobs.finishedAt,
     })
     .from(previewJobs)
-    .orderBy(previewJobs.businessId, desc(previewJobs.createdAt));
+    .orderBy(previewJobs.businessId, ...newestFirst);
   return new Map(rows.map((job) => [job.businessId, job]));
 }
 

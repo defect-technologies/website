@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, gte, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
+import type { LaunchRecord } from "@/lib/launchRecords";
 import { REDRAWN, REDRAWN_PREFIX, REPLACED, REVISE_PREFIX } from "@/lib/boards";
 import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, type JobKind, type PreviewJobStatus, SKIPPED_STEP } from "@/lib/previewJobs";
 import { record } from "../activity";
@@ -29,7 +30,7 @@ export async function requestPreview(lead: Business, requestedBy: string, note =
   if (existing) return { job: existing, created: false };
   const [job] = await (await db())
     .insert(previewJobs)
-    .values({ businessId: lead.id, requestedBy, note, kind })
+    .values({ businessId: lead.id, requestedBy, note, kind, ...(kind === "launch" ? { result: { approvedPreview: lead.previewUrl } } : {}) })
     .onConflictDoNothing()
     .returning();
   if (!job) return { job: (await activeJobFor(lead.id))!, created: false };
@@ -42,7 +43,44 @@ export async function requestPreview(lead: Business, requestedBy: string, note =
 export function launchBlocker(lead: Business): string | null {
   if (!lead.paidAt) return "This lead hasn't paid, so its site can't launch.";
   if (!lead.previewUrl) return "This lead has no built preview to launch yet.";
+  if (lead.cancelledAt && !lead.launchedAt) return "They cancelled their plan. Resume it in Stripe to launch their site.";
   return null;
+}
+
+/** The preview address a launch was queued with, which is the one the owner had seen. Empty for a job queued without one. */
+export function approvedPreviewOf(job: PreviewJob | null): string {
+  return (job?.result as { approvedPreview?: string } | null)?.approvedPreview ?? "";
+}
+
+/** A job still going comes first, then the one that ended last. A retry moved to the front of the queue is dated back, so creation dates don't say which job is newest. */
+export const newestFirst = [
+  sql`${previewJobs.status} in ('queued', 'claimed', 'running') desc`,
+  sql`coalesce(${previewJobs.finishedAt}, ${previewJobs.createdAt}) desc`,
+  desc(previewJobs.createdAt),
+];
+
+export type LaunchResult = { projectId: string; liveUrl: string; records: LaunchRecord[]; approvedPreview?: string };
+
+/** What the lead's newest successful launch reported. A queued or failed relaunch leaves it standing. */
+export async function lastLaunch(businessId: string): Promise<{ finishedAt: Date | null; result: LaunchResult } | null> {
+  const [job] = await (await db())
+    .select({ finishedAt: previewJobs.finishedAt, result: previewJobs.result })
+    .from(previewJobs)
+    .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.kind, "launch"), eq(previewJobs.status, "done")))
+    .orderBy(...newestFirst)
+    .limit(1);
+  return job?.result ? { finishedAt: job.finishedAt, result: job.result as LaunchResult } : null;
+}
+
+/** Whether this address is a preview that a finished build of this lead reported. */
+export async function builtPreview(businessId: string, url: string): Promise<boolean> {
+  if (!url) return false;
+  const [job] = await (await db())
+    .select({ id: previewJobs.id })
+    .from(previewJobs)
+    .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.status, "done"), eq(previewJobs.previewUrl, url)))
+    .limit(1);
+  return Boolean(job);
 }
 
 /** The lead's most recent job of this kind, finished or not. */
@@ -51,7 +89,7 @@ export async function latestJob(businessId: string, kind: JobKind): Promise<Prev
     .select()
     .from(previewJobs)
     .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.kind, kind)))
-    .orderBy(desc(previewJobs.createdAt))
+    .orderBy(...newestFirst)
     .limit(1);
   return job ?? null;
 }
@@ -75,7 +113,7 @@ export async function failuresInARow(businessId: string): Promise<number> {
     .from(previewJobs)
     // A skipped build isn't a failure: the runner chose not to build. A job that only made boards isn't a success either.
     .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.kind, "preview"), inArray(previewJobs.status, ["done", "failed"]), notInArray(previewJobs.step, [SKIPPED_STEP, BOARDS_STEP])))
-    .orderBy(desc(previewJobs.createdAt))
+    .orderBy(...newestFirst)
     .limit(10);
   const firstSuccess = jobs.findIndex((job) => job.status === "done");
   return firstSuccess === -1 ? jobs.length : firstSuccess;
@@ -154,17 +192,26 @@ const redrawWaits = newestBoardDecided(
 
 const queuedWorkIs = (work: QueuedWork) => (work === "redraw" ? redrawWaits : sql`not ${redrawWaits}`);
 
+/** The order queued work is taken in: a launch is for a client who has paid, so it goes before every preview. */
+export const queueOrder = [sql`${previewJobs.kind} = 'launch' desc`, asc(previewJobs.createdAt)];
+
+/** Whether a runner is working on a job now, which a newly queued one waits behind. */
+export async function runningJobExists(): Promise<boolean> {
+  const [job] = await (await db()).select({ id: previewJobs.id }).from(previewJobs).where(inArray(previewJobs.status, ["claimed", "running"])).limit(1);
+  return Boolean(job);
+}
+
 /**
- * Claims the oldest queued job of a kind this runner can do, in one statement. SKIP LOCKED means two runners
+ * Claims the first queued job of a kind this runner can do, in one statement. SKIP LOCKED means two runners
  * polling at once can never both get the same job.
  */
 export async function claimNextJob(runnerName: string, kinds: JobKind[] = ["preview"], work: QueuedWork = "asked"): Promise<PreviewJob | null> {
   const kindList = sql.join(kinds.map((kind) => sql`${kind}`), sql`, `);
-  const oldestQueued = sql`(select ${previewJobs.id} from ${previewJobs} where ${previewJobs.status} = 'queued' and ${previewJobs.kind} in (${kindList}) and ${queuedWorkIs(work)} order by ${previewJobs.createdAt} limit 1 for update skip locked)`;
+  const firstQueued = sql`(select ${previewJobs.id} from ${previewJobs} where ${previewJobs.status} = 'queued' and ${previewJobs.kind} in (${kindList}) and ${queuedWorkIs(work)} order by ${sql.join(queueOrder, sql`, `)} limit 1 for update skip locked)`;
   const [job] = await (await db())
     .update(previewJobs)
     .set(claimedBy(runnerName))
-    .where(and(eq(previewJobs.id, oldestQueued), eq(previewJobs.status, "queued")))
+    .where(and(eq(previewJobs.id, firstQueued), eq(previewJobs.status, "queued")))
     .returning();
   return job ?? null;
 }

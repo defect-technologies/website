@@ -21,6 +21,18 @@ const KNOWN: Cause[] = [
     fixer: "boris",
   },
   {
+    pattern: /version the owner approved/i,
+    cause: "The version the owner approved can't be launched.",
+    step: "Rebuild and show the owner the new preview, then",
+    fixer: "either",
+  },
+  {
+    pattern: /couldn't run on this machine/i,
+    cause: "The launch couldn't run on the build computer.",
+    step: "Copy the fix prompt into Claude Code, or",
+    fixer: "claude",
+  },
+  {
     pattern: /Verification failed/i,
     cause: "The new site failed its quality checks twice.",
     step: "Copy the fix prompt into Claude Code, or",
