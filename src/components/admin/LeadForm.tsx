@@ -1,7 +1,8 @@
 "use client";
 
 import { ArrowsClockwise, CaretRight, FloppyDisk } from "@phosphor-icons/react";
-import { useActionState } from "react";
+import { useFormAction, type Typed } from "@/hooks/useFormAction";
+import { NOTHING_SAVED } from "@/lib/failures";
 import { changePriceAndRebuildAction, saveLeadAction, type FormResult } from "@/app/admin/(panel)/sites/actions";
 import { PRICE_ARMS, STAGE_LABEL, STAGES } from "@/lib/stages";
 import type { Business } from "@/server/db/schema";
@@ -42,18 +43,20 @@ function PriceRebuild({ business }: { business: Business }) {
 }
 
 export default function LeadForm({ business }: { business: Business }) {
-  const [state, action] = useActionState(saveLeadAction.bind(null, business.id), { ok: false, message: "" } as FormResult);
+  const [state, action] = useFormAction<FormResult & { typed?: Typed }>(saveLeadAction.bind(null, business.id), { ok: false, message: "" }, (_previous, typed) => ({ ok: false, message: NOTHING_SAVED, typed }));
+  // A save that did not get through keeps what was typed: React puts every field back to its default.
+  const shown = { ...business, ...(state.typed as Partial<Business>) };
   return (
     <>
       <form action={action} className="flex flex-col gap-6">
         <fieldset className="grid gap-4 sm:grid-cols-2">
           <legend className="sr-only">Outreach</legend>
           <div className="flex flex-col gap-1">
-            <TextField label="Business name" name="businessName" defaultValue={business.businessName} required />
+            <TextField label="Business name" name="businessName" defaultValue={shown.businessName} required />
             {!business.nameConfirmedBy && <Switch name="confirmName" label="This is the business's real name" />}
           </div>
-          <TextField label="Owner's first name" name="ownerFirstName" defaultValue={business.ownerFirstName} placeholder="Hi there" />
-          <TextField label="Email" name="email" type="email" defaultValue={business.email} />
+          <TextField label="Owner's first name" name="ownerFirstName" defaultValue={shown.ownerFirstName} placeholder="Hi there" />
+          <TextField label="Email" name="email" type="email" defaultValue={shown.email} />
           <PriceField business={business} />
           <SelectField label="Stage" name="stage" defaultValue={business.stage}>
             {STAGES.map((stage) => (
@@ -62,7 +65,7 @@ export default function LeadForm({ business }: { business: Business }) {
               </option>
             ))}
           </SelectField>
-          <TextField label="Preview link" name="previewUrl" type="url" defaultValue={business.previewUrl} />
+          <TextField label="Preview link" name="previewUrl" type="url" defaultValue={shown.previewUrl} />
           {business.source === "request" ? (
             <input type="hidden" name="emailProblem" value={business.emailProblem} />
           ) : (
@@ -70,7 +73,7 @@ export default function LeadForm({ business }: { business: Business }) {
               <TextField
                 label="Problem line"
                 name="emailProblem"
-                defaultValue={business.emailProblem}
+                defaultValue={shown.emailProblem}
                 placeholder={business.problemSummary}
               />
             </div>
@@ -83,12 +86,12 @@ export default function LeadForm({ business }: { business: Business }) {
           </summary>
           <fieldset className="mt-3 grid gap-4 sm:grid-cols-2">
             <legend className="sr-only">After they pay</legend>
-            <TextField label="Owner email for change requests" name="ownerEmail" type="email" defaultValue={business.ownerEmail} />
-            <TextField label="Live site" name="siteUrl" type="url" defaultValue={business.siteUrl} />
-            <TextField label="Vercel project ID" name="vercelProjectId" defaultValue={business.vercelProjectId} className="font-mono" />
+            <TextField label="Owner email for change requests" name="ownerEmail" type="email" defaultValue={shown.ownerEmail} />
+            <TextField label="Live site" name="siteUrl" type="url" defaultValue={shown.siteUrl} />
+            <TextField label="Vercel project ID" name="vercelProjectId" defaultValue={shown.vercelProjectId} className="font-mono" />
           </fieldset>
         </details>
-        <TextAreaField label="Notes" name="note" defaultValue={business.note} rows={4} />
+        <TextAreaField label="Notes" name="note" defaultValue={shown.note} rows={4} />
         {state.message && <Notice tone={state.ok ? "good" : "bad"}>{state.message}</Notice>}
         <div>
           <SubmitButton variant="solid" icon={<FloppyDisk size={18} aria-hidden="true" />}>

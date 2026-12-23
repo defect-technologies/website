@@ -1,7 +1,8 @@
 "use client";
 
 import { Plus } from "@phosphor-icons/react";
-import { useActionState } from "react";
+import { useFormAction } from "@/hooks/useFormAction";
+import { NOTHING_SAVED } from "@/lib/failures";
 import { addExpenseAction, type AddExpenseResult } from "@/app/admin/(panel)/money/actions";
 import { FREQUENCIES, FREQUENCY_LABEL } from "@/lib/recurrence";
 import SubmitButton from "./SubmitButton";
@@ -35,7 +36,7 @@ function Segmented({ legend, name, options, selected }: { legend: string; name: 
 
 export default function AddExpenseForm({ founders, signedIn, today }: { founders: FounderOption[]; signedIn: string; today: string }) {
   const empty: AddExpenseResult = { problems: [], values: { spentOn: today, item: "", amount: "", paidBy: signedIn, frequency: "one_time" } };
-  const [state, action] = useActionState(addExpenseAction, empty);
+  const [state, action] = useFormAction(addExpenseAction, empty, (previous, typed) => ({ ...previous, problems: [NOTHING_SAVED], values: { ...previous.values, ...typed } }));
   const { values } = state;
 
   return (

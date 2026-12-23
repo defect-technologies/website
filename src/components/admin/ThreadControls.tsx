@@ -1,8 +1,12 @@
 "use client";
 
 import { ArrowsClockwise, PaperPlaneTilt, Prohibit } from "@phosphor-icons/react";
-import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { checkMailAction, optOutAction, replyAction, type ReplyState } from "@/app/admin/(panel)/messages/actions";
+import { useDraftText } from "@/hooks/useDraftText";
+import { useFormAction } from "@/hooks/useFormAction";
+import { attempt } from "@/lib/attempt";
+import { MAYBE_SENT } from "@/lib/failures";
 import { Button } from "../Button";
 import ConfirmButton from "./ConfirmButton";
 import { controlClass } from "./fields";
@@ -12,7 +16,7 @@ import { Notice } from "./ui";
 export function CheckMailButton() {
   const [pending, startTransition] = useTransition();
   const [summary, setSummary] = useState("");
-  const check = () => startTransition(async () => setSummary((await checkMailAction()).summary));
+  const check = () => startTransition(async () => setSummary((await attempt(checkMailAction, { summary: "Mail wasn't checked. Check your connection and try again." })).summary));
   return (
     <div className="flex items-center gap-3">
       {summary && (
@@ -28,18 +32,15 @@ export function CheckMailButton() {
 }
 
 export function ReplyBox({ businessId, to, from }: { businessId: string; to: string; from: string | null }) {
-  const [state, action] = useActionState(replyAction.bind(null, businessId), { ok: false } as ReplyState);
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (state.sentAt) form.current?.reset();
-  }, [state.sentAt]);
+  const [state, action] = useFormAction(replyAction.bind(null, businessId), { ok: false } as ReplyState, () => ({ ok: false, error: MAYBE_SENT }));
+  const [body, setBody] = useDraftText(state.sentAt);
 
   return (
-    <form ref={form} action={action} className="flex flex-col gap-3">
+    <form action={action} className="flex flex-col gap-3">
       <label htmlFor="reply" className="text-sm font-medium">
         {from ? `Reply to ${to} from ${from}` : `Reply to ${to}`}
       </label>
-      <textarea id="reply" name="body" required rows={5} className={`${controlClass} resize-y`} placeholder="Hi Sam," />
+      <textarea id="reply" name="body" required rows={5} value={body} onChange={(event) => setBody(event.target.value)} className={`${controlClass} resize-y`} placeholder="Hi Sam," />
       {state.error && <Notice tone="bad">{state.error}</Notice>}
       {state.sentAt && <Notice tone="good">Sent.</Notice>}
       <div className="flex justify-end">

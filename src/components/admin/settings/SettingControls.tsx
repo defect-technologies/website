@@ -4,6 +4,7 @@ import { Check, CircleNotch } from "@phosphor-icons/react";
 import { useId, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { saveSettingAction, type SettingName, type SettingResult } from "@/app/admin/(panel)/settings/actions";
 import { Button } from "../../Button";
+import { attempt } from "@/lib/attempt";
 import { controlClass } from "../fields";
 import Switch from "../Switch";
 import { Notice } from "../ui";
@@ -12,10 +13,12 @@ import { Notice } from "../ui";
 function useSetting(name: SettingName) {
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<SettingResult | null>(null);
-  const save = (value: string | boolean, before?: () => void) =>
+  const save = (value: string | boolean, { before, saved }: { before?: () => void; saved?: () => void } = {}) =>
     startTransition(async () => {
       before?.();
-      setResult(await saveSettingAction(name, value));
+      const answer = await attempt(() => saveSettingAction(name, value), { ok: false, message: "Not saved. Check your connection and try again." });
+      setResult(answer);
+      if (answer.ok) saved?.();
     });
   return { pending, result, save };
 }
@@ -43,7 +46,7 @@ export function SettingSwitch({ name, label, checked }: { name: SettingName; lab
   const { pending, result, save } = useSetting(name);
   const [on, setOn] = useOptimistic(checked);
   // The new state is read now: by the time the save starts, React has put the box back to what it was.
-  const change = (next: boolean) => save(next, () => setOn(next));
+  const change = (next: boolean) => save(next, { before: () => setOn(next) });
   return (
     <div>
       <div className="flex items-center gap-2">
@@ -65,8 +68,7 @@ export function SettingNumber({ name, label, value, min, max, step = 1, unit }: 
   const [saved, setSaved] = useState(String(value));
   const commit = () => {
     if (text === saved || text.trim() === "") return;
-    setSaved(text);
-    save(text);
+    save(text, { saved: () => setSaved(text) });
   };
   return (
     <div>
@@ -106,10 +108,7 @@ export function SettingText({ name, label, value, rows = 1, placeholder, inputMo
   const [text, setText] = useState(value);
   const [saved, setSaved] = useState(value);
   const changed = text.trim() !== saved.trim();
-  const commit = () => {
-    setSaved(text);
-    save(text);
-  };
+  const commit = () => save(text, { saved: () => setSaved(text) });
   const shared = { id, value: text, placeholder, className: `${controlClass} ${rows > 1 ? "resize-y leading-relaxed" : ""}` };
   return (
     <div className="flex flex-col gap-1.5 py-2">

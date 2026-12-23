@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type ReactNode, useRef, useState, useTransition } from "react";
 import NoteLimit from "@/components/admin/NoteLimit";
 import { appendPhrase, useDictation } from "@/hooks/useDictation";
+import { attempt } from "@/lib/attempt";
 import type { BoardLetter, BoardOption } from "@/lib/boards";
 import { DOCK_CARD, DockAction, DockConfirm, DockMic, DockSideButton, DockSpoken, DockTypeField, useCloseOnTouchElsewhere } from "../dock";
 import Segmented, { type Segment } from "../Segmented";
@@ -185,6 +186,12 @@ function useSlides(slides: Segment<Slide>[]) {
   return { track, slide, show, onScroll };
 }
 
+/** What the dock says went wrong. A decision that did not arrive comes before the microphone's trouble. */
+function dockProblem(failed: boolean, microphone: string | null | undefined) {
+  const text = failed ? "Your choice didn't reach us. Your note is still here, so try again." : microphone;
+  return text ? { text, bad: true } : null;
+}
+
 /**
  * Choosing a lead's design on a phone. Each option is a screen to swipe to, with its first screen as a visitor's phone
  * shows it, then its idea, colours, type and the wide pictures. The dock's button asks to confirm the option in view,
@@ -197,6 +204,7 @@ export default function PhoneChooser({ boardId, businessName, website, options, 
   const [typing, setTyping] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [failed, setFailed] = useState(false);
   const dictation = useDictation((phrase) => setNote((current) => appendPhrase(current, phrase)));
   useCloseOnTouchElsewhere(confirming, () => setConfirming(false));
 
@@ -208,7 +216,15 @@ export default function PhoneChooser({ boardId, businessName, website, options, 
     if (slide !== NEW) form.set("letter", slide);
     dictation.stop();
     const action = slide === NEW ? actions.redraw : revise ? actions.revise : actions.choose;
-    startTransition(() => action(form));
+    startTransition(async () => {
+      setFailed(false);
+      const lost = await attempt(async () => {
+        await action(form);
+        return false;
+      }, true);
+      setFailed(lost);
+      if (lost) setConfirming(false);
+    });
   };
   const askToConfirm = () => {
     dictation.stop();
@@ -251,7 +267,7 @@ export default function PhoneChooser({ boardId, businessName, website, options, 
           </>
         )}
         <div aria-live="polite" className="empty:hidden">
-          <DockSpoken spoken={`${note} ${dictation.interim}`.trim()} listening={dictation.listening} notice={dictation.error ? { text: dictation.error, bad: true } : null} />
+          <DockSpoken spoken={`${note} ${dictation.interim}`.trim()} listening={dictation.listening} notice={dockProblem(failed, dictation.error)} />
         </div>
         <div className="pointer-events-auto flex items-center gap-2">
           <DockSideButton label="Type" on={typing} onClick={() => setTyping((open) => !open)}>

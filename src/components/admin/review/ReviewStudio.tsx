@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { appendPhrase, useDictation } from "@/hooks/useDictation";
 import { useHydrated } from "@/hooks/useHydrated";
+import { attempt } from "@/lib/attempt";
 import { type BridgeState, useReviewBridge } from "@/hooks/useReviewBridge";
 import type { Device, NoteAnchor, ReviewNote } from "@/lib/review";
 import { Button, buttonClasses } from "../../Button";
@@ -280,7 +281,7 @@ function Studio({ item, ...queue }: Props) {
     const all = target.text.trim() ? [...notes, noteFromDraft(target, device, bridge.path)] : notes;
     const input = { businessId: item.id, previewUrl: item.previewUrl, notes: all };
     startTransition(async () => {
-      const outcome = all.length ? await actions.send(input) : await actions.approve(input);
+      const outcome = await attempt(() => (all.length ? actions.send(input) : actions.approve(input)), { ok: false, message: "That didn't reach us. Your notes are still here, so try again." });
       setResult(outcome);
       if (!outcome.ok) return;
       dictation.stop();
