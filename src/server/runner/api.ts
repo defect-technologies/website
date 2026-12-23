@@ -26,6 +26,7 @@ import { ensurePriceArm, type PricedLead } from "../leads/priceArm";
 import { welcomeLink } from "../outreach/compose";
 import { updateBusiness } from "../leads/businesses";
 import { BuildName, withBuildName } from "./naming";
+import { requireOurAddresses } from "./reportedAddresses";
 import { maybePickForSpotCheck } from "../spotChecks";
 import { approvedPreviewOf, autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, queuedPreviewJobs, requeueOrphans, requestPreview, updateJob } from "./jobs";
 import { diagnose, failureLines } from "./diagnose";
@@ -499,7 +500,9 @@ const FINISHERS: Record<Done["status"], (job: PreviewJob, lead: Business, body: 
 /** POST /api/runner/:job/done */
 export async function reportDone(id: string, body: Done) {
   const job = await claimedJob(id);
-  await FINISHERS[body.status](job, await withBuildName(await leadForJob(job), body.business), body);
+  const lead = await leadForJob(job);
+  if (body.status === "done") await requireOurAddresses(job.kind as JobKind, lead, body);
+  await FINISHERS[body.status](job, await withBuildName(lead, body.business), body);
   return { ok: true, status: body.status === "waiting_for_usage" ? "queued" : body.status };
 }
 
