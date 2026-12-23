@@ -150,6 +150,7 @@ export function FounderEmailCard({ request }: { request: InboundRequest }) {
   return (
     <CardShell id={request.id} title={request.subject || request.email}>
       <Origin request={request} />
+      {request.businessName && <p className="text-sm font-medium">{request.businessName}</p>}
       <TheirWords text={request.body} />
       <form action={action} className="flex flex-col gap-3">
         <input type="hidden" name="id" value={request.id} />
