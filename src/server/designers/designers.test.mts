@@ -221,8 +221,8 @@ test("marking a designer paid records exactly what they are owed, and a second c
   await database.update(businesses).set({ stage: "paid", paidAt: new Date(), plan: "$79/month", firstSentAt: new Date() }).where(eq(businesses.id, lead.id));
   await startSession({ email: "brendan@g.studio", name: "Brendan" });
 
-  await setupActions.settleDesignerAction(form({ id: rio.id }));
-  await setupActions.settleDesignerAction(form({ id: rio.id }));
+  await setupActions.settleDesignerAction(form({ id: rio.id, cents: "7900" }));
+  await setupActions.settleDesignerAction(form({ id: rio.id, cents: "7900" }));
   const ledger = await ledgerOf(rio.id);
   assert.deepEqual(ledger.payments.map((payment) => payment.amountCents), [7900]);
   assert.equal(ledger.owedCents, 0);

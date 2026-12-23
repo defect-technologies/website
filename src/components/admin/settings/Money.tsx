@@ -1,4 +1,5 @@
 import { CheckCircle, DownloadSimple } from "@phosphor-icons/react/dist/ssr";
+import { undoSettlementAction } from "@/app/admin/(panel)/money/actions";
 import { buttonClasses } from "@/components/Button";
 import { FOUNDERS, founderName } from "@/lib/founders";
 import { formatCents, monthName, monthOf, todayInPacific, type MonthBalance } from "@/lib/settleUp";
@@ -6,6 +7,7 @@ import type { Expense, ExpenseFrequency } from "@/server/db/schema";
 import { stripeSummary } from "@/server/integrations/stripe";
 import { expenseBalances } from "@/server/today";
 import AddExpenseForm from "../AddExpenseForm";
+import { UndoPayment } from "../designers/PayParts";
 import { MonthSheet, RecurringSheet } from "../ExpenseSheets";
 import Fold from "../Fold";
 import ClientsSummary from "../overview/ClientsSummary";
@@ -27,6 +29,24 @@ function MonthStatus({ balance }: { balance: MonthBalance }) {
   );
 }
 
+/** The Zelles already recorded for a month, each of which can be taken back. */
+function SentList({ balance }: { balance: MonthBalance }) {
+  if (balance.sent.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-1">
+      {balance.sent.map((transfer) => {
+        const line = `${founderName(transfer.from)} sent ${founderName(transfer.to)} ${formatCents(transfer.amountCents)}`;
+        return (
+          <li key={transfer.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+            <span className="tabular-nums">{line}</span>
+            <UndoPayment id={transfer.id} action={undoSettlementAction} question={`Remove the record that ${line} for ${monthName(balance.month)}? It is owed again.`} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 const monthTitle = (balance: MonthBalance) => `${monthName(balance.month)}, ${formatCents(balance.totalCents)}`;
 
 type Sheets = { frequencies: Map<string, ExpenseFrequency>; today: string };
@@ -35,6 +55,7 @@ function Month({ balance, expenses, frequencies, today }: Sheets & { balance: Mo
   return (
     <>
       <MonthStatus balance={balance} />
+      <SentList balance={balance} />
       {expenses.length > 0 && <MonthSheet expenses={expenses} frequencies={frequencies} today={today} />}
     </>
   );
@@ -83,6 +104,8 @@ export default async function Money({ signedIn }: { signedIn: string }) {
         ))}
       </div>
       {expenses.length > 0 && (
+        // A file to download, not a page: the rule takes the admin's not-found catch-all for one.
+        // eslint-disable-next-line @next/next/no-html-link-for-pages
         <a href="/admin/money/export" className={buttonClasses("soft", "sm", "w-fit")}>
           <DownloadSimple size={16} aria-hidden="true" />
           Download CSV

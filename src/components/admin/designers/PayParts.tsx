@@ -2,6 +2,7 @@ import { CheckCircle } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Card, Section, StatusMark, When } from "@/components/admin/ui";
+import { ConfirmForm } from "../ConfirmSubmit";
 import KnifeStroke from "../KnifeStroke";
 import { formatCents } from "@/lib/settleUp";
 import type { DesignerPayment } from "@/server/db/schema";
@@ -62,24 +63,41 @@ export function EarnedList({ earned, hrefFor }: { earned: Earning[]; hrefFor?: (
 }
 
 /** Every payment a founder recorded, the newest first, with who recorded it and their note. */
-export function PaymentList({ payments, recorderName }: { payments: DesignerPayment[]; recorderName: (email: string) => string }) {
+type PaymentListProps = {
+  payments: DesignerPayment[];
+  recorderName: (email: string) => string;
+  /** For a founder: takes back a payment that was marked by mistake. */
+  undo?: { action: (form: FormData) => Promise<void>; payee: string };
+};
+
+export function PaymentList({ payments, recorderName, undo }: PaymentListProps) {
   if (!payments.length) return null;
   return (
     <Section title="Payments" count={payments.length}>
       <Card>
         <ul className="divide-ink/8 divide-y">
           {payments.map((payment) => (
-            <li key={payment.id} className="flex items-baseline justify-between gap-4 px-5 py-3">
+            <li key={payment.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 py-3">
               <span className="flex min-w-0 flex-col">
                 <span className="font-medium">{paidOn(payment.paidOn)}</span>
                 <span className="text-ink-faint text-sm">Recorded by {recorderName(payment.recordedBy)}</span>
                 {payment.note && <span className="text-ink-soft text-sm text-pretty">{payment.note}</span>}
               </span>
               <span className="font-semibold tabular-nums">{formatCents(payment.amountCents)}</span>
+              {undo && <UndoPayment id={payment.id} action={undo.action} question={`Remove this ${formatCents(payment.amountCents)} payment record? ${undo.payee} is owed it again.`} />}
             </li>
           ))}
         </ul>
       </Card>
     </Section>
+  );
+}
+
+/** The one "Undo" beside a recorded Zelle, on a row that wraps. */
+export function UndoPayment({ id, action, question }: { id: string; action: (form: FormData) => Promise<void>; question: string }) {
+  return (
+    <span className="flex justify-end has-[[role=group]]:basis-full has-[[role=group]]:justify-start">
+      <ConfirmForm action={action} fields={{ id }} trigger="Undo" triggerLabel={`Undo: ${question}`} question={question} confirmLabel="Remove it" variant="danger" triggerVariant="ghost" size="sm" />
+    </span>
   );
 }

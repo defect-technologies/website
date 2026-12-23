@@ -11,7 +11,7 @@ import CreateBotKeyForm from "../CreateBotKeyForm";
 import Fold from "../Fold";
 import HealthChecks from "../setup/HealthChecks";
 import Inboxes, { MAILBOX_NOTICE } from "../setup/Inboxes";
-import SubmitButton from "../SubmitButton";
+import { ConfirmForm } from "../ConfirmSubmit";
 import { Notice, StatusMark, When } from "../ui";
 
 const SPEC_BOTS = BOTS.filter((bot) => bot !== "runner");
@@ -34,12 +34,19 @@ function KeyRow({ botKey }: { botKey: BotKey }) {
       <span className="text-ink-faint text-sm" title={botKey.lastRoutine ? `Last routine: ${botKey.lastRoutine}` : undefined}>
         Checked in <When date={lastSeen(botKey)} />
       </span>
-      <form action={revokeBotKeyAction} className="ms-auto">
-        <input type="hidden" name="id" value={botKey.id} />
-        <SubmitButton size="sm" variant="ghost" icon={<Prohibit size={16} aria-hidden="true" />}>
-          Revoke
-        </SubmitButton>
-      </form>
+      <div className="ms-auto has-[[role=group]]:basis-full">
+        <ConfirmForm
+          action={revokeBotKeyAction}
+          fields={{ id: botKey.id }}
+          trigger="Revoke"
+          question={botKey.bot === "runner" ? `Revoke ${botKey.name}? Builds stop until Boris puts a new key on the runner machine.` : `Revoke ${botKey.name}? It stops working at once.`}
+          confirmLabel="Revoke it"
+          variant="danger"
+          triggerVariant="ghost"
+          size="sm"
+          icon={<Prohibit size={16} aria-hidden="true" />}
+        />
+      </div>
     </li>
   );
 }
