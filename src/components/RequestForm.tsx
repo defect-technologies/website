@@ -40,7 +40,7 @@ function Sent({ email, onSendAgain }: { email: string; onSendAgain: () => void }
       <CheckCircle size={40} weight="fill" className="text-good" aria-hidden="true" />
       <h2 className="font-display text-4xl leading-none font-black">Got it</h2>
       <p className="text-ink-soft text-lg text-pretty">
-        We&apos;ll build your new website. Then we&apos;ll email the link to <span className="text-ink font-medium break-all">{email}</span>.
+        We&apos;ll build your new website. Then we&apos;ll email the link to <span className="text-ink font-medium wrap-break-word">{email}</span>.
       </p>
       <Button variant="ghost" size="sm" className="-ml-3.5" onClick={onSendAgain}>
         Wrong email? Send it again

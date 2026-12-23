@@ -71,7 +71,7 @@ function Booked({ email, when }: { email: string; when: string }) {
   return (
     <Confirmation title="You're booked">
       <span className="text-ink font-medium">{when}</span> {CALL_HOURS.timeZoneName}. Google is sending the invite and the Meet link to{" "}
-      <span className="text-ink font-medium break-all">{email}</span>.
+      <span className="text-ink font-medium wrap-break-word">{email}</span>.
     </Confirmation>
   );
 }
@@ -79,7 +79,7 @@ function Booked({ email, when }: { email: string; when: string }) {
 function Received({ email }: { email: string }) {
   return (
     <Confirmation title="We have your request">
-      A founder will email <span className="text-ink font-medium break-all">{email}</span> to confirm the time.
+      A founder will email <span className="text-ink font-medium wrap-break-word">{email}</span> to confirm the time.
     </Confirmation>
   );
 }
