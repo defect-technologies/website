@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "Sign in" };
 
 const ERRORS: Record<string, string> = {
   google: "Google sign-in didn't work. Try again, or use your email.",
-  limited: "We can't send another sign-in link right now. Wait a few minutes and try again.",
+  limited: "We can't send another sign-in link right now. Try again later, or email hello@defect.tech.",
   "not-ready": "Email sign-in isn't switched on yet. Email hello@defect.tech and we'll help you in.",
   "no-site": "That Google account can't edit a site with us. Sign in with the email address we have for you.",
 };
