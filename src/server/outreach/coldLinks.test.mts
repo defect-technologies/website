@@ -65,3 +65,14 @@ test("a gone preview's page stays on the host the link was opened on", async () 
   const response = await open("https://go.example.com/p/abc123");
   assert.equal(response.headers.get("location"), "https://go.example.com/p/abc123/rebuilding");
 });
+
+test("a draft saved with the site link still sends once an outreach host is set, and one with no link does not", async () => {
+  const { blockers } = await import("./compose");
+  const siteDraft = composeBody("first", business, DEFAULT_SETTINGS);
+  process.env.OUTREACH_URL = "https://go.example.com";
+  const context = { blocked: new Set<string>(), emailed: new Map(), mailboxes: null };
+  const lostLink = (body: string) => blockers(business, DEFAULT_SETTINGS, context, body).includes("Put the preview link back in the email.");
+  assert.equal(lostLink(siteDraft), false);
+  assert.equal(lostLink(composeBody("first", business, DEFAULT_SETTINGS)), false);
+  assert.equal(lostLink("Hi there, no thanks"), true);
+});

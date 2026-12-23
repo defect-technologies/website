@@ -132,8 +132,12 @@ export function failingChecks(business: Business, settings: OutreachSettings, co
   return [...failing, ...dynamic.filter((problem): problem is string => Boolean(problem))];
 }
 
-/** The email exists to show the preview, so its link has to be in it. With no preview yet, that check already stops it. */
-const lostPreviewLink = (business: Business, body: string, kind: EmailKind) => Boolean(business.previewUrl) && !body.includes(previewLink(business, linkBaseFor(kind)));
+/**
+ * The email exists to show the preview, so its link has to be in it. With no preview yet, that check already stops it.
+ * A draft saved before the cold email host was set keeps its site link, which still opens the preview.
+ */
+const lostPreviewLink = (business: Business, body: string, kind: EmailKind) =>
+  Boolean(business.previewUrl) && ![previewLink(business), previewLink(business, linkBaseFor(kind))].some((link) => body.includes(link));
 
 export function blockers(business: Business, settings: OutreachSettings, context: SendContext, body: string, options: CheckOptions = {}): string[] {
   const failing = [...failingChecks(business, settings, context, options), ...BODY_CHECKS.filter((check) => check.failed(body, settings)).map((check) => check.fix)];
