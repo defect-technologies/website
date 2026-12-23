@@ -34,18 +34,18 @@ function fieldErrors(error: z.ZodError): Partial<Record<CallField, string>> {
 }
 
 /** A call the site would not book by itself goes to a founder, who confirms the time by email. */
-async function hold(call: z.infer<typeof CallInput>, reason: string): Promise<CallFormState> {
+async function hold(call: z.infer<typeof CallInput>, reason: string, cause: "caught" | "overLimit"): Promise<CallFormState> {
   const { email, name, business, note, start } = call;
   const entry = { source: "call" as const, email, name, businessName: business, about: note, body: note, subject: `Call for ${callTime(start)}` };
-  return (await holdForReview(entry, reason)) ? { state: "received", email } : { state: "unavailable" };
+  return (await holdForReview(entry, reason, cause)) ? { state: "received", email } : { state: "unavailable" };
 }
 
 export async function submitCall(_previous: CallFormState, form: FormData): Promise<CallFormState> {
   const parsed = CallInput.safeParse({ ...Object.fromEntries(form), start: form.get("start") ?? "" });
   if (!parsed.success) return { state: "invalid", errors: fieldErrors(parsed.error) };
-  if (filledTrap(form)) return hold(parsed.data, "Filled the hidden field");
+  if (filledTrap(form)) return hold(parsed.data, "Filled the hidden field", "caught");
   const outcome = await bookCall(parsed.data, await currentCallerKey());
   if (outcome.booked) return { state: "booked", email: parsed.data.email, start: parsed.data.start };
-  if (outcome.reason === "limit") return hold(parsed.data, "Over the booking limit");
+  if (outcome.reason === "limit") return hold(parsed.data, "Over the booking limit", "overLimit");
   return outcome.reason === "taken" ? { state: "taken", days: outcome.days } : { state: "unavailable" };
 }

@@ -29,7 +29,7 @@ export const INBOUND_KIND_LABEL: Record<InboundKind, string> = {
   founder: "Needs a founder",
   bot: "Answered by Client care",
   ignore: "Ignored",
-  held: "Caught by the spam check",
+  held: "Held for review",
 };
 
 /** open: still waiting on someone. accepted: a lead was made and a preview queued. */

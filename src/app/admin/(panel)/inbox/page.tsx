@@ -155,7 +155,7 @@ function Selected({ item }: { item: InboxItem }) {
 function Held({ items, all, selectedId }: { items: InboxItem[]; all: boolean; selectedId: string | null }) {
   if (items.length === 0) return null;
   return (
-    <Fold title={`Caught by the spam check, ${items.length}`} open={items.some((item) => item.id === selectedId)}>
+    <Fold title={`Held for review, ${items.length}`} open={items.some((item) => item.id === selectedId)}>
       <List items={items} all={all} selectedId={selectedId} />
     </Fold>
   );

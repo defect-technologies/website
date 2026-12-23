@@ -30,13 +30,13 @@ function trapReason(form: FormData): string | null {
 }
 
 /** A held request is told it went through, so a script doesn't retry and a person isn't turned away. */
-async function hold(entry: Partial<HeldEntry> & Pick<HeldEntry, "source" | "email">, reason: string): Promise<RequestFormState> {
-  return (await holdForReview(entry, reason)) ? { state: "sent", email: entry.email } : { state: "busy" };
+async function hold(entry: Partial<HeldEntry> & Pick<HeldEntry, "source" | "email">, reason: string, cause: "caught" | "overLimit"): Promise<RequestFormState> {
+  return (await holdForReview(entry, reason, cause)) ? { state: "sent", email: entry.email } : { state: "busy" };
 }
 
 async function takeRequest(request: FormRequest, ipHash: string): Promise<RequestFormState> {
   const slots = await takeSlots(formCaps(ipHash));
-  if (!slots.ok) return slots.refused.bucket === "start-day" ? hold({ ...request, source: "form", ipHash }, "Over the day's limit") : { state: "busy" };
+  if (!slots.ok) return slots.refused.bucket === "start-day" ? hold({ ...request, source: "form", ipHash }, "Over the day's limit", "overLimit") : { state: "busy" };
   try {
     await createFormRequest(request, ipHash);
   } catch (error) {
@@ -51,5 +51,5 @@ export async function submitRequest(_previous: RequestFormState, form: FormData)
   if (!checked.ok) return { state: "invalid", errors: checked.errors };
   const ipHash = hashAddress(await clientAddress());
   const reason = trapReason(form);
-  return reason ? hold({ ...checked.values, source: "form", ipHash }, reason) : takeRequest(checked.values, ipHash);
+  return reason ? hold({ ...checked.values, source: "form", ipHash }, reason, "caught") : takeRequest(checked.values, ipHash);
 }

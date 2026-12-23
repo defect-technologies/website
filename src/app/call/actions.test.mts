@@ -15,7 +15,15 @@ let added = 0;
 
 mock.module("server-only", { namedExports: {} });
 mock.module("next/headers", { namedExports: { headers: async () => new Headers({ "x-forwarded-for": "203.0.113.7" }), cookies: async () => ({ get: () => undefined }) } });
-mock.module("../../server/flags/notify", { namedExports: { emailFounders: async () => {}, alertFounders: async () => {} } });
+let emails: string[] = [];
+mock.module("../../server/flags/notify", {
+  namedExports: {
+    emailFounders: async (subject: string) => {
+      emails.push(subject);
+    },
+    alertFounders: async () => {},
+  },
+});
 mock.module("../../server/calls/calendar", {
   namedExports: {
     callSetup: async () => ({ mailbox: { id: "m1" }, calendars: ["founder@defect.example"] }),
@@ -43,6 +51,7 @@ const rows = async () => (await db()).select().from(inboundRequests);
 
 beforeEach(async () => {
   added = 0;
+  emails = [];
   await (await db()).delete(inboundRequests);
   await (await db()).delete(portalFailedSignIns);
 });
@@ -63,6 +72,15 @@ describe("the call booking form", () => {
     assert.deepEqual(await submit(), { state: "received", email: EMAIL });
     assert.equal(added, 0);
     assert.equal((await rows())[0].reason, "Over the booking limit");
+  });
+
+  it("tells the founders about every person over the limit, after a spam catch too", async () => {
+    await (await db()).insert(portalFailedSignIns).values(Array.from({ length: 6 }, () => ({ email: "call-day" })));
+    await submit({ hp_check: "x" });
+    await submit({ hp_check: "x" });
+    await submit();
+    await submit({ email: "sam@florist.example" });
+    assert.deepEqual(emails, ["A form was held for review", "Someone is waiting for your answer", "Someone is waiting for your answer"]);
   });
 
   it("books an ordinary call", async () => {

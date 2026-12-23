@@ -81,6 +81,13 @@ describe("the request form", () => {
     assert.deepEqual((await rows()).map((row) => [row.kind, row.reason]), [["held", "Over the day's limit"]]);
   });
 
+  it("tells the founders about a person over the day's total, after a spam catch too", async () => {
+    await submit({ hp_check: "x" });
+    await (await db()).insert(portalFailedSignIns).values(Array.from({ length: 50 }, () => ({ email: "start-day" })));
+    await submit();
+    assert.deepEqual(emails, ["A form was held for review", "Someone is waiting for your answer"]);
+  });
+
   it("shows held rows to founders and never to a bot", async () => {
     await submit({ hp_check: "x" });
     const [held] = await openFromPeople(["held"]);
