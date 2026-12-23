@@ -1,4 +1,5 @@
 import "server-only";
+import { FOUNDER_READS } from "@/lib/flags";
 import type { Step } from "@/lib/ladder";
 import type { InboundRequest } from "./db/schema";
 import { awaitsReplyAfterAnswer } from "@/lib/inbound";
@@ -12,7 +13,7 @@ export type InboxItem =
   | { kind: "request"; id: string; name: string; preview: string; at: Date; unread: number; waits: boolean; ours: boolean; request: InboundRequest };
 
 /** Someone waits for a founder: a founder answers them themselves, or a card says their mail needs one. */
-export const waitsForFounder = (row: PipelineRow) => row.place.cause === "yours_to_answer" || row.flags.some(({ flag }) => flag.topic === "client-waiting");
+export const waitsForFounder = (row: PipelineRow) => row.place.cause === "yours_to_answer" || row.flags.some(({ flag }) => FOUNDER_READS.includes(flag.topic));
 
 const requestName = (request: InboundRequest) => request.businessName || request.name || request.email;
 

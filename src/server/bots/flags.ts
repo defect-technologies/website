@@ -144,9 +144,19 @@ async function flaggableLead(key: BotKey, id: string): Promise<Business> {
 
 export async function createFlag(key: BotKey, body: NewFlag) {
   if (body.topic === "preview-review") throw new BotError(403, "Only the preview runner raises preview-review flags. Pick another topic.");
+  if (body.topic === "stop-request") throw new BotError(403, "Only the mail sync raises stop-request flags. Use client-waiting.");
   const lead = body.leadId ? await flaggableLead(key, body.leadId) : null;
   const { flag, merged } = await raiseFlag(key.bot as Bot, lead?.id ?? null, body);
   return { ok: true, flagId: flag.id, merged, ...(merged ? { note: "Added to your open flag on this lead." } : {}) };
+}
+
+export async function hasOpenFlagOn(businessId: string, topic: FlagTopic): Promise<boolean> {
+  const [flag] = await (await db())
+    .select({ id: flags.id })
+    .from(flags)
+    .where(and(eq(flags.businessId, businessId), eq(flags.topic, topic), eq(flags.status, "open")))
+    .limit(1);
+  return Boolean(flag);
 }
 
 /** Closes the lead's open flags on these topics because what they were about has cleared. */

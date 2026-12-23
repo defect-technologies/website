@@ -214,6 +214,7 @@ describe("mail from any stage", () => {
     assert.equal((await savedLead()).stage, "replied");
     assert.deepEqual(await blockedKeys(), []);
     assert.match((await openCards())[0].headline, /asking us to stop/);
+    assert.equal((await openCards())[0].topic, "stop-request");
   });
 
   it("stops a client's monthly report when they ask to unsubscribe", async () => {

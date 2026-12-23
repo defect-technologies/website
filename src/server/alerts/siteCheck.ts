@@ -1,5 +1,5 @@
 import "server-only";
-import { siteOnlineUntil } from "@/lib/cancellation";
+import { shouldBeOnline } from "@/lib/cancellation";
 import { raiseFlag, closeFlagsHeadlined, type HeadlinedCards } from "../bots/flags";
 import { answeringUrl } from "../sites/siteAddress";
 import { sitesWithProjects, type SiteWithProject } from "../sites/clientSites";
@@ -57,12 +57,6 @@ async function noteChange({ site, url, problem }: Checked, down: Set<string>) {
     down.add(site.slug);
   }
   if (!problem && down.delete(site.slug)) await closeFlagsHeadlined(downCards(site), "Closed itself: the site loads again.", "site-check");
-}
-
-/** A client who left may be taken offline once their hosting time is over, so that site not loading is no fault. */
-function shouldBeOnline(site: SiteWithProject, now = new Date()): boolean {
-  const until = siteOnlineUntil(site);
-  return !until || until > now;
 }
 
 /** Fetches every launched site we still host. The founders hear of each outage once, when it starts. */

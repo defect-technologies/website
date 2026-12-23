@@ -17,7 +17,7 @@ import { withSalesFinePrint } from "../outreach/finePrint";
 import { outreachSettings } from "../settings";
 import type { Mailbox } from "../db/schema";
 import { replySubject, unwrapLinks, withoutSubjectLine } from "@/lib/emailLinks";
-import { closeFlagsOn } from "./flags";
+import { closeFlagsOn, hasOpenFlagOn } from "./flags";
 import { actorOf, BotError } from "./http";
 import { ownedLead } from "./leads";
 import { accountOwnerOf } from "./ownerApproval";
@@ -121,6 +121,12 @@ async function refuseUnreachable(lead: Business, to: string) {
   if (lead.bouncedEmail && to.toLowerCase() === lead.bouncedEmail) throw new BotError(409, "That address bounced, so nothing reaches it. Flag it for a founder.");
 }
 
+/** A prospect who may have asked us to stop hears nothing until a founder has read their email. */
+async function refuseIfTheyMayWantUsToStop(lead: Business) {
+  if (isClient(lead) || !(await hasOpenFlagOn(lead.id, "stop-request"))) return;
+  throw new BotError(409, "They may have asked us to stop, and a founder reads their email first. Send nothing, and don't flag it.");
+}
+
 type Checked = { lead: Business; body: string; to: string; answering: Message; unwrapped: number };
 
 /** The part that holds the lead's reply lease: every check that counts earlier sends, then the send and its record. */
@@ -161,6 +167,7 @@ export async function replyToLead(key: BotKey, id: string, input: z.infer<typeof
   if (!addressTo) throw new BotError(403, "Only Outreach, Onboarding and Client care send email.");
   const lead = await ownedLead(key, id);
   if (lead.founderAnswers) throw new BotError(409, "A founder answers this business themselves, so send it nothing. Leave a note on the lead if you have something for them.");
+  await refuseIfTheyMayWantUsToStop(lead);
   const { text, unwrapped } = unwrapLinks(withoutSubjectLine(input.body));
   checkBody(text);
   const finePrinted = withSalesFinePrint(lead, text, await outreachSettings());

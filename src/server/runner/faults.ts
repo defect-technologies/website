@@ -98,5 +98,5 @@ export async function closeRunnerStopFlags(by: string) {
   await (await db())
     .update(flags)
     .set({ status: "closed", note: "Closed itself: builds were resumed.", reviewer: by, resolvedAt: new Date() })
-    .where(and(eq(flags.bot, "runner" satisfies Bot), isNull(flags.businessId), eq(flags.status, "open")));
+    .where(and(eq(flags.bot, "runner" satisfies Bot), isNull(flags.businessId), eq(flags.headline, STOP_HEADLINE), eq(flags.status, "open")));
 }

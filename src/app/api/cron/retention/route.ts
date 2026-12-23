@@ -8,5 +8,5 @@ export const maxDuration = 300;
 export const GET = cronRoute("cron-retention", async () => {
   const result = await applyRetention(new Date());
   if (result.failed.length) console.error("[retention] not deleted", result.failed);
-  return NextResponse.json(result);
+  return NextResponse.json(result, { status: result.failed.length ? 500 : 200 });
 });

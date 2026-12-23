@@ -44,6 +44,12 @@ export function siteOnlineUntil(client: { cancelledAt: Date | null; planEndsAt: 
   return client.planEndsAt && client.planEndsAt > notice ? client.planEndsAt : notice;
 }
 
+/** A client who left may be taken offline once their hosting time is over, so that site not answering is no fault. */
+export function shouldBeOnline(client: { cancelledAt: Date | null; planEndsAt: Date | null }, now = new Date()): boolean {
+  const until = siteOnlineUntil(client);
+  return !until || until > now;
+}
+
 export function planHasEnded(client: { planEndsAt: Date | null }, now = new Date()): boolean {
   return Boolean(client.planEndsAt && client.planEndsAt <= now);
 }

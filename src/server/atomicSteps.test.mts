@@ -119,6 +119,19 @@ test("two accepts make one lead", async () => {
   assert.equal(leads.length, 1);
 });
 
+test("a request from a business that opted out builds nothing and stays open for a founder", async () => {
+  const { acceptRequest } = await import("./inbound/requests");
+  const { db } = await import("./db/client");
+  const { businesses, inboundRequests, previewJobs } = await import("./db/schema");
+  const { eq } = await import("drizzle-orm");
+  const request = await newRequest({ email: "stopped@example.com" });
+  const [lead] = await (await db()).insert(businesses).values({ businessName: "Stopped Bakery", slug: "stopped-bakery", linkCode: "stopped", stage: "opted_out", email: request.email } as never).returning();
+  await assert.rejects(acceptRequest(request.id, { name: "", email: request.email, businessName: "Stopped Bakery", website: "", about: "A bakery" }, "a"), /opted out before/);
+  const [after] = await (await db()).select().from(inboundRequests).where(eq(inboundRequests.id, request.id));
+  assert.equal(after.status, "open");
+  assert.deepEqual(await (await db()).select().from(previewJobs).where(eq(previewJobs.businessId, lead.id)), []);
+});
+
 test("two bot replies to one email send one email", async () => {
   const { replyToInbound } = await import("./bots/inbound");
   const request = await newRequest({ source: "email", kind: "bot", subject: "Hours?" });

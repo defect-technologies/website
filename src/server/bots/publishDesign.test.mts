@@ -74,11 +74,11 @@ async function showOwner(id: string, previewUrl: string) {
 }
 
 /** We emailed the owner about what waits, and they wrote back. */
-async function ownerAgrees(businessId: string) {
-  const shared = { businessId, body: "Looks good.", subject: "Your changes" };
+async function ownerAgrees({ id: businessId, linkCode }: { id: string; linkCode: string }) {
+  const shared = { businessId, subject: "Your changes" };
   await database.insert(messages).values([
-    { ...shared, direction: "out", kind: "reply", fromAddress: "hello@defect.tech", toAddress: "owner@acme.example", at: new Date(Date.now() + 1000) },
-    { ...shared, direction: "in", kind: "inbound", fromAddress: "owner@acme.example", toAddress: "hello@defect.tech", at: new Date(Date.now() + 2000) },
+    { ...shared, body: `See it here: https://defect.tech/p/${linkCode}`, direction: "out", kind: "reply", fromAddress: "hello@defect.tech", toAddress: "owner@acme.example", at: new Date(Date.now() + 1000) },
+    { ...shared, body: "Looks good.", direction: "in", kind: "inbound", fromAddress: "owner@acme.example", toAddress: "hello@defect.tech", at: new Date(Date.now() + 2000) },
   ]);
 }
 
@@ -102,7 +102,7 @@ test("the approved preview is relaunched when the bot names it", async () => {
   const reminded = await publishChanges(key, lead.id, {});
   assert.match(reminded.message, /new design is not live/);
   await assert.rejects(publishChanges(key, lead.id, { approvedPreview: REBUILT }), { status: 409 });
-  await ownerAgrees(lead.id);
+  await ownerAgrees(lead);
   const answer = await publishChanges(key, lead.id, { approvedPreview: REBUILT });
   assert.equal(answer.relaunching, true);
   assert.equal((await launchJobs(lead.id)).length, 1);

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { claudeState, type ClaudeState } from "@/lib/claudeClaim";
-import { FIXER_LABEL, type Fixer } from "@/lib/flags";
+import { FIXER_LABEL, FOUNDER_READS, type Fixer } from "@/lib/flags";
 import { db } from "../db/client";
 import { activity, flags, type Flag } from "../db/schema";
 import { emailReady, sendPlainEmail } from "../editor/linkSender";
@@ -82,7 +82,7 @@ type WaitingBusiness = { id: string; businessName: string };
 
 /** A business whose card already says the client is waiting is listed once, under that card. */
 function withoutCarded(waiting: WaitingBusiness[], open: FlagRow[]): string[] {
-  const carded = new Set(open.filter(({ flag }) => flag.topic === "client-waiting").map(({ flag }) => flag.businessId));
+  const carded = new Set(open.filter(({ flag }) => FOUNDER_READS.includes(flag.topic)).map(({ flag }) => flag.businessId));
   return waiting.filter(({ id }) => !carded.has(id)).map(({ businessName }) => businessName);
 }
 

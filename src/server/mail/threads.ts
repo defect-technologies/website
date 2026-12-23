@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { FOUNDER_READS } from "@/lib/flags";
 import { STUDIO_NAME } from "@/lib/senders";
 import { isClient } from "@/lib/stages";
 import { record } from "../activity";
@@ -132,7 +133,7 @@ async function deliverReply(business: Business, thread: Message[], plan: Plan, b
     sentBy: founder.email,
   });
   await updateBusiness(business.id, { lastContactAt: new Date() });
-  await closeFlagsOn(business.id, ["client-waiting"], "Closed itself: the client got a reply.", founder.email);
+  await closeFlagsOn(business.id, [...FOUNDER_READS], "Closed itself: the client got a reply.", founder.email);
   await record(founder.email, "replied", { businessId: business.id, detail: delivery.email.to });
 }
 

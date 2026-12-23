@@ -15,7 +15,8 @@ import { clientSite } from "../sites/clientSites";
 import { signSiteToken } from "../sites/siteKeys";
 import { actorOf, BotError } from "./http";
 import { ownedLead } from "./leads";
-import { ownerOf, requireOwnerApproval, requireOwnerMail } from "./ownerApproval";
+import { previewLink } from "../outreach/compose";
+import { ownerOf, requireOwnerApproval, requireOwnerMail, type WaitingChange } from "./ownerApproval";
 
 /** Matches site-kit's editor session cookie, so the admin edits a live site exactly as an owner would. */
 const SESSION_COOKIE = "defect_editor";
@@ -157,6 +158,8 @@ export async function changeContent(key: BotKey, id: string, body: z.infer<typeo
   return { ok: true, message: `${reply.message} It isn't live yet: send the owner a review link (POST /leads/<id>/review-link).` };
 }
 
+const reviewPath = (lead: Pick<Business, "slug">) => `/review/${lead.slug}`;
+
 /** POST /leads/:id/review-link: a link, good for 14 days, where the owner sees the waiting changes on their site and can publish them. */
 export async function reviewLink(key: BotKey, id: string) {
   requireBot(key, ["client_care"], "send review links");
@@ -167,7 +170,7 @@ export async function reviewLink(key: BotKey, id: string) {
   if (!lead.siteUrl) await launchedUrl(lead);
   const token = await signSiteToken({ slug: lead.slug, type: REVIEW_TYPE, subject: owner, lifetime: `${REVIEW_DAYS}d` });
   if (!token) throw new BotError(503, "There is no editor key for this site on the admin, so review links can't be made yet.");
-  const url = new URL(`/review/${lead.slug}`, env.siteUrl());
+  const url = new URL(reviewPath(lead), env.siteUrl());
   url.searchParams.set("token", token);
   return { url: url.toString(), expiresInDays: REVIEW_DAYS };
 }
@@ -209,11 +212,13 @@ async function designBuiltAt(lead: Business): Promise<Date> {
   return (await previewBuiltBy(lead.id, lead.previewUrl))?.finishedAt ?? lead.previewBuiltAt ?? new Date(0);
 }
 
-/** The newest thing waiting for the owner's answer, or null when nothing waits. */
-async function newestChange(lead: Business, proposals: ProposalView[], design: string | null): Promise<Date | null> {
-  const times = proposals.map((proposal) => new Date(proposal.updatedAt).getTime());
-  if (design) times.push((await designBuiltAt(lead)).getTime());
-  return times.length ? new Date(Math.max(...times)) : null;
+/** What waits for the owner's answer: the newest content change on their review page, and the new design at its preview. */
+async function waitingChanges(lead: Business, proposals: ProposalView[], design: string | null): Promise<WaitingChange[]> {
+  const waiting: WaitingChange[] = [];
+  const newest = Math.max(...proposals.map((proposal) => new Date(proposal.updatedAt).getTime()));
+  if (proposals.length) waiting.push({ madeAt: new Date(newest), links: [`${reviewPath(lead)}?`] });
+  if (design) waiting.push({ madeAt: await designBuiltAt(lead), links: [new URL(previewLink(lead)).pathname, design] });
+  return waiting;
 }
 
 async function successfulReply(key: BotKey, lead: Business, request: unknown): Promise<EditorReply> {
@@ -232,9 +237,9 @@ export async function publishChanges(key: BotKey, id: string, { approvedPreview 
   const design = await designToPublish(lead, approvedPreview);
   const hint = approvedPreview ? "" : await waitingDesignHint(lead);
   const { proposals = [] } = await successfulReply(key, lead, { action: "read" });
-  const changedAt = await newestChange(lead, proposals, design);
-  if (!changedAt) return { ok: true, message: `Nothing was waiting for review.${hint}`, relaunching: false };
-  const approval = await requireOwnerApproval(lead, changedAt);
+  const waiting = await waitingChanges(lead, proposals, design);
+  if (!waiting.length) return { ok: true, message: `Nothing was waiting for review.${hint}`, relaunching: false };
+  const approval = await requireOwnerApproval(lead, waiting);
   const reply = await successfulReply(key, lead, { action: "applyProposal" });
   await record(actorOf(key), "published changes the owner approved", { businessId: lead.id, detail: `Their reply: "${approval.body.slice(0, 200)}"` });
   if (!design) return { ok: true, message: `${reply.message}${hint}`, relaunching: false };

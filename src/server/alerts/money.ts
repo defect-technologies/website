@@ -113,7 +113,7 @@ export function flagTakedowns(clients: (Client & { stripeSubscriptionId: string 
       needs: "fix",
       ask: "Follow Offboarding in site-workflow.md.",
       topic: "other",
-      details: `Offer them their content. Give them the site's files if their plan ran for 12 months or they paid the $${FILES_BUYOUT_FEE} fee. Move their domain, remove the Vercel project, remove their editors and the site under Sites, then delete their content and photos.`,
+      details: `Offer them their content. Give them the site's files if their plan ran for 12 months or they paid the $${FILES_BUYOUT_FEE} fee. Move their domain, remove the Vercel project, remove their editors under Sites, then delete their content and photos.`,
     }),
   );
 }

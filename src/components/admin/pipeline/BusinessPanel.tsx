@@ -99,7 +99,7 @@ function Ending({ business, client }: { business: Business; client: boolean }) {
           </SubmitButton>
         </form>
       )}
-      {canPass && business.email && <OptOutButton businessId={business.id} domain={domainOf(business.email)} suggested={false} />}
+      {canPass && !client && business.email && <OptOutButton businessId={business.id} domain={domainOf(business.email)} suggested={false} />}
       {!client && business.previewUrl && <DeletePreviewButton businessId={business.id} />}
       {!client && <EraseBusinessButton businessId={business.id} />}
     </div>

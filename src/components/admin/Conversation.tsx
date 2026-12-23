@@ -3,6 +3,7 @@ import Link from "next/link";
 import { gmailLink } from "@/lib/attachments";
 import { optOutReading } from "@/lib/replyText";
 import { sentByLine } from "@/lib/senders";
+import { isClient } from "@/lib/stages";
 import { theirLatest } from "@/lib/theirLatest";
 import type { Business, Mailbox, Message } from "@/server/db/schema";
 import { domainOf } from "@/server/mail/mime";
@@ -63,7 +64,7 @@ export default function Conversation({ business, thread, mailboxes, heading = tr
             <ArmChip arm={business.priceArm} />
           </div>
         )}
-        {business.stage !== "opted_out" && <OptOutButton businessId={business.id} domain={domainOf(business.email)} suggested={suggestOptOut} />}
+        {business.stage !== "opted_out" && !isClient(business) && <OptOutButton businessId={business.id} domain={domainOf(business.email)} suggested={suggestOptOut} />}
       </header>
       {suggestOptOut && <Notice tone="warn">Their last message reads like a no. Mark them opted out?</Notice>}
       {business.stage === "opted_out" ? (
@@ -91,8 +92,9 @@ export function Thread({ business, thread, mailboxes }: { business: Business; th
   );
 }
 
-/** Whether the owner's last email reads like a no, so the page can offer to mark them opted out. */
+/** Whether a prospect's last email reads like a no, so the page can offer to mark them opted out. */
 export function readsLikeOptOut(business: Business, thread: Message[]): boolean {
+  if (isClient(business)) return false;
   const lastIncoming = theirLatest(thread);
   return Boolean(lastIncoming && optOutReading(lastIncoming.body) !== "none") && business.stage !== "opted_out";
 }

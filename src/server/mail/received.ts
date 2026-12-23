@@ -67,6 +67,7 @@ async function stopReport(business: Lead, email: IncomingEmail) {
     headline: `${cardName(business)} asked to stop the monthly report`,
     ask: "Reply to confirm. Turn it back on from their page if they meant something else.",
     details: quoteOf(email),
+    topic: "stop-request",
   });
 }
 
@@ -75,13 +76,13 @@ type Wish = (business: Lead, email: IncomingEmail) => Promise<void>;
 const PROSPECT_WISHES: Partial<Record<OptOutReading, Wish>> = {
   opt_out: optOutByReply,
   doubt: (business, email) =>
-    askFounder(business, { headline: `Is ${cardName(business)} asking us to stop?`, ask: "Read their email. Mark them opted out if they are.", details: quoteOf(email) }),
+    askFounder(business, { headline: `Is ${cardName(business)} asking us to stop?`, ask: "Read their email. Mark them opted out if they are.", details: quoteOf(email), topic: "stop-request" }),
 };
 
 const CLIENT_WISHES: Partial<Record<OptOutReading, Wish>> = {
   opt_out: stopReport,
   doubt: (business, email) =>
-    askFounder(business, { headline: `Check ${cardName(business)}'s email, they may want something stopped`, ask: "Read their email and answer it.", details: quoteOf(email) }),
+    askFounder(business, { headline: `Check ${cardName(business)}'s email, they may want something stopped`, ask: "Read their email and answer it.", details: quoteOf(email), topic: "stop-request" }),
 };
 
 function wishFor(business: Lead, reading: OptOutReading): Wish | undefined {

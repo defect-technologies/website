@@ -1,5 +1,5 @@
 /**
- * The bot publishes only after we emailed the owner about the newest change and the owner wrote back.
+ * The bot publishes only after we emailed the owner a link to every waiting change and the owner wrote back.
  *
  *   npm test
  */
@@ -62,7 +62,10 @@ beforeEach(async () => {
   await saveLaunchedSite({ slug: lead.slug, ownerEmail: OWNER, url: "https://acme.example", businessId: lead.id, createdBy: "test" });
 });
 
-const mail = (direction: "in" | "out", address: string, minutes: number, subject = "Your changes", kind?: "automatic") =>
+const REVIEW_LINK = () => `https://defect.tech/review/${lead.slug}?token=x`;
+const DESIGN_LINK = () => `https://defect.tech/p/${lead.linkCode}`;
+
+const mail = (direction: "in" | "out", address: string, minutes: number, subject = "Your changes", kind?: "automatic", body?: string) =>
   database.insert(messages).values({
     businessId: lead.id,
     direction,
@@ -71,7 +74,7 @@ const mail = (direction: "in" | "out", address: string, minutes: number, subject
     fromAddress: direction === "in" ? address : "hello@defect.tech",
     toAddress: direction === "in" ? "hello@defect.tech" : address,
     subject,
-    body: "Looks good to me.",
+    body: body ?? (direction === "in" ? "Looks good to me." : `Here they are: ${REVIEW_LINK()}`),
     at: minutesAgo(minutes),
   });
 
@@ -143,19 +146,42 @@ test("a new design with no content changes needs an answer since it was built", 
   await mail("out", OWNER, 30);
   await mail("in", OWNER, 20);
   await assert.rejects(publish(), { status: 409 });
-  await mail("out", OWNER, 10);
+  await mail("out", OWNER, 10, "Your new design", undefined, `Have a look: ${DESIGN_LINK()}`);
   await mail("in", OWNER, 5);
   assert.equal((await publish()).relaunching, true);
 });
 
-const emailTheClient = () => replyToLead(key, lead.id, { body: "Here is the link to your changes." });
+test("an answer to an email without the link, like a monthly report, is not an approval", async () => {
+  await mail("out", OWNER, 30, "Your website in November", undefined, "12 people called you from your website.");
+  await mail("in", OWNER, 20);
+  await isRefused();
+  await mail("out", OWNER, 10);
+  await isRefused();
+  await mail("in", OWNER, 5);
+  assert.equal((await publishChanges(key, lead.id, {})).message, "Published.");
+});
+
+test("changes and a new design that both wait need both links before the owner's answer", async () => {
+  await database.update(businesses).set({ previewUrl: "https://rebuilt.vercel.app" }).where(eq(businesses.id, lead.id));
+  await database.insert(previewJobs).values({ businessId: lead.id, requestedBy: "test", status: "done", previewUrl: "https://rebuilt.vercel.app", finishedAt: minutesAgo(40) });
+  const publish = () => publishChanges(key, lead.id, { approvedPreview: "https://rebuilt.vercel.app" });
+  await mail("out", OWNER, 30);
+  await mail("in", OWNER, 20);
+  await assert.rejects(publish(), { status: 409 });
+  await mail("out", OWNER, 10, "Your new design", undefined, `Have a look: ${DESIGN_LINK()}`);
+  await mail("in", OWNER, 5);
+  assert.equal((await publish()).relaunching, true);
+});
+
+const emailTheClient = (reviewUrl = "") => replyToLead(key, lead.id, { body: `Here is the link to your changes: ${reviewUrl}` });
 
 test("after a change of owner, the review link, our email and the approval are the new owner's", async () => {
   await mail("out", OWNER, 90);
   await changeSiteOwner(lead.slug, "new@acme.example");
-  const token = new URL((await reviewLink(key, lead.id)).url).searchParams.get("token")!;
+  const { url } = await reviewLink(key, lead.id);
+  const token = new URL(url).searchParams.get("token")!;
   assert.equal(JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).sub, "new@acme.example");
-  assert.equal((await emailTheClient()).to, "new@acme.example");
+  assert.equal((await emailTheClient(url)).to, "new@acme.example");
   await mail("in", OWNER, 0);
   await isRefused();
   await mail("in", "new@acme.example", 0);
