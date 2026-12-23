@@ -106,14 +106,19 @@ export const newestFirst = [
 export type LaunchResult = { projectId: string; liveUrl: string; records: LaunchRecord[]; approvedPreview?: string };
 
 /** What the lead's newest successful launch reported. A queued or failed relaunch leaves it standing. */
-export async function lastLaunch(businessId: string): Promise<{ finishedAt: Date | null; result: LaunchResult } | null> {
+export async function lastLaunch(businessId: string): Promise<{ finishedAt: Date | null; result: LaunchResult; kitVersion: string } | null> {
   const [job] = await (await db())
-    .select({ finishedAt: previewJobs.finishedAt, result: previewJobs.result })
+    .select({ finishedAt: previewJobs.finishedAt, result: previewJobs.result, kitVersion: previewJobs.kitVersion })
     .from(previewJobs)
     .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.kind, "launch"), eq(previewJobs.status, "done")))
     .orderBy(...newestFirst)
     .limit(1);
-  return job?.result ? { finishedAt: job.finishedAt, result: job.result as LaunchResult } : null;
+  return job?.result ? { finishedAt: job.finishedAt, result: job.result as LaunchResult, kitVersion: job.kitVersion } : null;
+}
+
+/** The kit the live site was last launched on. Empty for a site launched by hand, or by a runner that reported none. */
+export async function launchedKit(businessId: string | null): Promise<string> {
+  return businessId ? ((await lastLaunch(businessId))?.kitVersion ?? "") : "";
 }
 
 /** Whether this address is a preview that a finished build of this lead reported, after `since` when given. */

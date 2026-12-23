@@ -4,6 +4,7 @@ import { claudeState, type ClaudeState } from "@/lib/claudeClaim";
 import { FIXER_LABEL, type Fixer } from "@/lib/flags";
 import { db } from "../db/client";
 import { activity, flags, type Flag } from "../db/schema";
+import { emailReady, sendPlainEmail } from "../editor/linkSender";
 import { env } from "../env";
 import { deliver } from "../mail/outbox";
 import { STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
@@ -13,10 +14,26 @@ import { spentToday } from "../runner/jobs";
 
 const reviewLink = (flag?: Flag) => `${env.siteUrl()}/admin${flag ? `#flag-${flag.id}` : ""}`;
 
+/** The second way out, so that a broken studio inbox can't silence its own alert. */
+async function emailThroughResend(recipients: string[], subject: string, body: string, cause: Error) {
+  if (!emailReady()) throw cause;
+  console.error("[alerts] the studio inbox failed", cause);
+  const text = `${body}\n\nSent by the backup mail service because the studio inbox failed: ${cause.message}`;
+  const sends = await Promise.allSettled(recipients.map((to) => sendPlainEmail({ to, subject, text })));
+  const refused = sends.filter((send) => send.status === "rejected");
+  for (const send of refused) console.error("[alerts] the backup mail service failed", send.reason);
+  if (refused.length === sends.length) throw cause;
+}
+
 export async function emailFounders(subject: string, body: string) {
-  const to = env.founderEmails().join(", ");
-  if (!to) throw new Error("ADMIN_EMAILS is empty, so there's nobody to tell.");
-  await deliver((from) => ({ from: { name: STUDIO_NAME, email: from?.email ?? "outbox@dev.localhost" }, to, subject, body }), await studioMailboxId());
+  const recipients = env.founderEmails();
+  if (!recipients.length) throw new Error("ADMIN_EMAILS is empty, so there's nobody to tell.");
+  try {
+    const to = recipients.join(", ");
+    await deliver((from) => ({ from: { name: STUDIO_NAME, email: from?.email ?? "outbox@dev.localhost" }, to, subject, body }), await studioMailboxId());
+  } catch (error) {
+    await emailThroughResend(recipients, subject, body, error as Error);
+  }
 }
 
 /** Who acts on the card, as the email and the review queue both say it. */

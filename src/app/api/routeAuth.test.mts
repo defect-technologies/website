@@ -49,7 +49,7 @@ const routes: RouteFile[] = routeFiles(apiFolder).map((file) => ({
 
 const PUBLIC_BOT_INDEX = "bot/route.ts";
 const inGuardedFolder = (route: RouteFile) => GUARDED_FOLDERS.includes(route.name.split("/")[0]) && route.name !== PUBLIC_BOT_INDEX;
-const checksBearer = (route: RouteFile) => route.source.includes("hasBearer(");
+const checksBearer = (route: RouteFile) => /\b(hasBearer|cronRoute)\(/.test(route.source);
 const usesBotKey = (route: RouteFile) => /\b(botRoute|runnerRoute)\(/.test(route.source);
 const bearerRoutes = routes.filter(checksBearer);
 const keyedRoutes = routes.filter(usesBotKey);

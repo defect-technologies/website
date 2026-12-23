@@ -19,11 +19,13 @@ type Batch = { emails: unknown[]; resumeFrom: Date | null };
 let inboxBatch: Batch = { emails: [], resumeFrom: null };
 let sentBatch: Batch = { emails: [], resumeFrom: null };
 let inboxReads = 0;
+let inboxFailure: Error | null = null;
 class MailboxNeedsReconnect extends Error {}
 class SendOutcomeUnknown extends Error {}
 mock.module("./gmail", {
   namedExports: { MailboxNeedsReconnect, SendOutcomeUnknown, mailSince: async (_mailbox: unknown, folder: string) => {
       if (folder === "received") inboxReads += 1;
+      if (folder === "received" && inboxFailure) throw inboxFailure;
       await new Promise((resolve) => setTimeout(resolve, 20));
       return folder === "received" ? inboxBatch : sentBatch;
     },
@@ -59,6 +61,7 @@ beforeEach(async () => {
   inboxBatch = { emails: [], resumeFrom: null };
   sentBatch = { emails: [], resumeFrom: null };
   inboxReads = 0;
+  inboxFailure = null;
   [{ id: mailboxId }] = await database.insert(mailboxes).values({ email: "cold@example.com", sealedRefreshToken: "x", connectedBy: "test", isSender: true }).returning({ id: mailboxes.id });
   [{ id: businessId }] = await database
     .insert(businesses)
@@ -289,5 +292,46 @@ describe("a message that cannot be saved", () => {
     await receive(stop);
     assert.equal((await savedLead()).stage, "opted_out");
     assert.equal((await storedMessages()).length, 1);
+  });
+});
+
+describe("an inbox that has to be reconnected", () => {
+  const cards = async () => database.select().from(schema.flags);
+
+  it("raises one urgent card over two runs, closes it once the inbox syncs, and raises it again at the next break", async () => {
+    inboxFailure = new MailboxNeedsReconnect("Google signed this inbox out.");
+    await syncMail();
+    await syncMail();
+    const [first, ...others] = await cards();
+    let card = first;
+    assert.equal(others.length, 0);
+    assert.equal(card.headline, "cold@example.com stopped syncing");
+    assert.equal(card.priority, "urgent");
+    assert.equal(card.reports, 1);
+    inboxFailure = null;
+    await syncMail();
+    [card] = await cards();
+    assert.equal(card.status, "closed");
+    inboxFailure = new MailboxNeedsReconnect("Google signed this inbox out.");
+    await syncMail();
+    assert.equal((await cards()).filter((each) => each.status === "open").length, 1);
+  });
+
+  it("closes the card after a reconnect in Settings, so the next break is announced again", async () => {
+    inboxFailure = new MailboxNeedsReconnect("Google signed this inbox out.");
+    await syncMail();
+    inboxFailure = null;
+    await database.update(mailboxes).set({ lastError: "" }).where(eq(mailboxes.id, mailboxId));
+    await syncMail();
+    assert.deepEqual((await cards()).map((card) => card.status), ["closed"]);
+    inboxFailure = new MailboxNeedsReconnect("Google signed this inbox out.");
+    await syncMail();
+    assert.deepEqual((await cards()).map((card) => card.status).sort(), ["closed", "open"]);
+  });
+
+  it("raises no card for a passing fault", async () => {
+    inboxFailure = new Error("Gmail answered 503");
+    await syncMail();
+    assert.deepEqual(await cards(), []);
   });
 });

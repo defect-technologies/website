@@ -5,7 +5,7 @@ import { attachmentRecords } from "@/lib/attachments";
 import { SENT_FROM_GMAIL } from "@/lib/senders";
 import { PIPELINE } from "@/lib/stages";
 import { record } from "../activity";
-import { closeFlagsOn } from "../bots/flags";
+import { closeFlagsHeadlined, closeFlagsOn, raiseFlag } from "../bots/flags";
 import { db } from "../db/client";
 import { businesses, mailboxes, messages, type Mailbox, type Message } from "../db/schema";
 import { recordUnmatchedEmail } from "../inbound/requests";
@@ -196,23 +196,40 @@ async function syncFolder(folder: "received" | "sent", reading: Reading): Promis
   return { stored, problems };
 }
 
+const stoppedHeadline = (mailbox: Mailbox) => `${mailbox.email} stopped syncing`;
+
+/** An urgent card, so a broken inbox is heard of the first time and not on every sync after it. */
+async function announceBrokenInbox(mailbox: Mailbox, message: string) {
+  try {
+    await raiseFlag("overseer", null, { headline: stoppedHeadline(mailbox), needs: "fix", ask: "Reconnect this inbox in Settings > Connections.", options: [], fixer: "either", topic: "other", urgent: true, details: message });
+  } catch (error) {
+    console.error("[mail] announcing a broken inbox", error);
+  }
+}
+
 async function failMailbox(mailbox: Mailbox, error: unknown) {
-  const message = error instanceof MailboxNeedsReconnect ? `${error.message} Reconnect it.` : (error as Error).message;
+  const needsReconnect = error instanceof MailboxNeedsReconnect;
+  const message = withoutNulls(needsReconnect ? `${error.message} Reconnect it.` : (error as Error).message);
   await (await db())
     .update(mailboxes)
-    .set({ lastError: withoutNulls(message) })
+    .set({ lastError: message })
     .where(eq(mailboxes.id, mailbox.id))
     .catch((saveError) => console.error("[mail] saving a mailbox's error", saveError));
+  if (needsReconnect && message !== mailbox.lastError) await announceBrokenInbox(mailbox, message);
 }
 
 export type MailSyncResult = { mailboxes: number; newMessages: number; errors: string[] };
 
 async function syncMailbox(reading: Reading, result: MailSyncResult) {
+  const { mailbox } = reading;
+  let clean = true;
   for (const folder of ["received", "sent"] as const) {
     const { stored, problems } = await syncFolder(folder, reading);
     result.newMessages += stored;
-    result.errors.push(...problems.map((problem) => `${reading.mailbox.email}: ${problem}`));
+    result.errors.push(...problems.map((problem) => `${mailbox.email}: ${problem}`));
+    clean &&= problems.length === 0;
   }
+  if (clean) await closeFlagsHeadlined({ businessId: null, headline: stoppedHeadline(mailbox) }, "Closed itself: the inbox syncs again.", "mail-sync");
 }
 
 export async function syncMail(): Promise<MailSyncResult> {

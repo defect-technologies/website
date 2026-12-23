@@ -66,6 +66,8 @@ export const env = {
     webhookSecret: optional("VERCEL_WEBHOOK_SECRET"),
   }),
   healthchecksKey: () => optional("HEALTHCHECKS_API_KEY"),
+  /** The project's ping key, with which each cron reports how its run went. Unset, nothing is sent. */
+  healthchecksPingKey: () => optional("HC_PING_KEY"),
   sitesDatabaseUrl: () => optional("SITES_DATABASE_URL"),
   /**
    * The defect-brand-files Blob store, connected to this project with the BRAND_FILES prefix. Never the client
