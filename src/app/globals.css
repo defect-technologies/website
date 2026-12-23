@@ -1,5 +1,22 @@
 @import "tailwindcss";
 
+/* The home stage laid out down the page instead of pinned: for less motion, for a window too low to hold the first
+   screen, and for a browser that runs no scripts. */
+@custom-variant still {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  @media (max-height: 22rem) {
+    @slot;
+  }
+  @media (max-width: 25rem) and (max-height: 26rem) {
+    @slot;
+  }
+  html:not(.js) & {
+    @slot;
+  }
+}
+
 @theme inline {
   --color-paper: #f4f1ea;
   --color-paper-shade: #e9e4d8;

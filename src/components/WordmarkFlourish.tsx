@@ -63,7 +63,7 @@ export default function WordmarkFlourish({ shown, children }: WordmarkFlourishPr
     // The margins keep the text around the wordmark clear of the strokes. A short screen has no room for them.
     <div
       ref={wrapper}
-      className="relative mb-[calc(var(--wordmark-size)*1.85)] motion-reduce:mt-[calc(var(--wordmark-size)*0.85)] [@media(max-height:40rem)]:mt-0 [@media(max-height:40rem)]:mb-[calc(var(--wordmark-size)*0.65)]"
+      className="relative mb-[calc(var(--wordmark-size)*1.85)] still:mt-[calc(var(--wordmark-size)*0.85)] [@media(max-height:40rem)]:mt-0 [@media(max-height:40rem)]:mb-[calc(var(--wordmark-size)*0.65)]"
     >
       {placement && (
         <canvas
