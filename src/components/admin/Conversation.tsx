@@ -70,7 +70,7 @@ export default function Conversation({ business, thread, mailboxes, heading = tr
         <Notice tone="bad">Opted out. Nothing more can be sent.</Notice>
       ) : (
         <Card className="p-4">
-          <ReplyBox businessId={business.id} to={to} from={mailbox?.email ?? null} />
+          <ReplyBox key={business.id} businessId={business.id} to={to} from={mailbox?.email ?? null} />
         </Card>
       )}
       <Thread business={business} thread={thread} mailboxes={mailboxes} />
