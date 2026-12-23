@@ -12,8 +12,17 @@ const text = (max: number) => z.string().trim().max(max).catch("").default("");
 const links = z.array(z.string().trim().max(500)).max(50).catch([]).default([]);
 const whole = z.number().int().min(0).nullable().catch(null).default(null);
 
-/** One audited business as lead_finder.py posts it. Only place_id comes from Google. */
-export const ProspectInput = z.object({
+const storableText = (value: string) => value.replaceAll("\u0000", "").toWellFormed();
+
+/** The same value without the characters that Postgres refuses: one in a page's title would fail the whole batch. */
+function storable(value: unknown): unknown {
+  if (typeof value === "string") return storableText(value);
+  if (Array.isArray(value)) return value.map(storable);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [storableText(key), storable(entry)]));
+}
+
+const ProspectFields = z.object({
   place_id: text(200),
   business_name: text(300),
   website: text(500),
@@ -44,6 +53,9 @@ export const ProspectInput = z.object({
   page_bytes: whole,
   audit: z.record(z.string(), z.unknown()).catch({}).default({}),
 });
+
+/** One audited business as lead_finder.py posts it. Only place_id comes from Google. */
+export const ProspectInput = z.preprocess(storable, ProspectFields);
 export type ProspectInput = z.infer<typeof ProspectInput>;
 
 export const ProspectBatch = z.object({ prospects: z.array(z.unknown()).min(1).max(200) });
