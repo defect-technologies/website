@@ -11,6 +11,7 @@ import { TextField } from "@/components/admin/fields";
 import { Card, KeyValue, Notice, SectionHeading, StatusMark, When } from "@/components/admin/ui";
 import { businessPath, pipelinePath } from "@/lib/adminPaths";
 import { LINK_MINUTES, editorReady, linksReady } from "@/server/editor/signInLinks";
+import { launchedKit } from "@/server/runner/jobs";
 import { clientSite, type ClientSiteRow } from "@/server/sites/clientSites";
 import { editorsOf } from "@/server/sites/siteEditors";
 import { addEditorAction, changeOwnerAction, removeEditorAction, sendEditorLinkAction, sendLinkAction } from "../actions";
@@ -24,7 +25,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: site ? new URL(site.url).host : "Site" };
 }
 
-function facts(site: ClientSiteRow): [string, React.ReactNode][] {
+function facts(site: ClientSiteRow, kit: string): [string, React.ReactNode][] {
   return [
     [
       "Address",
@@ -36,6 +37,7 @@ function facts(site: ClientSiteRow): [string, React.ReactNode][] {
     ["Slug", <span key="slug" className="font-mono">{site.slug}</span>],
     ["Repo", <span key="repo" className="font-mono">site-{site.slug}</span>],
     ["Client", site.businessId ? <Link key="client" href={businessPath(site.businessId)} className="underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{site.businessName}</Link> : "Not linked"],
+    ["Kit", kit || "Unknown"],
     ["Added", <span key="added">{site.createdBy}, <When date={site.createdAt} /></span>],
   ];
 }
@@ -80,6 +82,7 @@ export default async function SitePage({ params, searchParams }: Props) {
   const query = await searchParams;
   const ready = linksReady();
   const editors = await editorsOf(site.id);
+  const kit = await launchedKit(site.businessId);
 
   return (
     <>
@@ -90,7 +93,7 @@ export default async function SitePage({ params, searchParams }: Props) {
       </header>
       {notices(site, query)}
       <Card className="p-6">
-        <KeyValue rows={facts(site)} />
+        <KeyValue rows={facts(site, kit)} />
       </Card>
 
       <section className="flex flex-col gap-3">

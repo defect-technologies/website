@@ -7,6 +7,7 @@ import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
 import { editorReady, emailSignInLink, enterUrl, linksReady } from "@/server/editor/signInLinks";
 import { businessById } from "@/server/leads/businesses";
+import { relaunchLiveSites, type Relaunch } from "@/server/runner/relaunch";
 import { addClientSite, changeSiteOwner, clientSite } from "@/server/sites/clientSites";
 import { addEditorAndRecord, isSiteEditor, normalizeEmail, removeEditorAndRecord } from "@/server/sites/siteEditors";
 
@@ -48,6 +49,14 @@ export async function addSiteAction(_previous: AddSiteResult, form: FormData): P
   await record(founder.email, "added a site", { businessId: site.businessId, detail: `${site.url}, owned by ${site.ownerEmail}` });
   revalidatePath("/admin", "layout");
   redirect(`/admin/sites/live/${encodeURIComponent(slug)}?added=1`);
+}
+
+export async function updateLiveSitesAction(): Promise<Relaunch> {
+  const founder = await requireFounder();
+  const result = await relaunchLiveSites(founder.email);
+  await record(founder.email, "updated all live sites", { detail: `${result.queued.length} queued, ${result.skipped.length} left as they are` });
+  revalidatePath("/admin", "layout");
+  return result;
 }
 
 const sitePage = (slug: string, query: string) => `/admin/sites/live/${encodeURIComponent(slug)}?${query}`;
