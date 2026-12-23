@@ -9,3 +9,13 @@ export function isStaleClaim(note: string, now = Date.now()): boolean {
   const started = claimStartedAt(note);
   return Boolean(started) && now - new Date(started as string).getTime() > STALE_CLAIM_MS;
 }
+
+/** An open flag's reviewer says where it is with Claude: "" not handed over, a founder's email handed and waiting, "claude" claimed. */
+export type ClaudeState = "unhanded" | "queued" | "working" | "stalled" | "outdated";
+
+export function claudeState({ reviewer, note, updatedAt }: { reviewer: string; note: string; updatedAt: Date }, now = Date.now()): ClaudeState {
+  if (reviewer.includes("@")) return "queued";
+  if (reviewer !== "claude") return "unhanded";
+  if (!isStaleClaim(note, now)) return "working";
+  return updatedAt.getTime() <= new Date(claimStartedAt(note) as string).getTime() ? "stalled" : "outdated";
+}

@@ -219,6 +219,14 @@ export async function withClaim<T>(before: InboundRequest, work: () => Promise<T
   }
 }
 
+/** A founder answered the card an email raised, so Client care can answer that email. */
+export async function handBackToClientCare(flagId: string) {
+  await (await db())
+    .update(inboundRequests)
+    .set({ kind: "bot" })
+    .where(and(eq(inboundRequests.flagId, flagId), eq(inboundRequests.status, "open"), eq(inboundRequests.kind, "founder")));
+}
+
 async function resolveClaimedFlag(request: InboundRequest, by: string) {
   if (request.flagId) await resolveFlag(request.flagId, "closed", "Dealt with in the admin.", by);
 }

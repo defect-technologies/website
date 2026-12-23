@@ -14,7 +14,7 @@ export function fixPrompt(flag: Flag, businessName: string | null): string {
     "What the bots reported:",
     flag.details,
     "",
-    "Find the cause in the defect-tech, site-kit and website repos (and the runner logs, if it's a build or launch). Fix it, merge and deploy as usual, retry whatever failed, and then mark this flag fixed with a note saying what you changed.",
+    "Find the cause in the defect-tech, site-kit and website repos (and the runner logs, if it's a build or launch). Fix it on a branch and open a pull request. Don't push to main or deploy. Say in your answer what a founder has to merge or retry.",
   ]
     .filter((line) => line !== null)
     .join("\n");
