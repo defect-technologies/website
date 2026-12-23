@@ -41,4 +41,4 @@ Undo a bad deploy: `vercel rollback`. New deploys then stay off the domain until
 
 Each route under `src/app/api/cron` goes through `cronRoute`, which reports the run to Healthchecks when `HC_PING_KEY` is set. Founders are emailed from the studio inbox, and through Resend when that fails.
 
-The private backups repo runs `scripts/backup/photos.mts` and `scripts/backup/counts.mts`.
+The database and photo backups are taken by the private backups repo, which runs `scripts/backup/photos.mts` and `scripts/backup/counts.mts`.
