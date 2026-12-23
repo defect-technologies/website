@@ -59,3 +59,18 @@ test("no answer from the bot API may be kept by a cache or shared between keys",
     assert.equal(reply.headers.get("vary"), "Authorization");
   }
 });
+
+test("a check-in tells a bot on old instructions to load the new ones, until it does", async () => {
+  const { createBotKey } = await import("./keys");
+  const { GET } = await import("../../app/api/bot/instructions/route");
+  const { POST } = await import("../../app/api/bot/heartbeat/route");
+  const { key } = await createBotKey("outreach", "test", "test");
+  const checkIn = async () => {
+    const request = new Request("https://defect.tech/api/bot/heartbeat", { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify({ routine: "Outreach inbox" }) });
+    return (await POST(request, { params: Promise.resolve({}) })).json();
+  };
+
+  assert.match((await checkIn()).newInstructions, /GET \/instructions/);
+  await call(GET, key);
+  assert.deepEqual(await checkIn(), { ok: true });
+});
