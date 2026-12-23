@@ -19,6 +19,7 @@ const { pipelineRow } = await import("../pipeline");
 const { nextLeadToBuild, requestPreview } = await import("../runner/jobs");
 const { updateRunnerSettings } = await import("../runner/settings");
 const { MAX_NOTE_TEXT } = await import("@/lib/review");
+const { NEW_DESIGN_NOTE } = await import("@/lib/previewJobs");
 
 beforeEach(resetQueue);
 
@@ -50,6 +51,25 @@ test("when the build of a chosen design fails, the retry still builds that desig
   await succeed(retry.job.id);
   await requestPreview(await leadNow(business.id), "brendan@g.studio");
   assert.equal((await claim()).board, undefined);
+});
+
+test("asking for a new design lets go of a chosen design whose build failed, for good", async () => {
+  await updateRunnerSettings({ designBoards: true }, "one@example.com");
+  const { business, board } = await waitingBoard();
+  await store.chooseBoard(board.id, "b", "", "brendan@g.studio");
+  await requestPreview(business, "brendan@g.studio", NEW_DESIGN_NOTE);
+  const chosen = await claim();
+  assert.ok(chosen.board, "the choice's own build can carry the line from the boards' note");
+  await fail(chosen.job.id);
+  const retry = await claim();
+  assert.ok(retry.board, "and so can its automatic retry");
+  await fail(retry.job.id);
+  await requestPreview(await leadNow(business.id), "brendan@g.studio", NEW_DESIGN_NOTE);
+  const fresh = await claim();
+  assert.deepEqual([fresh.board, fresh.boards], [undefined, true]);
+  await fail(fresh.job.id);
+  await requestPreview(await leadNow(business.id), "brendan@g.studio");
+  assert.equal((await claim()).board, undefined, "a later build doesn't take the old choice back");
 });
 
 test("Clear all leaves a designer's designs, and the runner can start a cleared lead again", async () => {

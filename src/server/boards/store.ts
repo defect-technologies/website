@@ -3,7 +3,7 @@ import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, lt, notI
 import { cache } from "react";
 import { BOARD_LETTERS, type BoardDecision, type BoardLetter, type BoardOption, type BoardPick, type BoardRedraw, CLEARED, isRedrawn, redrawnMark, REPLACED, revisedLetter, revisingMark, UNJUDGED, verdictOf } from "@/lib/boards";
 import type { NoteReading } from "@/lib/noteReading";
-import { ACTIVE_JOB_STATUSES, BOARDS_STEP, founderNote } from "@/lib/previewJobs";
+import { ACTIVE_JOB_STATUSES, asksAnewForNewDesign, BOARDS_STEP, founderNote } from "@/lib/previewJobs";
 import { db } from "../db/client";
 import { businesses, designBoards, designerClaims, previewJobs, type DesignBoard } from "../db/schema";
 import { type Decider, deciders } from "../designers/people";
@@ -276,6 +276,11 @@ export type BoardChoice = { letter: BoardLetter; feedback: string; by: string; r
 export const choiceBuildFailed = sql<boolean>`exists (select 1 from ${previewJobs} failed where failed.id = ${designBoards}.built_job_id and failed.status = 'failed'
   and not exists (select 1 from ${previewJobs} later where later.business_id = ${designBoards}.business_id and later.status = 'done' and later.step <> ${BOARDS_STEP} and later.finished_at > failed.finished_at))`;
 
+/** Ends the wait of every choice whose build failed. The job that drew the boards is stamped, since no build ever takes it. */
+async function letGoFailedChoices(businessId: string): Promise<void> {
+  await (await db()).update(designBoards).set({ builtJobId: sql`${designBoards.jobId}` }).where(and(eq(designBoards.businessId, businessId), choiceBuildFailed));
+}
+
 /** The lead's newest decided board that no other job has built from: what a build job for it is held to. */
 async function unbuiltDecision(businessId: string, jobId: string): Promise<DesignBoard | null> {
   const [board] = await (await db())
@@ -295,9 +300,10 @@ export async function choiceWaitsFor(businessId: string, jobId: string): Promise
 /**
  * The choice a build job carries to the runner: the lead's newest decided board, when no other job has built from it.
  * The first job to claim it is the one that builds it, and it gets the same choice again if it is cut off and resumed.
- * When that build fails, the next job takes the choice over.
+ * When that build fails, the next job takes the choice over, unless its note asks for a new design.
  */
-export async function choiceForJob(businessId: string, jobId: string): Promise<BoardChoice | null> {
+export async function choiceForJob(businessId: string, jobId: string, note = ""): Promise<BoardChoice | null> {
+  if (asksAnewForNewDesign(note)) await letGoFailedChoices(businessId);
   const board = await unbuiltDecision(businessId, jobId);
   if (!board || !isLetter(board.chosenLetter)) return null;
   if (board.builtJobId !== jobId) await (await db()).update(designBoards).set({ builtJobId: jobId }).where(eq(designBoards.id, board.id));

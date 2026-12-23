@@ -212,7 +212,7 @@ async function wouldRepair(job: PreviewJob, lead: Business, kit: string): Promis
  * and the note is repaired on the site as it is. The job keeps whether it was a repair, for the daily cap.
  */
 async function designAndRepairFor(job: PreviewJob, lead: Business, kit: string) {
-  const choice = job.kind === "preview" ? await choiceForJob(lead.id, job.id) : null;
+  const choice = job.kind === "preview" ? await choiceForJob(lead.id, job.id, job.note) : null;
   const redraw = job.kind === "preview" && !choice ? await redrawFor(lead.id) : null;
   const boards = { on: Boolean(redraw) || ((await runnerSettings()).designBoards && (Boolean(choice) || !changesBuiltPreview(job.note, lead.previewUrl))), choice, redraw };
   const repair = repairing(job, await builtPreviewOf(lead), kit, { choice, redraw });
