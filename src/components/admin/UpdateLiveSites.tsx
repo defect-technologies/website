@@ -29,7 +29,7 @@ export function UpdateLiveSitesButton() {
       label="Update all live sites"
       icon={<ArrowsClockwise size={16} weight="bold" aria-hidden="true" />}
       variant="soft"
-      warning="This launches each site again that is safe to update."
+      warning="This relaunches every site that is safe to update."
       confirmLabel="Update sites"
       onConfirm={update}
     />
