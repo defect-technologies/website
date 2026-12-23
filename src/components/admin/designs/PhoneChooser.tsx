@@ -3,6 +3,7 @@
 import { ArrowsClockwise, ArrowSquareOut, Hammer, Keyboard, PencilSimpleLine, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { type ReactNode, useRef, useState, useTransition } from "react";
+import NoteLimit from "@/components/admin/NoteLimit";
 import { appendPhrase, useDictation } from "@/hooks/useDictation";
 import type { BoardLetter, BoardOption } from "@/lib/boards";
 import { DOCK_CARD, DockAction, DockConfirm, DockMic, DockSideButton, DockSpoken, DockTypeField, useCloseOnTouchElsewhere } from "../dock";
@@ -29,6 +30,8 @@ type Props = {
   inspo?: ReactNode;
   /** Where these designs are among all that wait, such as "3/20". Left out for a designer, who has one list for everything. */
   place?: string;
+  /** The designer whose business this is, when one took it. */
+  claimedBy?: string;
 };
 
 /** A screen starts under the floating top bar, so the bar never covers the logo and menu of a first screen. */
@@ -143,7 +146,7 @@ function decisionFor(slide: Slide, options: BoardOption[], hasNote: boolean) {
 }
 
 /** Closes the chooser, names the business and switches between the options and the last screen. */
-function TopBar({ businessName, slides, slide, onShow, close, place }: { businessName: string; slides: Segment<Slide>[]; slide: Slide; onShow: (next: Slide) => void; close: Props["close"]; place?: string }) {
+function TopBar({ businessName, claimedBy, slides, slide, onShow, close, place }: { businessName: string; claimedBy?: string; slides: Segment<Slide>[]; slide: Slide; onShow: (next: Slide) => void; close: Props["close"]; place?: string }) {
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
       <div className="bg-paper/95 text-ink shadow-lifted pointer-events-auto flex min-h-11 min-w-0 items-center rounded-control pr-4 backdrop-blur">
@@ -151,7 +154,10 @@ function TopBar({ businessName, slides, slide, onShow, close, place }: { busines
           <X size={18} aria-hidden="true" />
           <span className="sr-only">{close.label}</span>
         </Link>
-        <h1 className="min-w-0 truncate text-sm font-semibold">{businessName}</h1>
+        <span className="flex min-w-0 flex-col">
+          <h1 className="truncate text-sm font-semibold">{businessName}</h1>
+          {claimedBy && <span className="text-ink-soft truncate text-xs">{claimedBy}&rsquo;s to choose</span>}
+        </span>
         {place && <span className="text-ink-faint ml-2 shrink-0 text-sm tabular-nums">{place}</span>}
       </div>
       <div className="shadow-lifted pointer-events-auto shrink-0 rounded-control">
@@ -184,7 +190,7 @@ function useSlides(slides: Segment<Slide>[]) {
  * shows it, then its idea, colours, type and the wide pictures. The dock's button asks to confirm the option in view,
  * with what the founder said or typed, and only the confirm builds it. The last screen asks for three new designs.
  */
-export default function PhoneChooser({ boardId, businessName, website, options, revision, actions, close, inspo, place }: Props) {
+export default function PhoneChooser({ boardId, businessName, website, options, revision, actions, close, inspo, place, claimedBy }: Props) {
   const slides = slidesOf(options);
   const { track, slide, show, onScroll } = useSlides(slides);
   const [note, setNote] = useState("");
@@ -214,7 +220,7 @@ export default function PhoneChooser({ boardId, businessName, website, options, 
   const revise = decision.revisable ? { label: `Revise ${decision.letter}`, icon: <PencilSimpleLine size={18} aria-hidden="true" />, onPress: () => decide(true) } : undefined;
   return (
     <div className="bg-paper fixed inset-0 z-20 flex flex-col lg:hidden">
-      <TopBar businessName={businessName} slides={slides} slide={slide} onShow={show} close={close} place={place} />
+      <TopBar businessName={businessName} claimedBy={claimedBy} slides={slides} slide={slide} onShow={show} close={close} place={place} />
       <div ref={track} onScroll={onScroll} className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
         {options.map((option) => (
           <OptionSlide key={option.letter} option={option} website={website} revision={revision} />
@@ -238,7 +244,12 @@ export default function PhoneChooser({ boardId, businessName, website, options, 
             <DecisionPreview option={decision.inView} businessName={businessName} note={note} />
           </DockConfirm>
         )}
-        {!confirming && !typing && note.trim() && !dictation.listening && <NoteCard note={note} onEdit={() => setTyping(true)} />}
+        {!confirming && !typing && note.trim() && !dictation.listening && (
+          <>
+            <NoteLimit text={note} className={DOCK_CARD} />
+            <NoteCard note={note} onEdit={() => setTyping(true)} />
+          </>
+        )}
         <div aria-live="polite" className="empty:hidden">
           <DockSpoken spoken={`${note} ${dictation.interim}`.trim()} listening={dictation.listening} notice={dictation.error ? { text: dictation.error, bad: true } : null} />
         </div>

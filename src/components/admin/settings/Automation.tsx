@@ -1,9 +1,9 @@
-import { Play } from "@phosphor-icons/react/dist/ssr";
 import type { ReactNode } from "react";
-import { resumeRunnerAction } from "@/app/admin/(panel)/setup/bots/actions";
 import { LADDER, STEP_LABEL, stepSlug, type LadderStep } from "@/lib/ladder";
 import { MOST_SEARCHES_PER_NIGHT, nextSearches, SEARCH_AGAIN_AFTER_DAYS } from "@/lib/research";
 import { devShortcutsEnabled } from "@/server/env";
+import { boardsToChoose } from "@/server/boards/store";
+import { claimNames } from "@/server/designers/claims";
 import { funnelByArm } from "@/server/leads/businesses";
 import { runnerDay } from "@/server/overview";
 import { businessesWithWaitingDesigns } from "@/server/pipeline";
@@ -12,12 +12,13 @@ import { outreachSettingsOnce } from "@/server/requestCache";
 import { researchSettings } from "@/server/research";
 import { kindTallies } from "@/server/review/criticProposals";
 import { criticSettings } from "@/server/review/criticSettings";
+import { runnerStatus } from "@/server/runner/status";
 import { spotCheckSettings } from "@/server/spotChecks";
 import WaitingActions from "../designs/WaitingActions";
 import Fold from "../Fold";
 import LeadTools from "../overview/LeadTools";
+import RunnerHold from "../RunnerHold";
 import CriticSettings from "../setup/CriticSettings";
-import SubmitButton from "../SubmitButton";
 import Ratings from "./Ratings";
 import { SettingNumber, SettingSwitch, SettingText } from "./SettingControls";
 
@@ -51,9 +52,15 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** How many waiting designs Clear all takes: the ones no designer has claimed. */
+async function clearableDesigns(): Promise<number> {
+  const ids = (await boardsToChoose()).map((board) => board.businessId);
+  return ids.length - (await claimNames(ids)).size;
+}
+
 /** The machine's settings, one block for each step of Pipeline. Each value is changed where it shows and saves by itself. */
 export default async function Automation() {
-  const [all, research, day, critics, tallies, checks, outreach, waiting, arms] = await Promise.all([workers(), researchSettings(), runnerDay(), criticSettings(), kindTallies(), spotCheckSettings(), outreachSettingsOnce(), businessesWithWaitingDesigns(), funnelByArm()]);
+  const [all, research, day, critics, tallies, checks, outreach, waiting, arms, clearable, { now }] = await Promise.all([workers(), researchSettings(), runnerDay(), criticSettings(), kindTallies(), spotCheckSettings(), outreachSettingsOnce(), businessesWithWaitingDesigns(), funnelByArm(), clearableDesigns(), runnerStatus()]);
   const runner = day.settings;
   const tonight = research.enabled ? nextSearches(research) : [];
   const allResting = research.enabled && research.niches.length > 0 && research.areas.length > 0 && tonight.length === 0;
@@ -87,20 +94,13 @@ export default async function Automation() {
         <SettingNumber name="runner.mostDesignsWaiting" label="Businesses whose designs can wait" value={runner.mostDesignsWaiting} min={1} max={100} />
         {waiting > 1 && (
           <Fold title={`All ${waiting} waiting designs`}>
-            <WaitingActions count={waiting} />
+            <WaitingActions count={waiting} clearable={clearable} />
           </Fold>
         )}
       </Block>
 
       <Block step="build" worker={all.build}>
-        {day.pausedUntil && (
-          <form action={resumeRunnerAction} className="flex min-h-12 items-center justify-between gap-4">
-            <span className="text-warn text-base">The runner is paused for Claude&apos;s usage limit</span>
-            <SubmitButton size="sm" variant="soft" icon={<Play size={16} aria-hidden="true" />}>
-              Resume now
-            </SubmitButton>
-          </form>
-        )}
+        <RunnerHold stopped={day.stopped} pausedUntil={day.pausedUntil} now={now} />
         <SettingSwitch name="runner.autoQueue" label="Start new businesses without me" checked={runner.autoQueue} />
         <SettingNumber name="runner.dailyCap" label="Builds each day" value={runner.dailyCap} min={0} max={100} />
         <SettingSwitch name="critics.enabled" label="Critics on each build" checked={critics.enabled} />

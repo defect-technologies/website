@@ -2,7 +2,9 @@
 
 import { CircleNotch, Microphone, Plus, Stop } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useRef } from "react";
+import NoteLimit from "@/components/admin/NoteLimit";
 import { Button } from "@/components/Button";
+import { MAX_NOTE_TEXT } from "@/lib/review";
 
 // The controls a founder holds a phone by: a dock within thumb reach, with what it is about to do shown above it.
 // The Review page and the Designs page are both worked from one.
@@ -149,6 +151,7 @@ export function DockTypeField({ id, label, text, onChange, onKeep, keepLabel, ch
           id={id}
           autoFocus
           rows={2}
+          maxLength={MAX_NOTE_TEXT}
           value={text}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
@@ -164,6 +167,7 @@ export function DockTypeField({ id, label, text, onChange, onKeep, keepLabel, ch
           <span className="sr-only">{keepLabel}</span>
         </button>
       </div>
+      <NoteLimit text={text} />
       {children}
     </div>
   );

@@ -22,7 +22,7 @@ function pagerFor(waiting: BoardWithLead[], board: BoardWithLead): PagerLinks | 
 }
 
 /** Three designs for one lead, before its site is built: compare them, choose one and say what should change. */
-export default async function DesignPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function DesignPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ missed?: string }> }) {
   await requireFounder();
   const board = await boardById((await params).id);
   if (!board) notFound();
@@ -30,5 +30,5 @@ export default async function DesignPage({ params }: { params: Promise<{ id: str
   // A business is asked about its newest designs: an older set that still waits opens the newest one.
   const newest = waiting.find((other) => other.businessId === board.businessId);
   if (!board.chosenAt && newest && newest.id !== board.id) redirect(`/admin/designs/${newest.id}`);
-  return <DesignScreen board={board} actions={FOUNDER_BOARD_ACTIONS} close={{ href: TURN_PATH, label: "Close" }} pager={pagerFor(waiting, board)} />;
+  return <DesignScreen board={board} actions={FOUNDER_BOARD_ACTIONS} close={{ href: TURN_PATH, label: "Close" }} pager={pagerFor(waiting, board)} missed={Boolean((await searchParams).missed)} />;
 }

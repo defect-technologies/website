@@ -74,6 +74,19 @@ export const UNUSED_PREVIEW_DAYS = 30;
 /** How many times a lead's build may fail in a row before it's left for a founder. */
 export const MAX_FAILED_BUILDS = 2;
 
+/** How many times one job may end without a verdict (cut off, a build computer fault, a claim that throws) before it fails. */
+export const MAX_JOB_FAULTS = 3;
+
+/** How many build computer faults in a row, or how many businesses whose builds fail in a row, stop all Claude work. */
+export const FAILURES_BEFORE_STOP = 3;
+
+export const FAULT_STEP = "Stopped: the build ended three times without a result";
+
+export const LOG_TAIL_LIMIT = 8000;
+
+/** The parts of a job's note, as one note with a blank line between them. */
+export const joinNotes = (...notes: string[]) => notes.filter(Boolean).join("\n\n");
+
 /** The engine strips this exact text to tell an automatic retry from a founder's note: change it there in the same release. */
 export const RETRY_NOTE = "The last build of this site failed. Read verify/report.md and the latest design/review-*.md, and fix every failure they list before anything else.";
 
@@ -89,6 +102,11 @@ const NEW_DESIGN_LINE = NEW_DESIGN_NOTE.toLowerCase().replace(/\.+$/, "");
 
 export function asksForNewDesign(note: string): boolean {
   return note.split("\n").some((line) => line.trim().toLowerCase().replace(/\.+$/, "") === NEW_DESIGN_LINE);
+}
+
+/** Whether a new design was asked for after the retry's words. What stands before them came from the failed build's own note. */
+export function asksAnewForNewDesign(note: string): boolean {
+  return asksForNewDesign(note.split(RETRY_NOTE).at(-1) ?? "");
 }
 
 /**
@@ -132,9 +150,17 @@ export type RunnerSettings = {
   tellFounders: boolean;
   /** The runner stops drawing designs for new leads while this many wait for a founder's choice. */
   mostDesignsWaiting: number;
+  /** Failures since the last build that worked. */
+  failureStreak: FailureStreak;
+  /** Set when repeated failures stopped all Claude work. A founder's Resume clears it. */
+  stopped: { at: string; reason: string } | null;
 };
 
-export const DEFAULT_RUNNER_SETTINGS: RunnerSettings = { dailyCap: 10, pausedUntil: null, outreachPicksPreviews: false, autoQueue: true, designBoards: true, tellFounders: true, mostDesignsWaiting: 20 };
+export type FailureStreak = { machine: number; leads: string[] };
+
+export const NO_FAILURES: FailureStreak = { machine: 0, leads: [] };
+
+export const DEFAULT_RUNNER_SETTINGS: RunnerSettings = { dailyCap: 10, pausedUntil: null, outreachPicksPreviews: false, autoQueue: true, designBoards: true, tellFounders: true, mostDesignsWaiting: 20, failureStreak: NO_FAILURES, stopped: null };
 
 /**
  * How soon an idle runner is told to ask for work again, when the admin's database does not bill by the minute awake.

@@ -1,6 +1,7 @@
 "use client";
 
 import { Microphone, Stop } from "@phosphor-icons/react";
+import NoteLimit from "@/components/admin/NoteLimit";
 import { appendPhrase, useDictation } from "@/hooks/useDictation";
 import { MAX_NOTE_TEXT } from "@/lib/review";
 import { Button } from "../../Button";
@@ -40,6 +41,7 @@ export default function FeedbackField({ text, setText, label = "What should chan
           </Button>
         )}
       </div>
+      <NoteLimit text={text} />
       {dictation.error && (
         <p role="alert" className="text-bad text-sm font-medium">
           {dictation.error}

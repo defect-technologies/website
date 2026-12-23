@@ -44,7 +44,10 @@ export function botWorker(bot: Bot, checkIns: Map<Bot, Date | null>, now: Date):
 
 type RunnerFacts = { day: Awaited<ReturnType<typeof runnerDay>>; waiting: number; building: number; late: Date | null };
 
+const stoppedWorker = ({ reason }: { reason: string }): Worker => ({ name: "Runner", state: `Stopped. ${reason}`, tone: "bad", problem: "Stopped" });
+
 function designWorker({ day, waiting }: RunnerFacts): Worker {
+  if (day.stopped) return stoppedWorker(day.stopped);
   const limit = day.settings.mostDesignsWaiting;
   if (!day.settings.designBoards) return { name: "Runner", state: "Designs are off. It builds each site without a choice.", tone: "quiet" };
   if (waiting >= limit) return { name: "Runner", state: `Held: ${waiting} designs wait, and the limit is ${limit}.`, tone: "bad", problem: "Held" };
@@ -54,6 +57,7 @@ function designWorker({ day, waiting }: RunnerFacts): Worker {
 function buildWorker({ day, building, late }: RunnerFacts, now: Date): Worker {
   const today = `${day.built} of ${day.settings.dailyCap} built today.`;
   if (late) return { name: "Runner", state: `Late: its last check-in was ${ago(late, now)}.`, tone: "bad", problem: "Runner is late" };
+  if (day.stopped) return stoppedWorker(day.stopped);
   if (day.pausedUntil) return { name: "Runner", state: `Paused until ${day.pausedUntil.toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" })}: Claude's usage limit. ${today}`, tone: "warn", problem: "Paused" };
   return { name: "Runner", state: `${building > 0 ? "It builds now." : "Idle."} ${today}`, tone: "quiet" };
 }
@@ -121,10 +125,12 @@ async function readResults(): Promise<Record<LadderStep, { count: number; label:
   const database = await db();
   const reached = (column: typeof businesses.createdAt | typeof businesses.clickedAt) => tally(database.select({ total }).from(businesses).where(gte(column, since)));
   const builtJobs = and(eq(previewJobs.status, "done"), eq(previewJobs.kind, "preview"), notInArray(previewJobs.step, [SKIPPED_STEP, BOARDS_STEP]), gte(previewJobs.finishedAt, since));
-  const [found, designs, [built], approved, sent, opened, replied, paid, launched] = await Promise.all([
+  const spentOnBuilds = and(eq(previewJobs.kind, "preview"), gte(previewJobs.finishedAt, since));
+  const [found, designs, [built], [spent], approved, sent, opened, replied, paid, launched] = await Promise.all([
     reached(businesses.createdAt),
     tally(database.select({ total }).from(designBoards).where(and(gte(designBoards.chosenAt, since), inArray(designBoards.chosenLetter, [...BOARD_LETTERS])))),
-    database.select({ total, usd: sql<number>`coalesce(sum(${previewJobs.apiEquivalentUsd}), 0)::float` }).from(previewJobs).where(builtJobs),
+    database.select({ total }).from(previewJobs).where(builtJobs),
+    database.select({ usd: sql<number>`coalesce(sum(${previewJobs.apiEquivalentUsd}), 0)::float` }).from(previewJobs).where(spentOnBuilds),
     tally(database.select({ total }).from(previewReviews).where(and(eq(previewReviews.verdict, "approved"), gte(previewReviews.reviewedAt, since)))),
     tally(database.select({ total }).from(messages).where(and(eq(messages.direction, "out"), inArray(messages.kind, ["first", "requested"]), gte(messages.at, since)))),
     reached(businesses.clickedAt),
@@ -132,7 +138,7 @@ async function readResults(): Promise<Record<LadderStep, { count: number; label:
     tally(database.select({ total }).from(businesses).where(and(isNotNull(businesses.paidAt), gte(businesses.paidAt, since)))),
     tally(database.select({ total }).from(businesses).where(and(isNotNull(businesses.launchedAt), gte(businesses.launchedAt, since)))),
   ]);
-  const cost = built?.usd ? `, $${built.usd.toFixed(2)} of Claude` : "";
+  const cost = spent?.usd ? `, $${spent.usd.toFixed(2)} of Claude` : "";
   return {
     found: { count: found, label: "new businesses" },
     design: { count: designs, label: "designs chosen" },

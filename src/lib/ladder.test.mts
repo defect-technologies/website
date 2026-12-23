@@ -68,6 +68,12 @@ test("a failed, left or paused build is in Build, and a skipped one is closed", 
   assert.deepEqual(placeOf(lead({ job: job("failed", { step: SKIPPED_STEP }) }), SETTINGS), { step: "closed", cause: "closed_passed" });
 });
 
+test("an owner who is looking at a preview waits for the build that failed, unless they wrote last", () => {
+  const failed = job("failed", { step: "Failed" });
+  for (const stage of ["sent", "clicked", "replied"] as const) assert.equal(causeOf(lead({ stage, job: failed })), "build_failed");
+  assert.equal(causeOf(lead({ stage: "replied", job: failed, lastMessage: "in" })), "talking_ours");
+});
+
 test("a built site waits in Check until someone approves it", () => {
   assert.equal(causeOf(built()), "check_waiting");
   assert.equal(causeOf(built({ repaired: true })), "check_repair");

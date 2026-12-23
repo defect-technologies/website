@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { MAX_NOTE_TEXT } from "@/lib/review";
 
 type RecognitionResult = { isFinal: boolean; 0: { transcript: string } };
 type RecognitionEvent = { resultIndex: number; results: ArrayLike<RecognitionResult> };
@@ -34,11 +35,11 @@ function splitResults(event: RecognitionEvent): { final: string; interim: string
   return { final, interim };
 }
 
-/** Dictated phrases join what is already written as sentences. */
+/** Dictated phrases join what is already written as sentences, up to as long as a note may be. */
 export function appendPhrase(text: string, phrase: string): string {
   const spoken = phrase.charAt(0).toUpperCase() + phrase.slice(1);
   const ended = /[.!?]$/.test(spoken) ? spoken : `${spoken}.`;
-  return text.trim() ? `${text.trimEnd()} ${ended}` : ended;
+  return (text.trim() ? `${text.trimEnd()} ${ended}` : ended).slice(0, MAX_NOTE_TEXT);
 }
 
 /** Errors that mean the microphone can't be used at all, so listening stops instead of restarting. */
