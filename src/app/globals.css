@@ -86,6 +86,25 @@ body {
 
 .js .painted-text {
   color: transparent;
+  animation: show-ink 0s 1.5s forwards;
+}
+
+/* A painting is over the words, or about to be, so the ink stays away. */
+.js .painted-text[data-covered] {
+  animation: none;
+}
+
+/* A line the conversation has not reached yet. */
+@media (prefers-reduced-motion: no-preference) {
+  .js .painted-text[data-held] {
+    animation: none;
+  }
+}
+
+@keyframes show-ink {
+  to {
+    color: var(--ink);
+  }
 }
 
 @utility cursor-knife {

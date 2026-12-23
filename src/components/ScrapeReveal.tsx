@@ -80,7 +80,7 @@ export default function ScrapeReveal({ painted, revealed, width, height, alt, cl
   return (
     <div ref={frame} className={`relative w-full overflow-hidden rounded-2xl shadow-lifted ${className}`} style={{ aspectRatio: `${width} / ${height}` }}>
       {/* eslint-disable-next-line @next/next/no-img-element -- sized by its frame, and the painting above it must line up pixel for pixel */}
-      <img src={revealed} alt={alt} width={width} height={height} className="block size-full object-cover" />
+      <img src={revealed} alt={alt} width={width} height={height} loading="lazy" className="block size-full object-cover" />
       <canvas
         ref={canvas}
         aria-hidden="true"

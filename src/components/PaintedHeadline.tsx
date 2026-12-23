@@ -29,7 +29,8 @@ function dripLayersFor(id: string): DripLayers {
 /**
  * The words are real, selectable text set in the same face the painting was
  * made from. Once scripts run they turn transparent and the painting, which
- * overhangs the text by its paint reach, is what you see.
+ * overhangs the text by its paint reach, is what you see. If no painting has
+ * started after a moment, the ink comes back.
  */
 export default function PaintedHeadline({ headline, as: Element = "p", className = "", style, shown }: PaintedHeadlineProps) {
   const root = useRef<HTMLElement>(null);
@@ -41,6 +42,8 @@ export default function PaintedHeadline({ headline, as: Element = "p", className
   const face = TYPEFACES[headline.typeface];
   const size = paintings[headline.id as keyof typeof paintings];
   const reach = paintReach(headline);
+  /** Every page's first painting is its title, so only that one is fetched ahead of the rest. */
+  const opensPage = Element === "h1";
 
   const drips = useMemo(() => (headline.band ? dripLayersFor(headline.id) : undefined), [headline]);
 
@@ -49,6 +52,7 @@ export default function PaintedHeadline({ headline, as: Element = "p", className
   return (
     <Element
       ref={root as never}
+      data-held={shown === false ? "" : undefined}
       className={`painted-text relative inline-block w-fit max-w-none whitespace-pre text-left ${FAMILY_CLASS[headline.typeface]} ${className}`}
       style={{ fontWeight: face.weight, lineHeight: face.lineHeight, fontOpticalSizing: "none", "--ink": headline.ink, ...style } as CSSProperties}
     >
@@ -71,6 +75,8 @@ export default function PaintedHeadline({ headline, as: Element = "p", className
           height={size?.height}
           alt=""
           decoding="async"
+          loading={opensPage ? "eager" : "lazy"}
+          fetchPriority={opensPage ? "high" : "low"}
           className="block size-full opacity-0"
         />
         <canvas ref={surface} className="absolute inset-0 size-full" />
