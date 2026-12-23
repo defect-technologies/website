@@ -1,13 +1,14 @@
 "use client";
 
 import { CalendarCheck, CheckCircle, VideoCamera } from "@phosphor-icons/react";
-import { startTransition, useActionState, useState, type FormEvent } from "react";
+import { startTransition, useActionState, useState, type FormEvent, type ReactNode } from "react";
 import { submitCall, type CallField, type CallFormState } from "@/app/call/actions";
 import { CALL_HOURS, clockLabel, type CallDay } from "@/lib/callSlots";
 import { TextAreaField, TextField } from "./admin/fields";
 import KnifeStroke from "./admin/KnifeStroke";
 import SubmitButton from "./admin/SubmitButton";
 import { Card, Notice } from "./admin/ui";
+import SpamTrap from "./SpamTrap";
 
 const TILE =
   "relative isolate flex cursor-pointer items-center justify-center rounded-control bg-surface text-ink shadow-sm transition-[background-color,box-shadow] duration-150 hover:bg-paper-shade has-checked:ring-2 has-checked:ring-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink";
@@ -56,16 +57,30 @@ function chosenLabel(days: CallDay[], start: number | null) {
   return day && start !== null ? `${day.fullDate} at ${clockLabel(start)}` : null;
 }
 
-function Booked({ email, when }: { email: string; when: string }) {
+function Confirmation({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Card className="flex max-w-2xl flex-col items-start gap-4 p-6 sm:p-8" role="status">
       <CheckCircle size={40} weight="fill" className="text-good" aria-hidden="true" />
-      <h2 className="font-display text-4xl leading-none font-black">You&apos;re booked</h2>
-      <p className="text-ink-soft text-lg text-pretty">
-        <span className="text-ink font-medium">{when}</span> {CALL_HOURS.timeZoneName}. Google is sending the invite and the Meet link to{" "}
-        <span className="text-ink font-medium">{email}</span>.
-      </p>
+      <h2 className="font-display text-4xl leading-none font-black">{title}</h2>
+      <p className="text-ink-soft text-lg text-pretty">{children}</p>
     </Card>
+  );
+}
+
+function Booked({ email, when }: { email: string; when: string }) {
+  return (
+    <Confirmation title="You're booked">
+      <span className="text-ink font-medium">{when}</span> {CALL_HOURS.timeZoneName}. Google is sending the invite and the Meet link to{" "}
+      <span className="text-ink font-medium wrap-break-word">{email}</span>.
+    </Confirmation>
+  );
+}
+
+function Received({ email }: { email: string }) {
+  return (
+    <Confirmation title="We have your request">
+      A founder will email <span className="text-ink font-medium wrap-break-word">{email}</span> to confirm the time.
+    </Confirmation>
   );
 }
 
@@ -91,12 +106,7 @@ function Details({ when, errors, pending, state }: { when: string | null; errors
           {CALL_HOURS.minutes} minutes on Google Meet
         </p>
       </div>
-      <div aria-hidden="true" className="absolute -left-[9999px] size-px overflow-hidden">
-        <label>
-          Company
-          <input type="text" name="company" tabIndex={-1} autoComplete="off" />
-        </label>
-      </div>
+      <SpamTrap />
       <TextField label="Your name" name="name" autoComplete="name" error={errors.name} required />
       <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" placeholder="name@example.com" error={errors.email} required />
       <TextField label="Business (optional)" name="business" autoComplete="organization" error={errors.business} />
@@ -118,6 +128,7 @@ export default function CallBooking({ days: initialDays }: { days: CallDay[] }) 
   const [start, setStart] = useState<number | null>(null);
   const day = days.find((candidate) => candidate.key === dayKey) ?? days[0];
 
+  if (state.state === "received") return <Received email={state.email} />;
   if (state.state === "booked") return <Booked email={state.email} when={chosenLabel(days, state.start) ?? ""} />;
   if (!day) return <Notice tone="warn">Brendan has no free times in the next two weeks. Email hello@defect.tech and we&apos;ll find one.</Notice>;
 

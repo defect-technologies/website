@@ -1,10 +1,10 @@
 "use client";
 
-import { EnvelopeSimple, Globe, Hammer, PaperPlaneTilt, PencilSimple, X } from "@phosphor-icons/react";
+import { EnvelopeSimple, Globe, Hammer, PaperPlaneTilt, PencilSimple, Phone, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useActionState, type ReactNode } from "react";
 import { acceptRequestAction, closeRequestAction, declineRequestAction, type RequestActionState } from "@/app/admin/(panel)/requests/actions";
-import { ABOUT_LIMIT, awaitsReplyAfterAnswer } from "@/lib/inbound";
+import { ABOUT_LIMIT, awaitsReplyAfterAnswer, type InboundSource } from "@/lib/inbound";
 import type { Stage } from "@/lib/stages";
 import type { InboundRequest } from "@/server/db/schema";
 import { TextAreaField, TextField } from "./fields";
@@ -22,14 +22,22 @@ function Outcome({ state }: { state: RequestActionState }) {
 
 const summaryClass = "text-ink-soft hover:text-ink inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-sm font-medium [&::-webkit-details-marker]:hidden";
 
-/** Who wrote, how and when, on one line. Client care's reason is in the tooltip. */
+const SOURCE: Record<InboundSource, { Icon: typeof Globe; label: string }> = {
+  form: { Icon: Globe, label: "From the form" },
+  email: { Icon: EnvelopeSimple, label: "By email" },
+  call: { Icon: Phone, label: "From the booking page" },
+};
+
+/** Why a form was held shows as words. Client care's reason for its sorting is in the tooltip. */
 function Origin({ request }: { request: InboundRequest }) {
-  const SourceIcon = request.source === "form" ? Globe : EnvelopeSimple;
+  const { Icon: SourceIcon, label } = SOURCE[request.source];
+  const held = request.kind === "held";
   return (
-    <p className="text-ink-faint flex flex-wrap items-center gap-x-2 text-sm" title={request.reason ? `Client care: ${request.reason}` : undefined}>
-      <SourceIcon size={16} aria-label={request.source === "form" ? "From the form" : "By email"} />
+    <p className="text-ink-faint flex flex-wrap items-center gap-x-2 text-sm" title={!held && request.reason ? `Client care: ${request.reason}` : undefined}>
+      <SourceIcon size={16} aria-label={label} />
       <span>{request.name ? `${request.name}, ${request.email}` : request.email}</span>
       <When date={request.at} />
+      {held && <span className="text-warn w-full font-medium">{request.reason}</span>}
     </p>
   );
 }
@@ -142,6 +150,7 @@ export function FounderEmailCard({ request }: { request: InboundRequest }) {
   return (
     <CardShell id={request.id} title={request.subject || request.email}>
       <Origin request={request} />
+      {request.businessName && <p className="text-sm font-medium">{request.businessName}</p>}
       <TheirWords text={request.body} />
       {awaitsReplyAfterAnswer(request) && <p className="text-ink-soft text-sm">Client care has your answer. No reply has gone out yet.</p>}
       <form action={action} className="flex flex-col gap-3">

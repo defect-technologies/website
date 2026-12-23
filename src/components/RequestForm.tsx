@@ -10,6 +10,7 @@ import { TextAreaField, TextField } from "./admin/fields";
 import KnifeStroke from "./admin/KnifeStroke";
 import SubmitButton from "./admin/SubmitButton";
 import { Card, Notice } from "./admin/ui";
+import SpamTrap from "./SpamTrap";
 
 const LAYOUT = "grid items-start gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)]";
 
@@ -33,32 +34,29 @@ function Steps({ current }: { current: number }) {
   );
 }
 
-/** A field bots fill in and people never see. */
-function Honeypot() {
-  return (
-    <div aria-hidden="true" className="absolute -left-[9999px] size-px overflow-hidden">
-      <label>
-        Company
-        <input type="text" name="company" tabIndex={-1} autoComplete="off" />
-      </label>
-    </div>
-  );
-}
-
-function Sent({ email }: { email: string }) {
+function Sent({ email, onSendAgain }: { email: string; onSendAgain: () => void }) {
   return (
     <Card className="flex flex-col items-start gap-4 p-6 sm:p-8" role="status">
       <CheckCircle size={40} weight="fill" className="text-good" aria-hidden="true" />
       <h2 className="font-display text-4xl leading-none font-black">Got it</h2>
       <p className="text-ink-soft text-lg text-pretty">
-        We&apos;ll look at it and email <span className="text-ink font-medium">{email}</span>. If you need us before then, write to{" "}
-        <a href="mailto:hello@defect.tech" className="decoration-ink/30 hover:decoration-ink text-ink underline underline-offset-4">
-          hello@defect.tech
-        </a>
-        .
+        We&apos;ll build your new website. Then we&apos;ll email the link to <span className="text-ink font-medium wrap-break-word">{email}</span>.
       </p>
+      <Button variant="ghost" size="sm" className="-ml-3.5" onClick={onSendAgain}>
+        Wrong email? Send it again
+      </Button>
     </Card>
   );
+}
+
+/** The sent card shows until the visitor asks for the form again, which still holds what they typed. */
+function useSentCard(form: RefObject<HTMLFormElement | null>, state: RequestFormState) {
+  const [reopened, setReopened] = useState<RequestFormState | null>(null);
+  useEffect(() => {
+    if (reopened) form.current?.querySelector<HTMLInputElement>("[name='email']")?.focus();
+  }, [form, reopened]);
+  const email = state.state === "sent" && reopened !== state ? state.email : null;
+  return { email, sendAgain: () => setReopened(state) };
 }
 
 /** Checked in the browser first, so a mistake never leaves the page. A request that can't reach us keeps the form and says so. */
@@ -141,6 +139,7 @@ export default function RequestForm() {
   const openedAt = useRef(0);
   const { errors, recheck } = useShownErrors(state);
   useFirstErrorFocus(form, state);
+  const sent = useSentCard(form, state);
   useEffect(() => {
     openedAt.current = Date.now();
   }, []);
@@ -152,23 +151,15 @@ export default function RequestForm() {
     startTransition(() => action(data));
   };
 
-  if (state.state === "sent") {
-    return (
-      <div className={LAYOUT}>
-        <Steps current={1} />
-        <Sent email={state.email} />
-      </div>
-    );
-  }
-
   return (
     <div className={LAYOUT}>
-      <Steps current={0} />
-      <Card className="p-6 sm:p-8">
+      <Steps current={sent.email === null ? 0 : 1} />
+      {sent.email !== null && <Sent email={sent.email} onSendAgain={sent.sendAgain} />}
+      <Card className="p-6 sm:p-8" hidden={sent.email !== null}>
         <form ref={form} onSubmit={submit} onInput={(event) => recheck(event.currentTarget)} noValidate className="relative flex flex-col gap-5">
-          <Honeypot />
+          <SpamTrap />
           <RequestFields errors={errors} />
-          {state.state === "busy" && <Notice tone="bad">Too many requests came from your connection in the last hour. Email us at hello@defect.tech instead.</Notice>}
+          {state.state === "busy" && <Notice tone="bad">We can&apos;t take your request here right now. Email us at hello@defect.tech.</Notice>}
           {state.state === "failed" && <SendFailed pending={pending} onRetry={() => form.current?.requestSubmit()} />}
           <div>
             <SubmitButton variant="solid" pending={pending} icon={<PaperPlaneTilt size={18} weight="bold" aria-hidden="true" />}>

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { pageAddress } from "@/lib/seo";
 import PaintedHeadline from "@/components/PaintedHeadline";
 import RequestForm from "@/components/RequestForm";
@@ -22,6 +23,12 @@ export default function StartPage() {
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-12 px-4 pt-32 pb-[16vh] sm:px-8">
         <PaintedHeadline as="h1" headline={QUESTION} style={{ fontSize: "clamp(min(2.5rem, 11vw), 8vw, 6.5rem)" }} />
         <RequestForm />
+        <p className="text-ink-soft -mt-6 w-full self-end lg:max-w-[34rem]">
+          Rather talk first?{" "}
+          <Link href="/call" prefetch={false} className="text-ink decoration-ink/30 hover:decoration-ink underline underline-offset-4">
+            Book a 30-minute call
+          </Link>
+        </p>
       </main>
       <SiteFooter />
     </>

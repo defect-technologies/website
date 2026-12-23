@@ -10,12 +10,17 @@ export type RequestErrors = Partial<Record<RequestField, string>>;
 export function withScheme(value: string) {
   const trimmed = value.trim();
   if (!trimmed) return "";
-  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const address = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  return address.replace(/^(https?:\/\/[^/?#]*?)\.+(?=$|[/?#:])/i, "$1");
 }
+
+/** Words and dots ending in letters, so "none", "joes,com" and a bare IP address are not taken for a website. */
+const DOMAIN_NAME = /^([a-z0-9_-]+\.)+([a-z]{2,}|xn--[a-z0-9-]+)$/;
 
 const looksLikeWebsite = (value: string) => {
   try {
-    return new URL(value).hostname.includes(".");
+    const { username, password, hostname } = new URL(value);
+    return !username && !password && DOMAIN_NAME.test(hostname);
   } catch {
     return false;
   }

@@ -1,9 +1,10 @@
 import "server-only";
 import { createHmac } from "node:crypto";
-import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
-import { awaitsReplyAfterAnswer, INBOUND_PRICE_ARM, isAutomaticMail, type InboundKind, type InboundStatus } from "@/lib/inbound";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { awaitsReplyAfterAnswer, INBOUND_PRICE_ARM, isAutomaticMail, type InboundKind, type InboundSource, type InboundStatus } from "@/lib/inbound";
 import { replySubject } from "@/lib/emailLinks";
 import { record } from "../activity";
+import type { Cap } from "../attempts";
 import { db } from "../db/client";
 import { businesses, flags, inboundRequests, type Business, type InboundRequest, type Mailbox } from "../db/schema";
 import { env } from "../env";
@@ -22,10 +23,6 @@ import { requestPreview } from "../runner/jobs";
 /** A refusal a founder or the form can show as is. */
 export class InboundError extends Error {}
 
-const HOUR = 60 * 60 * 1000;
-/** One address may send the form this many times an hour, and the form takes this many requests a day in all. */
-const FORM_LIMITS = { perAddressPerHour: 3, perDay: 50 };
-
 export const requestLink = (id: string) => `${env.siteUrl()}/admin/inbox?r=${id}`;
 
 /** A keyed hash, so the stored value can't be turned back into the address. */
@@ -33,18 +30,12 @@ export function hashAddress(ip: string): string {
   return createHmac("sha256", env.authSecret()).update(`inbound-form:${ip}`).digest("base64url");
 }
 
-async function countSince(since: Date, ipHash?: string): Promise<number> {
-  const [row] = await (await db())
-    .select({ count: sql<number>`count(*)::int` })
-    .from(inboundRequests)
-    .where(and(eq(inboundRequests.source, "form"), gte(inboundRequests.at, since), ipHash ? eq(inboundRequests.ipHash, ipHash) : undefined));
-  return row?.count ?? 0;
-}
-
-export async function formIsBusy(ipHash: string): Promise<boolean> {
-  const now = Date.now();
-  const [fromAddress, today] = await Promise.all([countSince(new Date(now - HOUR), ipHash), countSince(new Date(now - 24 * HOUR))]);
-  return fromAddress >= FORM_LIMITS.perAddressPerHour || today >= FORM_LIMITS.perDay;
+/** One address may send the form 3 times an hour, and the form takes 50 requests a day in all. */
+export function formCaps(ipHash: string): Cap[] {
+  return [
+    { bucket: `start|${ipHash}`, limit: 3, minutes: 60 },
+    { bucket: "start-day", limit: 50, minutes: 24 * 60 },
+  ];
 }
 
 export async function tellFoundersAbout(request: InboundRequest) {
@@ -111,7 +102,7 @@ export async function openOfKinds(kinds: InboundKind[]): Promise<InboundRequest[
 
 /** Open mail a person wrote, in these kinds. Mail a program sent, recorded before the admin knew to leave it out, is not listed. */
 export async function openFromPeople(kinds: InboundKind[]): Promise<InboundRequest[]> {
-  return (await openOfKinds(kinds)).filter((request) => request.source === "form" || !isAutomaticMail({ from: request.email, subject: request.subject }));
+  return (await openOfKinds(kinds)).filter((request) => request.source !== "email" || !isAutomaticMail({ from: request.email, subject: request.subject }));
 }
 
 /** Open mail a founder has to see: their own to answer, and what they answered a card about until a reply goes out. */
@@ -155,6 +146,12 @@ export type AcceptFields = Pick<InboundRequest, "name" | "email" | "businessName
 
 const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 
+const SOURCE_PHRASE: Record<InboundSource, string> = {
+  form: "through the form on defect.tech",
+  email: "by email",
+  call: "on the booking page at defect.tech",
+};
+
 async function createLead(fields: AcceptFields, request: InboundRequest): Promise<Business> {
   const database = await db();
   const slugs = new Set((await database.select({ slug: businesses.slug }).from(businesses)).map((row) => row.slug));
@@ -172,7 +169,7 @@ async function createLead(fields: AcceptFields, request: InboundRequest): Promis
       source: "request",
       priceArm: INBOUND_PRICE_ARM,
       foundDate: new Date().toISOString().slice(0, 10),
-      note: [`Asked us for a website ${request.source === "form" ? "through the form on defect.tech" : "by email"}.`, fields.website ? fields.about : ""].filter(Boolean).join("\n"),
+      note: [`Asked us for a website ${SOURCE_PHRASE[request.source]}.`, fields.website ? fields.about : ""].filter(Boolean).join("\n"),
     })
     .returning();
   return lead;

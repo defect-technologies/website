@@ -52,14 +52,14 @@ export async function busyTimes(setup: CallSetup, range: Span): Promise<Span[]> 
 
 export type CallRequest = { start: number; name: string; email: string; business: string; note: string };
 
-function callEvent(setup: CallSetup, call: CallRequest) {
-  const title = call.business ? `Defect intro call: ${call.business}` : `Defect intro call: ${call.name}`;
+/** Google sends this from our inbox to whatever address was typed, so it holds only our own words. */
+export function callEvent(setup: CallSetup, call: CallRequest) {
   return {
-    summary: title,
-    description: [`Booked on defect.tech/call by ${call.name} (${call.email}).`, call.note].filter(Boolean).join("\n\n"),
+    summary: "Defect intro call",
+    description: "Booked on defect.tech/call. To change the time, write to hello@defect.tech.",
     start: { dateTime: new Date(call.start).toISOString() },
     end: { dateTime: new Date(callEnd(call.start)).toISOString() },
-    attendees: [{ email: call.email, displayName: call.name }, { email: setup.calendars[0] }],
+    attendees: [{ email: call.email }, { email: setup.calendars[0] }],
     conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } },
     reminders: { useDefault: true },
   };
