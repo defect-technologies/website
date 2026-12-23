@@ -3,14 +3,18 @@ import { z } from "zod";
 import { BOARD_LETTERS, boardLessonsMarkdown, boardPreferences, pickAgreement, RECENT_COMPOSITION_BOARDS, recentCompositionsMarkdown } from "@/lib/boards";
 import { BOARDS_STEP } from "@/lib/previewJobs";
 import { designsWaitEmail } from "@/lib/turnEmails";
+import { eq, sql } from "drizzle-orm";
 import { record } from "../activity";
 import { BotError } from "../bots/http";
 import { isBoardPicture, MAX_PICTURE_BYTES, pictureName, storeBoardPicture } from "../boards/pictures";
 import { fontBanFile } from "../boards/fontBans";
 import { decisions, newestBoards, saveBoards } from "../boards/store";
 import { deciders } from "../designers/people";
-import type { PreviewJob } from "../db/schema";
-import { isActive, jobById, leadForJob, updateJob } from "./jobs";
+import { db } from "../db/client";
+import { previewJobs, type PreviewJob } from "../db/schema";
+import { withReportLock } from "./api";
+import { clearFailureStreak } from "./faults";
+import { isActive, jobById, leadForJob } from "./jobs";
 import { BuildName, withBuildName } from "./naming";
 import { tellFounders } from "./tellFounders";
 
@@ -47,6 +51,9 @@ export const BoardsBody = z.object({
   options: z.array(Option).length(BOARD_LETTERS.length),
   business: BuildName,
   pick: z.object({ letter: z.enum(BOARD_LETTERS), reason: short(400).default("") }).nullable().default(null),
+  tokens: z.number().int().min(0).optional(),
+  minutes: z.number().min(0).optional(),
+  apiEquivalentUsd: z.number().min(0).optional(),
 });
 
 /** The job a runner is building right now: boards and their pictures are only taken from that. */
@@ -66,6 +73,24 @@ export async function uploadBoardPicture(id: string, name: string, request: Requ
   return { url: await storeBoardPicture(job.businessId, job.id, name, bytes) };
 }
 
+/** Ends the job with its boards made. Notes that arrived during it join the note that the chosen build carries. */
+async function finishWithBoards(jobId: string, { tokens, minutes, apiEquivalentUsd }: z.infer<typeof BoardsBody>) {
+  await (await db())
+    .update(previewJobs)
+    .set({ status: "done", step: BOARDS_STEP, finishedAt: new Date(), tokens, minutes, apiEquivalentUsd, note: sql`concat_ws(E'\\n\\n', nullif(${previewJobs.note}, ''), nullif(${previewJobs.nextNote}, ''))`, nextNote: "" })
+    .where(eq(previewJobs.id, jobId));
+}
+
+async function saveReport(job: PreviewJob, body: z.infer<typeof BoardsBody>) {
+  const lead = await withBuildName(await leadForJob(job), body.business);
+  const board = await saveBoards({ businessId: lead.id, jobId: job.id, options: body.options, pick: body.pick });
+  await finishWithBoards(job.id, body);
+  await clearFailureStreak();
+  await record(ACTOR, "sent three design boards", { businessId: lead.id, detail: body.options.map((option) => `${option.letter.toUpperCase()}: ${option.name}`).join("; ") });
+  await tellFounders((adminUrl) => designsWaitEmail(lead.businessName, body.options, `${adminUrl}/designs/${board.id}`, adminUrl), { onYourTurn: lead.id });
+  return { ok: true, board: board.id };
+}
+
 /**
  * POST /api/runner/:job/boards: the three options, with the addresses their pictures were stored at. The job ends
  * here: a founder's choice queues the job that builds the site.
@@ -75,12 +100,7 @@ export async function reportBoards(id: string, body: z.infer<typeof BoardsBody>)
   if (new Set(body.options.map((option) => option.letter)).size !== body.options.length) throw new BotError(400, "Every option needs its own letter.");
   const strangers = body.options.flatMap((option) => Object.values(option.pictures)).filter((url) => !isBoardPicture(url, job.businessId));
   if (strangers.length) throw new BotError(400, "Every picture has to be one this job uploaded with PUT /api/runner/:job/boards/:picture.");
-  const lead = await withBuildName(await leadForJob(job), body.business);
-  const board = await saveBoards({ businessId: lead.id, jobId: job.id, options: body.options, pick: body.pick });
-  await updateJob(job.id, { status: "done", step: BOARDS_STEP, finishedAt: new Date() });
-  await record(ACTOR, "sent three design boards", { businessId: lead.id, detail: body.options.map((option) => `${option.letter.toUpperCase()}: ${option.name}`).join("; ") });
-  await tellFounders((adminUrl) => designsWaitEmail(lead.businessName, body.options, `${adminUrl}/designs/${board.id}`, adminUrl), { onYourTurn: lead.id });
-  return { ok: true, board: board.id };
+  return withReportLock(job.id, (locked) => saveReport(locked, body));
 }
 
 /**

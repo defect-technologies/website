@@ -31,9 +31,9 @@ async function actorNames(): Promise<(actor: string) => string> {
   };
 }
 
-export type RunnerDay = { settings: Awaited<ReturnType<typeof runnerSettings>>; built: number; spent: number; pausedUntil: Date | null };
+export type RunnerDay = { settings: Awaited<ReturnType<typeof runnerSettings>>; built: number; spent: number; pausedUntil: Date | null; stopped: Awaited<ReturnType<typeof runnerSettings>>["stopped"] };
 
 export async function runnerDay(): Promise<RunnerDay> {
   const [settings, built, spent] = await Promise.all([runnerSettings(), buildsToday(), spentToday()]);
-  return { settings, built, spent, pausedUntil: activePause(settings) };
+  return { settings, built, spent, pausedUntil: activePause(settings), stopped: settings.stopped };
 }
