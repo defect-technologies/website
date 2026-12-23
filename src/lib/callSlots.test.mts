@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CALL_HOURS, callDays, clockLabel, isOpenSlot } from "./callSlots";
+import { CALL_HOURS, callDays, clockLabel, isHoliday, isOpenSlot } from "./callSlots";
 
 /** Thursday, November 26, 2026, 12:00 PM in Los Angeles (PST, UTC−8). */
 const NOON_THURSDAY = Date.UTC(2026, 10, 26, 20);
@@ -29,6 +29,23 @@ describe("callDays", () => {
   it("goes no further than the booking window", () => {
     const days = callDays(NOON_THURSDAY, []);
     assert.equal(days.at(-1)?.fullDate, "Thursday, December 10");
+  });
+});
+
+describe("holidays", () => {
+  it("offers no calls on Christmas Eve, Christmas, New Year's Eve or New Year's Day", () => {
+    const noonDecember22 = Date.UTC(2026, 11, 22, 20);
+    const dates = callDays(noonDecember22, []).map((day) => day.date);
+    assert.deepEqual(dates.slice(0, 3), ["Dec 23", "Dec 26", "Dec 27"]);
+    assert.equal(dates.some((date) => ["Dec 24", "Dec 25", "Dec 31", "Jan 1"].includes(date)), false);
+    assert.ok(dates.includes("Jan 2"));
+  });
+
+  it("knows the holidays that move from year to year", () => {
+    assert.equal(isHoliday({ year: 2026, month: 11, day: 26 }), true);
+    assert.equal(isHoliday({ year: 2027, month: 5, day: 31 }), true);
+    assert.equal(isHoliday({ year: 2027, month: 9, day: 6 }), true);
+    assert.equal(isHoliday({ year: 2027, month: 9, day: 7 }), false);
   });
 });
 
