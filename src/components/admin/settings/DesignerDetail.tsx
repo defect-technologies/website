@@ -33,7 +33,7 @@ function ActiveSwitch({ designer }: { designer: Designer }) {
         action={setDesignerActiveAction}
         fields={{ id: designer.id, active: "false" }}
         trigger="Deactivate"
-        question={`Deactivate ${designer.name}? They are signed out and unfinished designs go back to the pool.`}
+        question={`Deactivate ${designer.name}? They are signed out. Designs with no choice yet go back to the pool. Sites they had started are yours to review.`}
         confirmLabel="Deactivate"
         variant="danger"
         triggerVariant="soft"

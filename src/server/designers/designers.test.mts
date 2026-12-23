@@ -22,6 +22,15 @@ mock.module("next/headers", {
   },
 });
 mock.module("next/cache", { namedExports: { revalidatePath: () => {} } });
+const mailed: { to: string; subject: string; body: string }[] = [];
+mock.module("../mail/outbox", {
+  namedExports: {
+    deliver: async (compose: (from: null) => (typeof mailed)[number]) => {
+      mailed.push(compose(null));
+    },
+    connectedMailboxes: async () => [{ id: "studio", email: "hello@defect.tech" }],
+  },
+});
 mock.module("next/navigation", {
   namedExports: {
     redirect: (url: string) => {
@@ -37,7 +46,8 @@ const closeDatabase = await startEmptyTestDatabase();
 after(closeDatabase);
 const { eq } = await import("drizzle-orm");
 const { db } = await import("../db/client");
-const { businesses, designBoards, previewJobs } = await import("../db/schema");
+const { businesses, designBoards, previewJobs, previewReviews } = await import("../db/schema");
+const { tellDesigner } = await import("./tell");
 const { addDesigner, activeDesignerByEmail, setDesignerActive } = await import("./people");
 const { claimBoard, pool } = await import("./claims");
 const { designerBusinesses, releaseUnfinished } = await import("./work");
@@ -177,7 +187,13 @@ test("a leaving designer's unfinished designs go back to the pool, and the finis
   await database.update(designBoards).set({ chosenLetter: "a", chosenAt: new Date(), chosenBy: "kai@example.com" }).where(eq(designBoards.id, finished.board.id));
   await database.update(businesses).set({ stage: "sent", previewUrl: "https://salon.vercel.app", firstSentAt: new Date() }).where(eq(businesses.id, finished.lead.id));
 
-  assert.equal(await releaseUnfinished(kai.id), 1);
+  const underReview = await waitingBoard("Built Barber");
+  await claimBoard(underReview.board.id, kai.id);
+  await database.update(designBoards).set({ chosenLetter: "a", chosenAt: new Date(), chosenBy: "kai@example.com" }).where(eq(designBoards.id, underReview.board.id));
+  await database.update(businesses).set({ previewUrl: "https://barber.vercel.app" }).where(eq(businesses.id, underReview.lead.id));
+  await database.insert(previewJobs).values({ businessId: underReview.lead.id, requestedBy: "test", status: "done", previewUrl: "https://barber.vercel.app", createdAt: new Date(Date.now() + 1000) });
+
+  assert.deepEqual(await releaseUnfinished(kai.id), { toPool: 1, toFounders: 1 });
   assert.ok((await pool()).some((waiting) => waiting.id === unfinished.board.id), "the deli's designs wait for another designer");
   assert.deepEqual((await designerBusinesses(kai.id)).map((row) => row.businessName), ["Sent Salon"]);
 });
@@ -236,4 +252,63 @@ test("deciding on an open design makes it the designer's, with no step before it
   assert.ok(!(await pool()).some((waiting) => waiting.id === board.id), "and leaves the open designs");
   await signInAs(LEO);
   await redirectsTo(() => designerActions.chooseAsDesignerAction(form({ id: board.id, letter: "a", feedback: "" })), /designer\?missed=/);
+});
+
+async function paidLead(id: string) {
+  await database.update(businesses).set({ stage: "paid", paidAt: new Date(), plan: "$59/month", firstSentAt: new Date() }).where(eq(businesses.id, id));
+}
+
+test("a designer earns from a design they chose or a preview they reviewed, never from asking for new ones", async () => {
+  const uma = await designer("uma@example.com", "Uma");
+  const redrawn = await waitingBoard("Redrawn Roofing");
+  const reviewed = await waitingBoard("Reviewed Records");
+  await claimBoard(redrawn.board.id, uma.id);
+  await claimBoard(reviewed.board.id, uma.id);
+  await database.update(designBoards).set({ chosenLetter: "none", chosenAt: new Date(), chosenBy: "uma@example.com" }).where(eq(designBoards.id, redrawn.board.id));
+  const [redraw] = await database.insert(previewJobs).values({ businessId: redrawn.lead.id, requestedBy: "uma@example.com", status: "done" }).returning();
+  await database.insert(designBoards).values({ businessId: redrawn.lead.id, jobId: redraw.id, options: redrawn.board.options, chosenLetter: "a", chosenAt: new Date(), chosenBy: "brendan@g.studio", createdAt: new Date(Date.now() + 1000) });
+  await database.insert(previewReviews).values({ businessId: reviewed.lead.id, previewUrl: "https://records.vercel.app", verdict: "approved", reviewedBy: "uma@example.com" });
+  await paidLead(redrawn.lead.id);
+  await paidLead(reviewed.lead.id);
+  const earned = Object.fromEntries((await designerBusinesses(uma.id)).map((row) => [row.businessName, row.earnedCents]));
+  assert.deepEqual(earned, { "Redrawn Roofing": 0, "Reviewed Records": 5900 });
+});
+
+test("asking for new designs with no notes is refused, and the business stays in the pool", async () => {
+  const { board } = await waitingBoard("Noteless Nails");
+  await signInAs(MAYA);
+  await redirectsTo(() => designerActions.redrawAsDesignerAction(form({ id: board.id, feedback: "  " })), /designer\?missed=notes$/);
+  assert.ok((await pool()).some((waiting) => waiting.id === board.id));
+});
+
+test("a designer's old tab changes nothing once a founder has the preview", async () => {
+  await signInAs(MAYA);
+  const previewUrl = "https://old-tab.vercel.app";
+  const note = { id: "n", text: "Bigger logo.", device: "desktop" as const, path: "/", anchor: null };
+  for (const moved of ["approved", "sent"] as const) {
+    const { lead, board } = await waitingBoard(`Old Tab ${moved}`);
+    await claimBoard(board.id, maya.id);
+    await database.update(businesses).set({ previewUrl, stage: moved === "sent" ? "sent" : "preview_built" }).where(eq(businesses.id, lead.id));
+    if (moved === "approved") await database.insert(previewReviews).values({ businessId: lead.id, previewUrl, verdict: "approved", reviewedBy: "brendan@g.studio" });
+    const input = { businessId: lead.id, previewUrl, notes: [note] };
+    const jobs = async () => (await database.select().from(previewJobs).where(eq(previewJobs.businessId, lead.id))).length;
+    const before = await jobs();
+    for (const act of [reviewActions.sendDesignerReviewAction, reviewActions.approveDesignerReviewAction]) assert.deepEqual(await act(input), { ok: false, message: "A founder has this one now." });
+    assert.equal(await jobs(), before);
+  }
+});
+
+test("only the designer who took a business is emailed that it waits, and not once they are deactivated", async () => {
+  const vic = await designer("vic@example.com", "Vic");
+  const mine = await waitingBoard("Vic's Vinyl");
+  const open = await waitingBoard("Open Optician");
+  await claimBoard(mine.board.id, vic.id);
+  const compose = () => ({ subject: "Waits", body: "It waits." });
+  mailed.length = 0;
+  await tellDesigner(open.lead.id, compose);
+  await tellDesigner(mine.lead.id, compose);
+  assert.deepEqual(mailed.map((email) => email.to), ["vic@example.com"]);
+  await setDesignerActive(vic.id, false, "boris.nezlobin@gmail.com");
+  await tellDesigner(mine.lead.id, compose);
+  assert.equal(mailed.length, 1);
 });

@@ -4,7 +4,10 @@ import { z } from "zod";
 import type { Bot } from "@/lib/bots";
 import { record } from "../activity";
 import { type BuiltPreview, changesBuiltPreview, founderNote, isRepair, joinNotes, LOG_TAIL_LIMIT, MAX_FAILED_BUILDS, type JobKind, type RunnerSettings, RETRY_NOTE, RUNNER_ACTOR, RUNNER_ASK_AGAIN_SECONDS, SKIPPED_STEP } from "@/lib/previewJobs";
-import { type BuildKind, previewWaitsEmail, type PreviewWait } from "@/lib/turnEmails";
+import { type BuildKind, designerSiteWaitsEmail, previewWaitsEmail, type PreviewWait } from "@/lib/turnEmails";
+import { tellDesigner } from "../designers/tell";
+import { DESIGNER_TURN_PATHS } from "../designers/work";
+import { isReviewable } from "../review/queue";
 import { isNeon } from "../db/client";
 import type { BoardRedraw } from "@/lib/boards";
 import type { RepairNotes } from "@/lib/repairs";
@@ -398,6 +401,12 @@ async function tellFoundersPreviewWaits(job: PreviewJob, lead: Business, wait: P
   await tellFounders(email, onToday ? {} : { onYourTurn: lead.id });
 }
 
+/** A site the business has not been sent yet is its designer's to check, when one took it. */
+async function tellDesignerPreviewWaits(lead: Business) {
+  if (!isReviewable(lead.stage)) return;
+  await tellDesigner(lead.id, (siteUrl) => designerSiteWaitsEmail(lead.businessName, `${siteUrl}${DESIGNER_TURN_PATHS.review(lead.id)}`));
+}
+
 /**
  * The owner was sent a preview that still works, so they keep seeing it until a founder looks at this one. An owner
  * whose preview is gone has nothing to keep seeing, so the new one becomes their link at once.
@@ -441,6 +450,7 @@ async function finishBuilt(job: PreviewJob, lead: Business, body: Done) {
   // A launched site's rebuilt design waits for the owner's OK; the Client care bot publishes it by launching again.
   await record(ACTOR, lead.vercelProjectId ? "built changes for the owner to review" : "built a preview", { businessId: lead.id, detail: `${body.previewUrl}${cost}` });
   await tellFoundersPreviewWaits(job, lead, ownerHasOne ? "owner" : held ? "held" : null);
+  await tellDesignerPreviewWaits(lead);
 }
 
 /** The address the site answers on: the owner's domain once they connect it, or the free defect.tech address. */

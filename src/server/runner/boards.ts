@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { BOARD_LETTERS, boardLessonsMarkdown, boardPreferences, pickAgreement, RECENT_COMPOSITION_BOARDS, recentCompositionsMarkdown } from "@/lib/boards";
 import { BOARDS_STEP } from "@/lib/previewJobs";
-import { designsWaitEmail } from "@/lib/turnEmails";
+import { designerDesignsWaitEmail, designsWaitEmail } from "@/lib/turnEmails";
 import { eq, sql } from "drizzle-orm";
 import { record } from "../activity";
 import { BotError } from "../bots/http";
@@ -10,6 +10,8 @@ import { isBoardPicture, MAX_PICTURE_BYTES, pictureName, storeBoardPicture } fro
 import { fontBanFile } from "../boards/fontBans";
 import { decisions, newestBoards, saveBoards } from "../boards/store";
 import { deciders } from "../designers/people";
+import { tellDesigner } from "../designers/tell";
+import { DESIGNER_TURN_PATHS } from "../designers/work";
 import { db } from "../db/client";
 import { previewJobs, type PreviewJob } from "../db/schema";
 import { withReportLock } from "./api";
@@ -88,6 +90,7 @@ async function saveReport(job: PreviewJob, body: z.infer<typeof BoardsBody>) {
   await clearFailureStreak();
   await record(ACTOR, "sent three design boards", { businessId: lead.id, detail: body.options.map((option) => `${option.letter.toUpperCase()}: ${option.name}`).join("; ") });
   await tellFounders((adminUrl) => designsWaitEmail(lead.businessName, body.options, `${adminUrl}/designs/${board.id}`, adminUrl), { onYourTurn: lead.id });
+  await tellDesigner(lead.id, (siteUrl) => designerDesignsWaitEmail(lead.businessName, `${siteUrl}${DESIGNER_TURN_PATHS.design(board.id)}`));
   return { ok: true, board: board.id };
 }
 

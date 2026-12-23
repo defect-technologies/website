@@ -12,7 +12,16 @@ test("a refused add gives the typed name and email back", async () => {
   const form = new FormData();
   form.set("name", "Maya");
   form.set("email", "maya at example");
+  form.set("agreement", "on");
   const state = await addDesignerAction({ problems: [] }, form);
   assert.equal(state.problems.length, 1);
-  assert.deepEqual(state.values, { name: "Maya", email: "maya at example" });
+  assert.deepEqual(state.values, { name: "Maya", email: "maya at example", agreement: "on" });
+});
+
+test("a designer who has not signed the agreement is not added", async () => {
+  const form = new FormData();
+  form.set("name", "Maya");
+  form.set("email", "maya@example.com");
+  const state = await addDesignerAction({ problems: [] }, form);
+  assert.deepEqual(state.problems, ["Tick the box once they have signed the designer agreement."]);
 });

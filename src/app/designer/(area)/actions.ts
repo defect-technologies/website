@@ -32,7 +32,10 @@ export async function chooseAsDesignerAction(formData: FormData) {
   await decideOwn("choose", formData);
 }
 
+/** New designs are drawn from the designer's notes, so asking without any is refused before the business becomes theirs. */
 export async function redrawAsDesignerAction(formData: FormData) {
+  await requireDesigner();
+  if (!String(formData.get("feedback") ?? "").trim()) redirect(`${DESIGNER_HOME}?missed=notes`);
   await decideOwn("redraw", formData);
 }
 

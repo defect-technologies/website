@@ -14,7 +14,7 @@ export type FormState = {
   problems: string[];
   done?: string;
   /** What was typed into an add that was refused. */
-  values?: { name: string; email: string };
+  values?: { name: string; email: string; agreement: string };
 };
 
 function refresh() {
@@ -25,20 +25,27 @@ function refresh() {
 const NewDesigner = z.object({
   name: z.string().trim().min(1, "Add the designer's name.").max(80, "Keep the name under 80 characters."),
   email: z.email("Use the email address of the Google account they sign in with."),
+  agreement: z.literal("on", { error: "Tick the box once they have signed the designer agreement." }),
 });
 
 /** Adds a designer. They can sign in with Google using that email from then on. */
 export async function addDesignerAction(_previous: FormState, form: FormData): Promise<FormState> {
   const founder = await requireFounder();
-  const values = { name: String(form.get("name") ?? ""), email: String(form.get("email") ?? "") };
+  const values = { name: String(form.get("name") ?? ""), email: String(form.get("email") ?? ""), agreement: String(form.get("agreement") ?? "") };
   const refused = (...problems: string[]) => ({ problems, values });
-  const parsed = NewDesigner.safeParse({ name: values.name, email: values.email.trim().toLowerCase() });
+  const parsed = NewDesigner.safeParse({ ...values, email: values.email.trim().toLowerCase() });
   if (!parsed.success) return refused(...parsed.error.issues.map((issue) => issue.message));
   if (isFounder(parsed.data.email)) return refused("That's a founder's email. A founder signs in as a founder.");
   if ((await addDesigner(parsed.data.name, parsed.data.email, founder.email)) === "exists") return refused(`${parsed.data.email} is already a designer.`);
-  await record(founder.email, "added a designer", { detail: `${parsed.data.name}, ${parsed.data.email}` });
+  await record(founder.email, "added a designer", { detail: `${parsed.data.name}, ${parsed.data.email}, signed the designer agreement` });
   refresh();
   return { problems: [], done: `${parsed.data.name} can sign in now.` };
+}
+
+/** What happened to a leaving designer's unfinished designs, for the activity log. */
+function releasedWords({ toPool, toFounders }: { toPool: number; toFounders: number }): string {
+  const pooled = toPool ? `, ${toPool} unfinished ${toPool === 1 ? "design" : "designs"} back to the pool` : "";
+  return toFounders ? `${pooled}, ${toFounders} now yours to review` : pooled;
 }
 
 /**
@@ -52,8 +59,7 @@ export async function setDesignerActiveAction(form: FormData) {
   const active = form.get("active") === "true";
   const designer = await setDesignerActive(id.data, active, founder.email);
   if (!designer) return refresh();
-  const released = active ? 0 : await releaseUnfinished(designer.id);
-  const returned = released ? `, ${released} unfinished ${released === 1 ? "design" : "designs"} back to the pool` : "";
+  const returned = active ? "" : releasedWords(await releaseUnfinished(designer.id));
   await record(founder.email, active ? "let a designer back in" : "deactivated a designer", { detail: `${designer.name}, ${designer.email}${returned}` });
   refresh();
 }

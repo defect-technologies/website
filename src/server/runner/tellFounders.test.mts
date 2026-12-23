@@ -30,6 +30,15 @@ mock.module("../flags/notify", {
   },
 });
 
+const told: { businessId: string; subject: string; body: string }[] = [];
+mock.module("../designers/tell", {
+  namedExports: {
+    tellDesigner: async (businessId: string, compose: (siteUrl: string) => { subject: string; body: string }) => {
+      told.push({ businessId, ...compose("https://admin.example") });
+    },
+  },
+});
+
 const { db } = await import("../db/client");
 const { businesses, previewJobs } = await import("../db/schema");
 const { claimNext, reportDone } = await import("./api");
@@ -166,4 +175,20 @@ test("an idle runner is told to ask again in a minute, except on a database that
 
   if (previous === undefined) delete process.env.DATABASE_URL;
   else process.env.DATABASE_URL = previous;
+});
+
+test("a finished design or site is passed to the designer's email with a link into their own area, and not once the owner has seen it", async () => {
+  const designs = await leadWithRunningJob("Designer Deli");
+  const { board } = await reportBoards(designs.job.id, BoardsBody.parse({ options: threeOptions(designs.lead.id) }));
+  assert.deepEqual([told.at(-1)?.businessId, told.at(-1)?.subject], [designs.lead.id, "Choose a design for Designer Deli"]);
+  assert.ok(told.at(-1)?.body.includes(`https://admin.example/designer/designs/${board}`));
+
+  const site = await leadWithRunningJob("Designer Diner");
+  await reportDone(site.job.id, { status: "done", previewUrl: "https://diner-1.vercel.app" });
+  assert.ok(told.at(-1)?.body.includes(`https://admin.example/designer/review?id=${site.lead.id}`));
+
+  const before = told.length;
+  const shown = await leadWithRunningJob("Sent Sushi", { stage: "sent", previewUrl: "https://sushi-1.vercel.app" });
+  await reportDone(shown.job.id, { status: "done", previewUrl: "https://sushi-2.vercel.app" });
+  assert.equal(told.length, before);
 });
