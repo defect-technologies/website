@@ -5,6 +5,7 @@ import { boardStateOf, causeSpec, placeOf, STEP_CAUSES, STEPS, type Cause, type 
 import type { FlagRow } from "./bots/flags";
 import { db } from "./db/client";
 import { businesses, designBoards, previewJobs, previewReviews, type Business, type PreviewJob } from "./db/schema";
+import { choiceBuildFailed } from "./boards/store";
 import type { ThreadSummary } from "./mail/threads";
 import { flagsOnce, queueOnce, runnerSettingsOnce, threadsOnce } from "./requestCache";
 import { newestFirst } from "./runner/jobs";
@@ -59,7 +60,7 @@ type BoardFacts = { waitingId: string | null; waitingSince: Date | null; decided
  */
 async function readBoardFacts(): Promise<Map<string, BoardFacts>> {
   const rows = await (await db())
-    .select({ id: designBoards.id, businessId: designBoards.businessId, chosenAt: designBoards.chosenAt, chosenLetter: designBoards.chosenLetter, builtJobId: designBoards.builtJobId, createdAt: designBoards.createdAt })
+    .select({ id: designBoards.id, businessId: designBoards.businessId, chosenAt: designBoards.chosenAt, chosenLetter: designBoards.chosenLetter, builtJobId: designBoards.builtJobId, createdAt: designBoards.createdAt, buildFailed: choiceBuildFailed })
     .from(designBoards)
     .orderBy(asc(designBoards.createdAt));
   const facts = new Map<string, BoardFacts>();
@@ -70,7 +71,7 @@ async function readBoardFacts(): Promise<Map<string, BoardFacts>> {
     facts.set(board.businessId, {
       waitingId: waits ? board.id : known.waitingId,
       waitingSince: waits ? (known.waitingSince ?? board.createdAt) : known.waitingSince,
-      decided: laterDecision ? { chosenLetter: board.chosenLetter, builtJobId: board.builtJobId, at: board.chosenAt! } : known.decided,
+      decided: laterDecision ? { chosenLetter: board.chosenLetter, builtJobId: board.buildFailed ? null : board.builtJobId, at: board.chosenAt! } : known.decided,
     });
   }
   return facts;
