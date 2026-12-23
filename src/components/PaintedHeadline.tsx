@@ -4,9 +4,9 @@ import { Fragment, useMemo, useRef, type CSSProperties } from "react";
 import { TYPEFACES, paintReach, type Headline } from "@/content/headlines";
 import paintings from "@/content/paintings.json";
 import { useHydrated } from "@/hooks/useHydrated";
-import { useKnifeTransition, type DripLayers } from "@/hooks/useKnifeTransition";
+import { useHeldInk, useKnifeTransition, type DripLayers } from "@/hooks/useKnifeTransition";
 import { useMotionAllowed } from "@/hooks/useMotionAllowed";
-import { useSeenOnce } from "@/hooks/useSeenOnce";
+import { useSighting } from "@/hooks/useSeenOnce";
 
 type Tag = "h1" | "h2" | "h3" | "p" | "span";
 
@@ -38,7 +38,7 @@ export default function PaintedHeadline({ headline, as: Element = "p", className
   const surface = useRef<HTMLCanvasElement>(null);
   const ready = useHydrated();
   const animate = useMotionAllowed();
-  const seen = useSeenOnce(root, shown === undefined);
+  const sighting = useSighting(root, shown === undefined);
   const face = TYPEFACES[headline.typeface];
   const size = paintings[headline.id as keyof typeof paintings];
   const reach = paintReach(headline);
@@ -47,7 +47,8 @@ export default function PaintedHeadline({ headline, as: Element = "p", className
 
   const drips = useMemo(() => (headline.band ? dripLayersFor(headline.id) : undefined), [headline]);
 
-  useKnifeTransition(shown ?? seen, image, surface, { ready, animate, drips });
+  useHeldInk(root, sighting === "away");
+  useKnifeTransition(shown ?? sighting === "seen", image, surface, { ready, animate, drips });
 
   return (
     <Element

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cover } from "./useKnifeTransition";
+import { cover, holdInk } from "./useKnifeTransition";
 
 const TRANSPARENT = "rgba(0, 0, 0, 0)";
 const INK = "rgb(23, 22, 26)";
@@ -43,4 +43,26 @@ test("when the drips cannot be fetched the finished painting shows", async () =>
   const { painting, change } = scene();
   assert.equal(await cover({ ...change, drips: { dry: "dry.webp", drips: "drips.webp" } }, run()), true);
   assert.equal(painting.style.opacity, "1");
+});
+
+/** A headline whose computed colour is `ink`, keeping the attributes set on it. */
+function headline(ink: string) {
+  const attributes = new Set<string>();
+  Object.assign(globalThis, { getComputedStyle: () => ({ color: ink }) });
+  const words = { setAttribute: (name: string) => attributes.add(name), removeAttribute: (name: string) => attributes.delete(name) };
+  return { attributes, words: words as never };
+}
+
+test("words waiting to be seen are held, so their painting can still be knifed in", () => {
+  const { attributes, words } = headline(TRANSPARENT);
+  const release = holdInk(words);
+  assert.deepEqual([...attributes], ["data-held"]);
+  release?.();
+  assert.equal(attributes.size, 0);
+});
+
+test("words already printed are never hidden again", () => {
+  const { attributes, words } = headline(INK);
+  assert.equal(holdInk(words), undefined);
+  assert.equal(attributes.size, 0);
 });

@@ -58,6 +58,22 @@ function inkAlreadyShowing(words: HTMLElement | null): boolean {
   return words !== null && getComputedStyle(words).color !== "rgba(0, 0, 0, 0)";
 }
 
+/**
+ * Stops words that are only waiting to be seen from giving up on their painting and printing. Words already printed
+ * are left alone. Returns how to let go, which starts the wait afresh.
+ */
+export function holdInk(words: HTMLElement) {
+  if (inkAlreadyShowing(words)) return;
+  words.setAttribute("data-held", "");
+  return () => words.removeAttribute("data-held");
+}
+
+export function useHeldInk(words: RefObject<HTMLElement | null>, waiting: boolean) {
+  useEffect(() => {
+    if (waiting && words.current) return holdInk(words.current);
+  }, [words, waiting]);
+}
+
 function clearCanvas(canvas: HTMLCanvasElement) {
   canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
 }
