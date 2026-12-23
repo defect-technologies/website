@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { stagesBefore } from "@/lib/stages";
 import { db } from "../db/client";
 import { businesses, doNotContact, type Business, type Stage } from "../db/schema";
@@ -26,15 +26,6 @@ export async function advanceStage(id: string, stage: Stage) {
     .update(businesses)
     .set({ stage, updatedAt: new Date() })
     .where(and(eq(businesses.id, id), inArray(businesses.stage, earlier)));
-}
-
-/** A payment brings a lead to Paid even after it was lost or opted out. A client who cancelled stays where they are. */
-export async function moveToPaid(id: string) {
-  const setAside = and(inArray(businesses.stage, ["lost", "opted_out"]), isNull(businesses.cancelledAt));
-  await (await db())
-    .update(businesses)
-    .set({ stage: "paid", updatedAt: new Date() })
-    .where(and(eq(businesses.id, id), or(inArray(businesses.stage, stagesBefore("paid")), setAside)));
 }
 
 export async function updateBusiness(id: string, fields: Partial<Business>) {

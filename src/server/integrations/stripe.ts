@@ -6,11 +6,12 @@ import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, clientSites, messages, settings, type Business } from "../db/schema";
 import { env } from "../env";
-import { businessById, moveToPaid } from "../leads/businesses";
+import { advanceStage, businessById } from "../leads/businesses";
 import { ensurePriceArm } from "../leads/priceArm";
 import { openPortal } from "../sites/clientSites";
 import { sendWelcome } from "../onboarding/welcome";
 import {
+  flagPaidAgain,
   flagPaidStepFailed,
   flagSecondPlan,
   flagUnlaunchedClients,
@@ -128,7 +129,7 @@ const RECOVERY_SETTLE_MS = 10 * 60 * 1000;
 async function finishPaidFollowUps(business: Business, ownerEmail: string) {
   const steps: [string, () => Promise<unknown>][] = [
     ["portal", () => openPortal(business, ownerEmail, "stripe sync")],
-    ["stage", () => moveToPaid(business.id)],
+    ["stage", () => advanceStage(business.id, "paid")],
     ["welcome email", () => sendWelcome(business, ownerEmail || business.email)],
   ];
   for (const [name, run] of steps) {
@@ -151,6 +152,9 @@ export function completedAt({ subscription }: Pick<CheckoutSession, "subscriptio
   return subscription && typeof subscription === "object" ? new Date(subscription.created * 1000) : now;
 }
 
+/** A payment brings back a lead that was lost or opted out before it. A client who cancelled stays where they are. */
+const isSetAside = ({ stage, cancelledAt }: Business) => (stage === "lost" || stage === "opted_out") && !cancelledAt;
+
 /**
  * Records the payment once. The welcome page's return and the half-hourly sync can both see the
  * same checkout, so only the one that sets paidAt records it. The follow-ups that a failure leaves
@@ -167,6 +171,8 @@ async function markPaid(session: CheckoutSession, business: Business) {
       stripeSubscriptionId: subscriptionIdOf(session),
       // The welcome page asks for the account email before checkout, so the payer's email is the owner's.
       ownerEmail: payerEmail || business.ownerEmail,
+      // Only the payment itself does this, so a client who opts out afterwards stays opted out.
+      ...(isSetAside(business) && { stage: "paid" as const }),
       updatedAt: new Date(),
     })
     .where(and(eq(businesses.id, business.id), isNull(businesses.paidAt)))
@@ -199,10 +205,9 @@ async function recoverPaidFollowUps() {
   const ids = paid.map((business) => business.id);
   const [withPortal, withWelcome] = await Promise.all([idsWith(clientSites, ids), idsWith(messages, ids)]);
   const early = stagesBefore("paid");
-  const isBehind = ({ stage, cancelledAt }: Business) => early.includes(stage) || ((stage === "lost" || stage === "opted_out") && !cancelledAt);
   const unfinished = paid.filter((business) => {
     const needsPortal = Boolean(business.ownerEmail && business.previewUrl) && !withPortal.has(business.id);
-    return needsPortal || isBehind(business) || !withWelcome.has(business.id);
+    return needsPortal || early.includes(business.stage) || !withWelcome.has(business.id);
   });
   for (const business of unfinished) await finishPaidFollowUps(business, business.ownerEmail);
   return unfinished.length;
@@ -232,6 +237,9 @@ function isSecondPlanFromPaymentLink({ subscription, customer }: CheckoutSession
   return !subscription.metadata?.lead_id && customer !== client.stripeCustomerId;
 }
 
+const flagPlanFromPaymentLink = (client: Business, subscriptionId: string) =>
+  client.cancelledAt ? flagPaidAgain(client, subscriptionId) : flagSecondPlan(client, subscriptionId);
+
 type Recorded = "recorded" | "skipped" | { failedAt: number };
 
 async function applyCheckout(session: CheckoutSession, all: () => Promise<Business[]>): Promise<"recorded" | "skipped"> {
@@ -252,7 +260,7 @@ async function applyCheckout(session: CheckoutSession, all: () => Promise<Busine
     return "recorded";
   }
   // A second plan made with this lead's ID or customer is found in the subscription list instead.
-  if (isSecondPlanFromPaymentLink(session, business)) await flagSecondPlan(business, subscriptionId);
+  if (isSecondPlanFromPaymentLink(session, business)) await flagPlanFromPaymentLink(business, subscriptionId);
   return "skipped";
 }
 

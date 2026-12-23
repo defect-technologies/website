@@ -378,6 +378,45 @@ describe("a payment from a lead set aside", () => {
   });
 });
 
+describe("what the founders and the client hear afterwards", () => {
+  it("emails the founders once while a follow-up step keeps failing", async () => {
+    process.env.ADMIN_EMAILS = "founder@example.com";
+    const lead = await addLead();
+    checkoutPages = [[checkout("cs_1", lead.id)]];
+    portalFailure = new Error("database blip");
+    const founderEmails = () => delivered.filter((email) => email.to.includes("founder@example.com")).length;
+
+    await syncPayments();
+    const afterFirst = founderEmails();
+    await database.update(schema.businesses).set({ updatedAt: longAgo() }).where(eq(schema.businesses.id, lead.id));
+    await syncPayments();
+
+    assert.equal(afterFirst, 2);
+    assert.equal(founderEmails(), afterFirst);
+  });
+
+  it("leaves a client who opts out after paying opted out", async () => {
+    const lead = await addLead();
+    checkoutPages = [[checkout("cs_1", lead.id)]];
+    await syncPayments();
+    await database.update(schema.businesses).set({ stage: "opted_out", updatedAt: longAgo() }).where(eq(schema.businesses.id, lead.id));
+    await database.delete(schema.messages);
+    await syncPayments();
+
+    assert.equal((await leadNow(lead.id)).stage, "opted_out");
+  });
+
+  it("tells the founders that a cancelled client paid again, not that they have two plans", async () => {
+    const lead = await addLead({ paidAt: new Date(), cancelledAt: new Date(), stage: "live", stripeSubscriptionId: "sub_1", stripeCustomerId: "cus_1" });
+    checkoutPages = [[checkout("cs_link", lead.id, { customer: "cus_link", subscription: subscribed({ id: "sub_2", customer: "cus_link" }) })]];
+    await syncPayments();
+
+    const headlines = (await flagsOn(lead.id)).map((card) => card.headline);
+    assert.ok(headlines.some((headline) => /paid again after cancelling/.test(headline)));
+    assert.ok(headlines.every((headline) => !/two plans/.test(headline)));
+  });
+});
+
 describe("monthly income", () => {
   it("takes discounts off and counts past the first page", async () => {
     const plan = (id: string, discount: number) => ({

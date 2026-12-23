@@ -16,6 +16,7 @@ const SECOND_PLAN_KEY = "alert.second-plan";
 const UNPAID_KEY = "alert.payment-unpaid";
 const UNMATCHED_KEY = "alert.payment-unmatched";
 const UNRECORDED_KEY = "alert.payment-unrecorded";
+const STEP_FAILED_KEY = "alert.paid-step-failed";
 
 type Client = Pick<Business, "id" | "businessName" | "slug">;
 
@@ -59,8 +60,9 @@ const STEP_FIX: Record<string, string> = {
   "welcome email": "Check that hello@defect.tech is connected in Settings > Connections. The next sync sends the email again.",
 };
 
+/** The sync retries a failing step every half hour, so the founders hear of each client's step once. */
 export function flagPaidStepFailed(client: Client, step: string, error: Error) {
-  return safely(`a failed ${step}`, () =>
+  return onceEach(STEP_FAILED_KEY, [`${client.id}:${step}`], String, () =>
     tellFounders(client, {
       headline: `${nameOf(client)} paid, but their ${step} didn't go through`,
       needs: "fix",
@@ -109,6 +111,18 @@ export function flagSecondPlan(client: Client & { subscriptionId?: string | null
       ask: "Cancel the newer plan in Stripe and refund its charge.",
       topic: "other",
       details: `${client.businessName} has two running plans in Stripe. The one on record is ${first}, and the other is ${subscriptionId}.`,
+    }),
+  );
+}
+
+export function flagPaidAgain(client: Client, subscriptionId: string) {
+  return onceEach(SECOND_PLAN_KEY, [subscriptionId], String, () =>
+    tellFounders(client, {
+      headline: `${nameOf(client)} paid again after cancelling`,
+      needs: "fix",
+      ask: "Check their plans in Stripe and keep their site up.",
+      topic: "billing",
+      details: `${client.businessName} cancelled, then started a new plan (${subscriptionId}) through a payment link. Their record still shows the cancelled plan.`,
     }),
   );
 }

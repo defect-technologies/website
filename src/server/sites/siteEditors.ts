@@ -1,9 +1,9 @@
 import "server-only";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { record } from "../activity";
 import { db } from "../db/client";
-import { clientSiteEditors, clientSites, type ClientSite, type ClientSiteEditor } from "../db/schema";
+import { activity, clientSiteEditors, clientSites, type ClientSite, type ClientSiteEditor } from "../db/schema";
 import { emailReady, sendPlainEmail } from "../editor/linkSender";
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
@@ -84,12 +84,28 @@ export type EditorAddResult = EditorAdded | "invalid";
 
 const PORTAL_SIGN_IN_URL = "https://defect.tech/portal/sign-in";
 
+const EDITOR_EMAILED = "emailed a new editor";
+const EDITOR_EMAIL_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+async function emailedLately(detail: string) {
+  const since = new Date(Date.now() - EDITOR_EMAIL_INTERVAL_MS);
+  const [entry] = await (await db())
+    .select({ id: activity.id })
+    .from(activity)
+    .where(and(eq(activity.action, EDITOR_EMAILED), eq(activity.detail, detail), gte(activity.at, since)))
+    .limit(1);
+  return Boolean(entry);
+}
+
+/** Removing and adding an address again sends nothing more that day, because these emails share the sign-in links' daily quota. */
 async function emailNewEditor(site: EditedSite, email: string, addedBy: string) {
-  if (!emailReady()) return;
+  const emailed = `${email} about ${site.url}`;
+  if (!emailReady() || (await emailedLately(emailed))) return;
   const host = new URL(site.url).host;
   const text = [`Hi,`, `${addedBy} added you as an editor of ${host}.`, `Sign in with this email address at ${PORTAL_SIGN_IN_URL}`, `Defect Technologies`].join("\n\n");
   try {
     await sendPlainEmail({ to: email, subject: `You can now edit ${host}`, text });
+    await record(addedBy, EDITOR_EMAILED, { businessId: site.businessId, detail: emailed });
   } catch (error) {
     await record(addedBy, "editor email failed", { businessId: site.businessId, detail: `${email}: ${(error as Error).message}` });
   }
