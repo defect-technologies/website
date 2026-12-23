@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { LADDER, STEP_LABEL, stepSlug, type LadderStep } from "@/lib/ladder";
-import { MOST_SEARCHES_PER_NIGHT, nextSearches } from "@/lib/research";
+import { MOST_SEARCHES_PER_NIGHT, nextSearches, SEARCH_AGAIN_AFTER_DAYS } from "@/lib/research";
 import { devShortcutsEnabled } from "@/server/env";
 import { boardsToChoose } from "@/server/boards/store";
 import { claimNames } from "@/server/designers/claims";
@@ -63,6 +63,7 @@ export default async function Automation() {
   const [all, research, day, critics, tallies, checks, outreach, waiting, arms, clearable, { now }] = await Promise.all([workers(), researchSettings(), runnerDay(), criticSettings(), kindTallies(), spotCheckSettings(), outreachSettingsOnce(), businessesWithWaitingDesigns(), funnelByArm(), clearableDesigns(), runnerStatus()]);
   const runner = day.settings;
   const tonight = research.enabled ? nextSearches(research) : [];
+  const allResting = research.enabled && research.niches.length > 0 && research.areas.length > 0 && tonight.length === 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -71,6 +72,7 @@ export default async function Automation() {
         <SettingNumber name="search.searchesPerNight" label="Searches each night" value={research.searchesPerNight} min={1} max={MOST_SEARCHES_PER_NIGHT} />
         <SettingText name="search.niches" label={`Niches, ${research.niches.length} in the list, one on each line`} value={research.niches.join("\n")} rows={4} placeholder={"auto repair\ntattoo studio"} />
         <SettingText name="search.areas" label={`Areas, ${research.areas.length} in the list, one on each line`} value={research.areas.join("\n")} rows={3} placeholder={"Pasadena, CA\nGlendale, CA"} />
+        {allResting && <p className="text-warn flex min-h-12 items-center text-sm text-pretty">Every niche and area was searched in the last {SEARCH_AGAIN_AFTER_DAYS} days. Add one to search tonight.</p>}
         {tonight.length > 0 && (
           <Fold title={`The next ${tonight.length} searches`}>
             <ul className="text-ink-soft flex flex-col gap-1 text-sm">

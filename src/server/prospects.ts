@@ -6,6 +6,7 @@ import { blockedContacts } from "./leads/businesses";
 import { contactKeys, isBlocked } from "./leads/contactKeys";
 import { businesses, doNotContact, prospects, type Prospect } from "./db/schema";
 import { domainOf } from "./mail/mime";
+import { SHARED_WEBSITE_HOSTS, websiteKey } from "@/lib/ownedDomain";
 
 const text = (max: number) => z.string().trim().max(max).catch("").default("");
 const links = z.array(z.string().trim().max(500)).max(50).catch([]).default([]);
@@ -47,11 +48,11 @@ export type ProspectInput = z.infer<typeof ProspectInput>;
 
 export const ProspectBatch = z.object({ prospects: z.array(z.unknown()).min(1).max(200) });
 
-/** Who a row is: its place ID when Google found it, else its website's domain. */
+/** Who a row is: its place ID when Google found it, else its website (see websiteKey). */
 export function prospectKey(input: Pick<ProspectInput, "place_id" | "website">): string | null {
   if (input.place_id) return `place:${input.place_id}`;
-  const domain = domainOf(input.website);
-  return domain ? `site:${domain}` : null;
+  const website = websiteKey(input.website);
+  return website ? `site:${website}` : null;
 }
 
 function toRow(input: ProspectInput, key: string, now: Date): typeof prospects.$inferInsert {
@@ -135,14 +136,23 @@ export async function upsertProspects(inputs: ProspectInput[]): Promise<{ saved:
   return { saved: rows.length, skipped: inputs.length - rows.length, linked: await linkProspectsToLeads() };
 }
 
-/** Points prospects at the lead made from them, by place ID or website domain. Returns how many were linked. */
+const sharedHosts = sql.join(
+  [...SHARED_WEBSITE_HOSTS].map((host) => sql`${host}`),
+  sql`, `,
+);
+
+/**
+ * Points prospects at the lead made from them, by place ID or website domain. A shared site's domain names nobody, so
+ * there only the very same address links. Returns how many were linked.
+ */
 export async function linkProspectsToLeads(): Promise<number> {
   const linked = await (await db()).execute(sql`
     update prospects set business_id = businesses.id
     from businesses
     where prospects.business_id is null and (
       (prospects.place_id is not null and prospects.place_id = businesses.place_id)
-      or (prospects.domain <> '' and prospects.domain = lower(regexp_replace(regexp_replace(businesses.website, '^[a-z]+://(www\\.)?', '', 'i'), '[/:?#].*$', '')))
+      or (prospects.domain <> '' and prospects.domain = lower(regexp_replace(regexp_replace(businesses.website, '^[a-z]+://(www\\.)?', '', 'i'), '[/:?#].*$', ''))
+        and (prospects.domain not in (${sharedHosts}) or prospects.website = businesses.website))
     )
     returning prospects.id`);
   const rows = (linked as unknown as { rows?: unknown[] }).rows ?? (linked as unknown as unknown[]);

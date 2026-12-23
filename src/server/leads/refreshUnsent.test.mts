@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { after, beforeEach, mock, test } from "node:test";
+import { eq } from "drizzle-orm";
+import { startEmptyTestDatabase } from "../emptyTestDatabase";
+
+mock.module("server-only", { namedExports: {} });
+process.env.AUTH_SECRET ??= "test-only-auth-secret-test-only-auth-secret";
+process.env.ENGINE_TOKEN = "engine-test-token";
+
+const closeDatabase = await startEmptyTestDatabase();
+const { refreshUnsentLeads } = await import("./refreshUnsent");
+const { ProspectInput } = await import("../prospects");
+const route = await import("@/app/api/engine/prospects/route");
+const { db } = await import("../db/client");
+const { businesses, prospects } = await import("../db/schema");
+after(closeDatabase);
+
+const stored = {
+  slug: "shop",
+  linkCode: "abc123",
+  businessName: "Sunrise Bakery",
+  website: "https://sunrise.example",
+  placeId: "place-1",
+  email: "hello@agency.example",
+  outdatedSignals: "old-copyright,no-viewport",
+  emailProblem: "your site still says © 2019",
+  problemSummary: "old summary",
+};
+const audit = (given: Record<string, unknown> = {}) =>
+  ProspectInput.parse({
+    place_id: "place-1",
+    website: "https://sunrise.example",
+    reachable: true,
+    signals: ["no-viewport"],
+    problem_summary: "cut off on phones",
+    lead_type: "email-ready",
+    email: "owner@sunrise.example",
+    emails: ["owner@sunrise.example"],
+    audit: { rejected_emails: ["Hello@Agency.example"] },
+    ...given,
+  });
+
+async function lead(given: Partial<typeof businesses.$inferInsert> = {}) {
+  await (await db()).insert(businesses).values({ ...stored, ...given });
+}
+const saved = async () => (await (await db()).select().from(businesses).where(eq(businesses.slug, "shop")))[0];
+
+beforeEach(async () => {
+  await (await db()).delete(prospects);
+  await (await db()).delete(businesses);
+});
+
+test("a fresh audit replaces the old claims and the agency's address", async () => {
+  await lead();
+  assert.equal(await refreshUnsentLeads([audit()]), 1);
+  const after = await saved();
+  assert.equal(after.email, "owner@sunrise.example");
+  assert.equal(after.problemSummary, "cut off on phones");
+  assert.equal(after.outdatedSignals, "no-viewport");
+  assert.equal(after.emailProblem, "");
+});
+
+test("an address a person typed is kept, and a problem line whose signals all remain stays", async () => {
+  await lead({ email: "typed@sunrise.example", outdatedSignals: "no-viewport" });
+  await refreshUnsentLeads([audit()]);
+  const after = await saved();
+  assert.equal(after.email, "typed@sunrise.example");
+  assert.equal(after.emailProblem, stored.emailProblem);
+});
+
+test("a chain loses its address, so nothing can send", async () => {
+  await lead();
+  await refreshUnsentLeads([audit({ lead_type: "chain" })]);
+  assert.equal((await saved()).email, "");
+});
+
+test("an emailed, requested or opted-out lead is left alone, and so is an unreachable site's", async () => {
+  for (const given of [{ firstSentAt: new Date() }, { paidAt: new Date() }, { source: "request" as const }, { stage: "opted_out" as const }, {}]) {
+    await (await db()).delete(businesses);
+    await lead(given);
+    const inputs = Object.keys(given).length ? [audit()] : [audit({ reachable: false })];
+    assert.equal(await refreshUnsentLeads(inputs), 0, JSON.stringify(given));
+    assert.equal((await saved()).problemSummary, "old summary");
+  }
+});
+
+const authorized = { authorization: "Bearer engine-test-token" };
+
+test("the engine route says how many leads it refreshed and lists the unsent ones", async () => {
+  await lead({ placeId: null });
+  const listed = await route.GET(new Request("https://defect.tech/api/engine/prospects?unsentLeads=1", { headers: authorized }));
+  assert.deepEqual(await listed.json(), { leads: [{ place_id: "", website: "https://sunrise.example" }] });
+  const posted = await route.POST(new Request("https://defect.tech/api/engine/prospects", { method: "POST", headers: authorized, body: JSON.stringify({ prospects: [audit()] }) }));
+  assert.equal((await posted.json()).refreshed, 1);
+});

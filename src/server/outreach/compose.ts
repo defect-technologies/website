@@ -6,6 +6,7 @@ import { replySubject } from "@/lib/emailLinks";
 import type { Business } from "../db/schema";
 import { env } from "../env";
 import { isBlocked } from "../leads/contactKeys";
+import { EMAILED_FOR_ANOTHER, emailedForAnother, type EmailedAddresses } from "./emailed";
 
 /** first and follow_up are cold email; requested goes to a business that asked us, from hello@defect.tech. */
 export type EmailKind = "first" | "follow_up" | "requested";
@@ -13,8 +14,11 @@ export type EmailKind = "first" | "follow_up" | "requested";
 /** The email thread a business asked us in, so the request email answers it there. */
 export type RequestThread = { threadId: string | null; headerMessageId: string; subject: string };
 
-export function previewLink(business: Business) {
-  return new URL(`/p/${business.linkCode}`, env.siteUrl()).toString();
+/** Cold email links to its own host (OUTREACH_URL), so those links stay off defect.tech. */
+export const linkBaseFor = (kind: EmailKind) => (kind === "requested" ? env.siteUrl() : env.outreachUrl());
+
+export function previewLink(business: Business, base = env.siteUrl()) {
+  return new URL(`/p/${business.linkCode}`, base).toString();
 }
 
 /** Where an owner who wants to go ahead learns how it works and signs up: the video, what's included and checkout. */
@@ -27,12 +31,12 @@ export function welcomeLink(business: Business) {
   return new URL(`/welcome/${business.linkCode}`, env.siteUrl()).toString();
 }
 
-export function templateValues(business: Business, settings: OutreachSettings, problem = business.emailProblem): TemplateValues {
+export function templateValues(business: Business, settings: OutreachSettings, problem = business.emailProblem, kind: EmailKind = "first"): TemplateValues {
   return {
     first_name: business.ownerFirstName || "there",
     business: business.businessName,
     problem: asClause(problem || business.problemSummary),
-    link: previewLink(business),
+    link: previewLink(business, linkBaseFor(kind)),
     price: business.priceArm ? String(business.priceArm) : "{price}",
     offer: offerSentence(business.priceArm),
     builders: buildersPhrase(business.platform),
@@ -53,20 +57,20 @@ export const templateFor = (kind: EmailKind, settings: OutreachSettings) => TEMP
 export const firstKindFor = (business: Pick<Business, "source">): EmailKind => (business.source === "request" ? "requested" : "first");
 
 export function composeBody(kind: EmailKind, business: Business, settings: OutreachSettings, problem?: string) {
-  return fillTemplate(templateFor(kind, settings), templateValues(business, settings, problem));
+  return fillTemplate(templateFor(kind, settings), templateValues(business, settings, problem, kind));
 }
 
 export function composeSubject(kind: EmailKind, business: Business, settings: OutreachSettings, firstSubject = "", thread: RequestThread | null = null) {
   if (kind === "follow_up" && firstSubject) return replySubject(firstSubject);
-  if (kind === "requested") return thread?.subject ? replySubject(thread.subject) : fillTemplate(settings.requestSubject, templateValues(business, settings));
-  return fillTemplate(settings.subject, templateValues(business, settings));
+  if (kind === "requested") return thread?.subject ? replySubject(thread.subject) : fillTemplate(settings.requestSubject, templateValues(business, settings, undefined, kind));
+  return fillTemplate(settings.subject, templateValues(business, settings, undefined, kind));
 }
 
 /**
- * Who can't be emailed (opted-out addresses and domains), and the connected inboxes a cold email could go out from
- * (null on a laptop with no inbox, where mail is only recorded).
+ * Who can't be emailed (opted-out addresses and domains), who was emailed already, and the connected inboxes a cold email
+ * could go out from (null on a laptop with no inbox, where mail is only recorded).
  */
-export type SendContext = { blocked: Set<string>; mailboxes: ColdMailbox[] | null };
+export type SendContext = { blocked: Set<string>; emailed: EmailedAddresses; mailboxes: ColdMailbox[] | null };
 
 /** fixedByEditing marks what the founder covers by writing the email themselves: the address and the problem line. */
 type Check = { failed: (b: Business, s: OutreachSettings, context: SendContext) => boolean; fix: string; coldOnly?: boolean; fixedByEditing?: boolean };
@@ -76,6 +80,7 @@ const CHECKS: Check[] = [
   { failed: (b) => !b.email, fix: "Add an email address for this business.", fixedByEditing: true },
   { failed: (b, _s, { blocked }) => isBlocked(blocked, b), fix: "This business opted out, so it can't be emailed." },
   { failed: (b) => Boolean(b.bouncedEmail) && b.email.toLowerCase() === b.bouncedEmail, fix: "This address bounced. Change the email address first." },
+  { failed: (b, _s, { emailed }) => emailedForAnother(b.email, b, emailed), fix: `This address ${EMAILED_FOR_ANOTHER}`, coldOnly: true },
   { failed: (b) => !b.previewUrl, fix: "Build and deploy the preview first." },
   { failed: (b) => Boolean(b.previewGoneAt), fix: "This preview is gone from Vercel. Rebuild it, and the email can go out once the new one is built." },
   { failed: (b) => !b.priceArm, fix: "Pick $59 or $79 for this lead." },

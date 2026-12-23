@@ -13,6 +13,7 @@ import PlanCheckout from "@/components/welcome/PlanCheckout";
 import SectionHeading from "@/components/welcome/SectionHeading";
 import SignUpSteps from "@/components/welcome/SignUpSteps";
 import SitePreviewFrame from "@/components/welcome/SitePreviewFrame";
+import WelcomeOpened from "@/components/welcome/WelcomeOpened";
 import PreviewRebuilding from "@/components/welcome/PreviewRebuilding";
 import SignedUpCard from "@/components/welcome/SignedUpCard";
 import WelcomeVideo from "@/components/welcome/WelcomeVideo";
@@ -98,6 +99,7 @@ export default async function WelcomePage({ params }: Props) {
   return (
     <>
       <SiteNav page="welcome" />
+      <WelcomeOpened code={code} />
       <main>
         <Hero business={business} price={price} />
         {WELCOME_VIDEO && (

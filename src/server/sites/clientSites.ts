@@ -72,6 +72,9 @@ export type SiteWithProject = {
   businessName: string | null;
   vercelProjectId: string | null;
   reportStoppedAt: Date | null;
+  launchedAt: Date | null;
+  cancelledAt: Date | null;
+  planEndsAt: Date | null;
 };
 
 export async function sitesWithProjects(): Promise<SiteWithProject[]> {
@@ -85,6 +88,9 @@ export async function sitesWithProjects(): Promise<SiteWithProject[]> {
       businessName: businesses.businessName,
       vercelProjectId: businesses.vercelProjectId,
       reportStoppedAt: businesses.reportStoppedAt,
+      launchedAt: businesses.launchedAt,
+      cancelledAt: businesses.cancelledAt,
+      planEndsAt: businesses.planEndsAt,
     })
     .from(clientSites)
     .leftJoin(businesses, eq(clientSites.businessId, businesses.id))

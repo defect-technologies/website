@@ -1,4 +1,5 @@
 import "server-only";
+import { withScheme } from "@/lib/webAddress";
 
 function optional(name: string): string {
   return process.env[name]?.trim() ?? "";
@@ -29,6 +30,8 @@ export const env = {
   databaseUrl: () => optional("DATABASE_URL"),
   authSecret: () => required("AUTH_SECRET"),
   siteUrl,
+  /** The host cold email links to, apart from defect.tech. Unset, they stay on SITE_URL. */
+  outreachUrl: () => withScheme(optional("OUTREACH_URL")) || siteUrl(),
   founderEmails: () =>
     optional("ADMIN_EMAILS")
       .split(",")

@@ -63,13 +63,13 @@ export function InsightCards({ items }: { items: Insight[] }) {
 }
 
 /** The number owners care about most, with how it breaks down beneath it. */
-export function ReachedYou({ analytics, days }: { analytics: SiteAnalytics; days: RangeDays }) {
+export function ButtonTaps({ analytics, days }: { analytics: SiteAnalytics; days: RangeDays }) {
   const total = totalActions(analytics);
   return (
-    <section aria-labelledby="reached-you" className="flex flex-col gap-3">
+    <section aria-labelledby="button-taps" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h2 id="reached-you" className="text-lg font-semibold">
-          People who reached you
+        <h2 id="button-taps" className="text-lg font-semibold">
+          Taps on your buttons
         </h2>
         <ComparedWith days={days} />
       </div>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ownedDomainOf } from "./ownedDomain";
+import { ownedDomainOf, websiteKey } from "./ownedDomain";
 
 test("a business's own domain is theirs to launch on", () => {
   assert.equal(ownedDomainOf({ website: "https://www.joesplumbing.com/home" }), "joesplumbing.com");
@@ -30,4 +30,14 @@ test("an address a site builder or link page hands out is not the owner's", () =
 test("no website is no domain", () => {
   assert.equal(ownedDomainOf({ website: "" }), null);
   assert.equal(ownedDomainOf({ website: "http://192.168.1.1" }), null);
+});
+
+test("a page on a shared site is told apart by its path", () => {
+  assert.equal(websiteKey("https://www.facebook.com/JoesBakery/"), "facebook.com/joesbakery");
+  assert.equal(websiteKey("sites.google.com/view/a"), "sites.google.com/view/a");
+  assert.notEqual(websiteKey("https://sites.google.com/view/a"), websiteKey("https://sites.google.com/view/b"));
+  assert.equal(websiteKey("https://facebook.com/profile.php?id=42&ref=x"), "facebook.com/profile.php?id=42");
+  assert.equal(websiteKey("https://facebook.com/"), "");
+  assert.equal(websiteKey("https://www.joesbakery.com/menu"), "joesbakery.com");
+  assert.equal(websiteKey(""), "");
 });

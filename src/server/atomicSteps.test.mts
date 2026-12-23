@@ -62,7 +62,7 @@ mock.module("./integrations/webAnalytics", {
   },
 });
 mock.module("@/lib/siteAnalytics", { namedExports: { totalActions: () => ({ now: 1, before: 0 }) } });
-mock.module("@/lib/monthlyReport", { namedExports: { plural: () => "1 person", reportBody: () => "Hello" } });
+mock.module("@/lib/monthlyReport", { namedExports: { reportSubject: () => "Your website", reportBody: () => "Hello" } });
 
 async function newRequest(fields: Record<string, unknown> = {}) {
   const { db } = await import("./db/client");
