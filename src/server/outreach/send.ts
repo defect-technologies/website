@@ -17,7 +17,9 @@ import { requestThreads } from "../inbound/threads";
 import { STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
 import { outreachSettings } from "../settings";
 import { sendRefusal } from "@/lib/previewLiveness";
-import { blockers, composeBody, composeSubject, type EmailKind, type RequestThread } from "./compose";
+import { blockers, composeBody, composeSubject, type EmailKind, type RequestThread, type SendContext } from "./compose";
+import { EMAILED_FOR_ANOTHER, emailedAddresses, emailedForAnother } from "./emailed";
+import { undeliverableReason } from "./mailCheck";
 import { PACIFIC_MIDNIGHT } from "./pacificDay";
 import { sentToday } from "./queue";
 
@@ -82,9 +84,13 @@ async function firstSubject(business: Business) {
 
 type Prepared = { business: Business; recipients: Recipients; subject: string; body: string; thread: RequestThread | null };
 
-function optedOutRecipient(edits: EmailEdits | undefined, blocked: Set<string>) {
-  const address = edits && everyone(edits).find((email) => isBlocked(blocked, { email }));
-  return address ? `${address} opted out, so it can't be emailed.` : null;
+/** Why one of the addresses a founder typed can't get this email: every To, CC and BCC is checked. */
+function refusedRecipient(kind: EmailKind, lead: Business, edits: EmailEdits | undefined, { blocked, emailed }: SendContext) {
+  if (!edits) return null;
+  const optedOut = everyone(edits).find((email) => isBlocked(blocked, { email }));
+  if (optedOut) return `${optedOut} opted out, so it can't be emailed.`;
+  const repeated = isCold(kind) ? everyone(edits).find((email) => emailedForAnother(email, lead, emailed)) : undefined;
+  return repeated ? `${repeated} ${EMAILED_FOR_ANOTHER}` : null;
 }
 
 const dailyLimitReached = (limit: number) => `You've sent today's ${limit}. Raise the limit in Settings > Automation, or send tomorrow.`;
@@ -94,21 +100,31 @@ async function previewRefusal(business: Business): Promise<string | null> {
   return sendRefusal(business.previewUrl, await checkLeadPreview(business, PREVIEW_CHECKER));
 }
 
+const recipientsOf = (business: Business, edits?: EmailEdits): Recipients =>
+  edits ? { to: edits.to, cc: edits.cc, bcc: edits.bcc } : { to: [business.email], cc: [], bcc: [] };
+
+/** What is asked over the network just before an email goes: can each address get it, and is the preview still up? */
+async function unreachableReason(business: Business, recipients: Recipients, { mailboxes }: SendContext): Promise<string | null> {
+  const undeliverable = mailboxes ? await undeliverableReason(everyone(recipients)) : null;
+  return undeliverable ?? (await previewRefusal(business));
+}
+
 async function prepare(kind: EmailKind, id: string, problem?: string, edits?: EmailEdits): Promise<Prepared | string> {
-  const [stored, settings, blocked, sent, mailboxes] = await Promise.all([businessById(id), outreachSettings(), blockedContacts(), sentToday(), coldMailboxes()]);
+  const [stored, settings, blocked, emailed, sent, mailboxes] = await Promise.all([businessById(id), outreachSettings(), blockedContacts(), emailedAddresses(), sentToday(), coldMailboxes()]);
   if (!stored) return "That business no longer exists.";
   if (isCold(kind) && sent >= settings.dailyLimit) return dailyLimitReached(settings.dailyLimit);
-  const optedOut = optedOutRecipient(edits, blocked);
-  if (optedOut) return optedOut;
+  const context = { blocked, emailed, mailboxes };
+  const refused = refusedRecipient(kind, stored, edits, context);
+  if (refused) return refused;
   const business = edits ? { ...stored, email: edits.to[0] } : stored;
   const body = edits?.body ?? composeBody(kind, business, settings, problem);
-  const problems = blockers(business, settings, { blocked, mailboxes }, body, { kind, edited: Boolean(edits) });
+  const problems = blockers(business, settings, context, body, { kind, edited: Boolean(edits) });
   if (problems.length > 0) return problems[0];
-  const unreachable = await previewRefusal(business);
+  const recipients = recipientsOf(business, edits);
+  const unreachable = await unreachableReason(business, recipients, context);
   if (unreachable) return unreachable;
   const thread = kind === "requested" ? ((await requestThreads([business.id])).get(business.id) ?? null) : null;
   const subject = edits?.subject ?? composeSubject(kind, business, settings, await firstSubject(business), thread);
-  const recipients = edits ? { to: edits.to, cc: edits.cc, bcc: edits.bcc } : { to: [business.email], cc: [], bcc: [] };
   return { business, recipients, subject, body, thread };
 }
 

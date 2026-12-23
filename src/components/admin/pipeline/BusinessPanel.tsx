@@ -11,7 +11,7 @@ import { domainOf } from "@/server/mail/mime";
 import { connectedMailboxes } from "@/server/mail/outbox";
 import { replyPlan } from "@/server/mail/route";
 import { markThreadRead } from "@/server/mail/threads";
-import { previewLink } from "@/server/outreach/compose";
+import { firstKindFor, linkBaseFor, previewLink } from "@/server/outreach/compose";
 import type { outreachQueue, QueueItem } from "@/server/outreach/queue";
 import { isUnconfirmedSend } from "@/server/outreach/send";
 import type { PipelineRow } from "@/server/pipeline";
@@ -67,7 +67,7 @@ function facts(business: Business): [string, ReactNode][] {
     ["Website", business.website ? <ExternalLink href={business.website}>{business.website.replace(/^https?:\/\//, "")}</ExternalLink> : "None"],
     ["Price", business.priceArm ? `$${business.priceArm} a month` : "Not set"],
     ...originRows(business),
-    ["Link in emails", <span key="link" className="font-mono text-sm break-all">{previewLink(business)}</span>],
+    ["Link in emails", <span key="link" className="font-mono text-sm break-all">{previewLink(business, linkBaseFor(firstKindFor(business)))}</span>],
   ];
   if (business.clickCount > 0) rows.push(["Opens", <span key="opens">{business.clickCount}, first <When date={business.clickedAt} /></span>]);
   if (business.placeId) rows.push(["Google Maps", <ExternalLink key="maps" href={`https://www.google.com/maps/place/?q=place_id:${business.placeId}`}>Open</ExternalLink>]);

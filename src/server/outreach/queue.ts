@@ -8,6 +8,7 @@ import { blockedContacts } from "../leads/businesses";
 import { coldMailboxes } from "../mail/outbox";
 import { outreachSettings } from "../settings";
 import { requestThreads } from "../inbound/threads";
+import { emailedAddresses } from "./emailed";
 import { PACIFIC_MIDNIGHT } from "./pacificDay";
 import { blockers, composeBody, failingChecks, composeSubject, firstKindFor, templateFor, templateValues, type EmailKind, type RequestThread, type SendContext } from "./compose";
 
@@ -83,7 +84,7 @@ function toItem(kind: EmailKind, business: Business, { settings, send, firstSubj
     subject: composeSubject(kind, business, settings, firstSubject, thread),
     body,
     template: templateFor(kind, settings),
-    values: templateValues(business, settings),
+    values: templateValues(business, settings, undefined, kind),
     blockers: blockers(business, settings, send, body, { kind }),
     editBlockers: failingChecks(business, settings, send, { kind, edited: true }),
   };
@@ -91,8 +92,8 @@ function toItem(kind: EmailKind, business: Business, { settings, send, firstSubj
 
 export async function outreachQueue() {
   const settings = await outreachSettings();
-  const [ready, due, blocked, sent, mailboxes] = await Promise.all([readyForFirstEmail(), dueForFollowUp(settings), blockedContacts(), sentToday(), coldMailboxes()]);
-  const send = { blocked, mailboxes };
+  const [ready, due, blocked, emailed, sent, mailboxes] = await Promise.all([readyForFirstEmail(), dueForFollowUp(settings), blockedContacts(), emailedAddresses(), sentToday(), coldMailboxes()]);
+  const send = { blocked, emailed, mailboxes };
   const requested = ready.filter((b) => firstKindFor(b) === "requested");
   const [subjects, threads] = await Promise.all([firstSubjects(due.map((b) => b.id)), requestThreads(requested.map((b) => b.id))]);
   return {

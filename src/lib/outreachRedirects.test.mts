@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as configModule from "../../next.config";
+
+const loaded = configModule.default as typeof configModule.default & { default?: typeof configModule.default };
+const nextConfig = loaded.default ?? loaded;
+
+async function redirectsWith(env: { OUTREACH_URL?: string; SITE_URL?: string }) {
+  const before = { OUTREACH_URL: process.env.OUTREACH_URL, SITE_URL: process.env.SITE_URL };
+  Object.assign(process.env, { OUTREACH_URL: "", SITE_URL: "", ...env });
+  const redirects = await nextConfig.redirects!();
+  Object.assign(process.env, { OUTREACH_URL: before.OUTREACH_URL ?? "", SITE_URL: before.SITE_URL ?? "" });
+  return redirects;
+}
+
+test("the cold-link host sends the main site's pages home and leaves the links alone", async () => {
+  const redirects = await redirectsWith({ OUTREACH_URL: "https://go.example.com", SITE_URL: "https://main.example" });
+  assert.deepEqual(redirects.map((rule) => rule.source), ["/", "/start", "/portal/:path*", "/admin/:path*", "/designer/:path*"]);
+  for (const rule of redirects) assert.deepEqual(rule.has, [{ type: "host", value: "go.example.com" }]);
+  assert.equal(redirects[2].destination, "https://main.example/portal/:path*");
+});
+
+test("unset, or on the site's own host, nothing is redirected", async () => {
+  assert.deepEqual(await redirectsWith({ SITE_URL: "https://main.example" }), []);
+  assert.deepEqual(await redirectsWith({ OUTREACH_URL: "https://main.example", SITE_URL: "https://main.example" }), []);
+});
