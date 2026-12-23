@@ -98,6 +98,7 @@ describe("syncMail", () => {
     await syncMail();
     const [lead] = await database.select().from(businesses).where(eq(businesses.id, businessId));
     assert.equal(lead.stage, "opted_out");
+    assert.ok(lead.repliedAt);
     const keys = (await database.select().from(schema.doNotContact)).map((row) => row.domain).sort();
     assert.deepEqual(keys, ["dana@gmail.com", "place:place-1", "shop.example"]);
   });

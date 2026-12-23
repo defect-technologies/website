@@ -116,7 +116,6 @@ export async function noteReply(business: Lead, email: IncomingEmail) {
   await updateBusiness(business.id, { lastContactAt: email.at });
   const reading = optOutReading(email.body);
   const wish = wishFor(business, reading);
-  if (wish === optOutByReply) return optOutByReply(business, email);
   await markReplied(business, email, reading);
   if (wish) return wish(business, email);
   await tellFounderSomeoneWrote(business, email, reading);

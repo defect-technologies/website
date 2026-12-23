@@ -16,6 +16,10 @@ const CASES: Record<string, string[]> = {
     "Don’t email me again",
     "opt out",
     "No thanks.",
+    "Thanks but no thanks",
+    "but no thanks",
+    "Please no thanks",
+    "No thanks please",
     "No, thank you",
     "Not Interested",
     "Please take me off your list and do not contact me again",
@@ -38,6 +42,13 @@ describe("optOutReading", () => {
       it(`reads ${JSON.stringify(body.slice(0, 50))} as ${reading}`, () => assert.equal(optOutReading(body), reading));
     }
   }
+
+  it("reads a very long reply quickly", () => {
+    const long = [`a${" ".repeat(200_000)}b`, "please ".repeat(50_000), "reply no thanks ".repeat(20_000)];
+    const started = performance.now();
+    for (const body of long) optOutReading(body);
+    assert.ok(performance.now() - started < 3000);
+  });
 
   it("reads only the sender's new words", () => {
     assert.equal(newTextOf("Yes\n\n-- \nDana\nRemove me"), "Yes");

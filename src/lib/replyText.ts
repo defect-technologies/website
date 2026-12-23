@@ -8,7 +8,7 @@ const QUOTE_STARTS: ((line: string, lines: string[], index: number) => boolean)[
   (line, lines, index) => /^from:/i.test(line) && lines.slice(index + 1, index + 4).some((next) => /^(sent|date):/i.test(next.trim())),
 ];
 
-const NOT_THEIR_WORDS = [/^>/, /^\[image:[^\]]*\]$/i, /^this is a sales email from defect/i, /reply ["“]?no thanks["”]?.*(won.t|will not) email/i];
+const NOT_THEIR_WORDS = [/^>/, /^\[image:[^\]]*\]$/i, /^this is a sales email from defect/i, /reply ["“]?no thanks["”]?.{0,80}(won.t|will not) email/i];
 
 export function newTextOf(body: string): string {
   const lines = body.replace(/\r\n/g, "\n").split("\n");
@@ -42,13 +42,17 @@ const PLEASANTRY = /^((hi|hello|hey|dear)( \S+){0,2}|((best|kind|warm) )?(regard
 /** Where their words are read for a mention: far enough for a reply, short of a long footer. */
 const MENTION_WINDOW = 600;
 
-const normalized = (text: string) => text.toLowerCase().replaceAll("’", "'").replace(/\bno, thank/g, "no thank");
+const normalized = (text: string) => text.toLowerCase().replaceAll("’", "'").replace(/[^\S\n]+/g, " ").replace(/\bno, thank/g, "no thank");
 
 const isRequest = (sentence: string) => REQUEST.test(sentence);
 
+/** Longer than any removal request with its politeness, so there is nothing to strip it down to. */
+const LONGEST_REQUEST = 200;
+
+/** Stops at the request itself, so "but no thanks" keeps the "thanks" that belongs to it. */
 function withoutFiller(sentence: string): string {
   let rest = sentence;
-  while (FILLER.test(rest)) rest = rest.replace(FILLER, "").trim();
+  while (rest.length <= LONGEST_REQUEST && !isRequest(rest) && FILLER.test(rest)) rest = rest.replace(FILLER, "").trim();
   return rest;
 }
 
@@ -65,7 +69,7 @@ function sentencesOf(text: string): string[] {
   return normalized(withoutSignedName(text))
     .split(/[.!?\n;,]+|\band\b/)
     .map((sentence) => sentence.trim())
-    .map((sentence) => (isRequest(sentence) ? sentence : withoutFiller(sentence)))
+    .map(withoutFiller)
     .filter((sentence) => sentence && !PLEASANTRY.test(sentence));
 }
 
