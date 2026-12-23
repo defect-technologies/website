@@ -1,8 +1,10 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { and, eq, gte, inArray, isNotNull, isNull, lt } from "drizzle-orm";
+import { CHARGING_STATUSES, planHasEnded } from "@/lib/cancellation";
 import { keptFor } from "@/lib/keptFor";
 import { record } from "../activity";
+import { welcomeBack } from "../clients/returningClient";
 import { db } from "../db/client";
 import { businesses, clientSites, messages, settings, type Business } from "../db/schema";
 import { env } from "../env";
@@ -98,11 +100,14 @@ export function stripeSummary() {
 }
 
 /** The plan's list price, so a promo code doesn't change what the client is on: $59/month or $708/year. */
-function planFor({ subscription, amount_total }: CheckoutSession) {
-  const item = typeof subscription === "object" ? subscription?.items?.data[0] : undefined;
+export function planLabel(item: PlanItem | undefined, totalCents: number | null) {
   if (item?.price.unit_amount != null && item.price.recurring) return `$${(item.price.unit_amount * (item.quantity ?? 1)) / 100}/${item.price.recurring.interval}`;
-  const dollars = (amount_total ?? 0) / 100;
+  const dollars = (totalCents ?? 0) / 100;
   return dollars >= 500 ? `$${dollars}/year` : `$${dollars}/month`;
+}
+
+function planFor({ subscription, amount_total }: CheckoutSession) {
+  return planLabel(typeof subscription === "object" ? subscription?.items?.data[0] : undefined, amount_total);
 }
 
 async function businessByPayerEmail(session: CheckoutSession, all: Business[]): Promise<Business | undefined> {
@@ -183,6 +188,19 @@ async function markPaid(session: CheckoutSession, business: Business) {
   await finishPaidFollowUps(business, payerEmail || business.ownerEmail);
 }
 
+const isCanceled = ({ subscription }: CheckoutSession) => typeof subscription === "object" && subscription?.status === "canceled";
+
+/** A checkout that started a charging plan after the client's last one ended: they signed up again. */
+function isComeback({ subscription }: CheckoutSession, client: Business): boolean {
+  if (!subscription || typeof subscription !== "object" || !planHasEnded(client)) return false;
+  return CHARGING_STATUSES.includes(subscription.status) && subscription.created * 1000 > client.planEndsAt!.getTime();
+}
+
+function comeBack(session: CheckoutSession, client: Business) {
+  const plan = { subscriptionId: subscriptionIdOf(session)!, customerId: session.customer!, label: planFor(session), startedAt: completedAt(session) };
+  return welcomeBack(client, plan, (session.customer_details?.email ?? "").toLowerCase());
+}
+
 async function recentlyPaidClients(): Promise<Business[]> {
   return (await db())
     .select()
@@ -206,6 +224,7 @@ async function recoverPaidFollowUps() {
   const [withPortal, withWelcome] = await Promise.all([idsWith(clientSites, ids), idsWith(messages, ids)]);
   const early = stagesBefore("paid");
   const unfinished = paid.filter((business) => {
+    if (planHasEnded(business)) return false;
     const needsPortal = Boolean(business.ownerEmail && business.previewUrl) && !withPortal.has(business.id);
     return needsPortal || early.includes(business.stage) || !withWelcome.has(business.id);
   });
@@ -232,7 +251,9 @@ const completedCheckoutsSince = (since: number) =>
 const moneyArrived = (session: CheckoutSession) => session.payment_status !== "unpaid";
 
 /** A payment link carries no lead ID and makes a new customer, so only its checkout ties that plan to the client. */
-function isSecondPlanFromPaymentLink({ subscription, customer }: CheckoutSession, client: Business) {
+function isSecondPlanFromPaymentLink(session: CheckoutSession, client: Business) {
+  const { subscription, customer } = session;
+  if (isCanceled(session)) return false;
   if (!subscription || typeof subscription !== "object" || subscription.id === client.stripeSubscriptionId) return false;
   return !subscription.metadata?.lead_id && customer !== client.stripeCustomerId;
 }
@@ -259,6 +280,7 @@ async function applyCheckout(session: CheckoutSession, all: () => Promise<Busine
     await markPaid(session, business);
     return "recorded";
   }
+  if (isComeback(session, business)) return (await comeBack(session, business)) ? "recorded" : "skipped";
   // A second plan made with this lead's ID or customer is found in the subscription list instead.
   if (isSecondPlanFromPaymentLink(session, business)) await flagPlanFromPaymentLink(business, subscriptionId);
   return "skipped";
@@ -297,7 +319,7 @@ export function syncPayments() {
 /** A checkout this lead completed that the sync hasn't recorded yet is recorded now. True when one was. */
 export async function recordEarlierPayment(business: Business): Promise<boolean> {
   const completed = await completedCheckoutsSince(Math.floor(Date.now() / 1000));
-  const earlier = completed.filter((session) => session.client_reference_id === business.id && subscriptionIdOf(session) && moneyArrived(session));
+  const earlier = completed.filter((session) => session.client_reference_id === business.id && subscriptionIdOf(session) && !isCanceled(session) && moneyArrived(session));
   for (const session of earlier) await recordCheckout(session, async () => [business]);
   return earlier.length > 0;
 }
@@ -356,8 +378,16 @@ export async function finishWelcomeCheckout(sessionId: string, business: Busines
   if (session.status !== "complete") return session.status;
   if (!subscriptionIdOf(session)) return "invalid";
   if (!moneyArrived(session)) return "unknown";
-  if (!business.paidAt) await markPaid(session, business).catch((error) => console.error("[welcome] Payment not recorded yet", business.slug, error));
+  // After a plan has ended, the checkout that started it says nothing about today.
+  if (planHasEnded(business) && !isComeback(session, business)) return "expired";
+  await recordReturn(session, business).catch((error) => console.error("[welcome] Payment not recorded yet", business.slug, error));
   return "complete";
+}
+
+/** Records the checkout an owner has just come back from, without waiting for the sync. */
+async function recordReturn(session: CheckoutSession, business: Business) {
+  if (!business.paidAt) await markPaid(session, business);
+  else if (planHasEnded(business)) await comeBack(session, business);
 }
 
 const IDEMPOTENCY_WINDOW_MS = 60_000;

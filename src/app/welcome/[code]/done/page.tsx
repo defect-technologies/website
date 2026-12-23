@@ -8,6 +8,7 @@ import SiteNav from "@/components/SiteNav";
 import ConfirmingPayment from "@/components/welcome/ConfirmingPayment";
 import SectionHeading from "@/components/welcome/SectionHeading";
 import SignUpSteps from "@/components/welcome/SignUpSteps";
+import { hasRunningPlan } from "@/lib/cancellation";
 import { SIGNED_UP } from "@/content/headlines";
 import { afterSignUp } from "@/content/welcome";
 import { freeLaunchAddress, launchDomainOf } from "@/server/integrations/domain";
@@ -64,7 +65,7 @@ export default async function SignedUpPage({ params, searchParams }: Props) {
   if (!business) notFound();
   const status = await finishWelcomeCheckout(sessionId, business);
   const verified = status === "complete";
-  const signedUp = verified || Boolean(business.paidAt);
+  const signedUp = verified || hasRunningPlan(business);
   if (!signedUp && status !== "unknown") redirect(`/welcome/${code}#checkout`);
   // Read again after a verified checkout: recording it is what saves the email they paid with.
   const current = verified ? ((await businessByLinkCode(code)) ?? business) : business;

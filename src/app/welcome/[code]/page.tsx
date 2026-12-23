@@ -15,10 +15,11 @@ import SignUpSteps from "@/components/welcome/SignUpSteps";
 import SitePreviewFrame from "@/components/welcome/SitePreviewFrame";
 import WelcomeOpened from "@/components/welcome/WelcomeOpened";
 import PreviewRebuilding from "@/components/welcome/PreviewRebuilding";
-import SignedUpCard from "@/components/welcome/SignedUpCard";
+import SignedUpClient from "@/components/welcome/SignedUpClient";
 import WelcomeVideo from "@/components/welcome/WelcomeVideo";
 import { WELCOME } from "@/content/headlines";
 import { afterSignUp, WELCOME_VIDEO } from "@/content/welcome";
+import { hasRunningPlan } from "@/lib/cancellation";
 import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
 import type { Business } from "@/server/db/schema";
 import { env } from "@/server/env";
@@ -79,7 +80,6 @@ function PriceSummary({ price }: { price: number }) {
 
 function CheckoutArea({ business, code }: { business: Business; code: string }) {
   const publishableKey = env.stripePublishableKey();
-  if (business.paidAt) return <SignedUpCard />;
   if (!publishableKey) {
     return (
       <Notice tone="warn">
@@ -94,6 +94,7 @@ export default async function WelcomePage({ params }: Props) {
   const { code } = await params;
   const business = await leadForCode(code);
   if (!business || !(business.previewUrl || business.previewGoneAt)) notFound();
+  if (hasRunningPlan(business)) return <SignedUpClient business={business} />;
   if (await goneForVisitor(business)) return <PreviewRebuilding businessName={business.businessName} />;
   const price = monthlyPriceOf(business);
   return (
