@@ -147,3 +147,14 @@ test("a failed relaunch leaves the live site readable, with a review link on def
   assert.equal(new URL(opened.headers.get("location")!).origin, LIVE);
   assert.equal(opened.headers.get("referrer-policy"), "no-referrer");
 });
+
+test("a site launched without a recorded preview is reminded only about a preview built since", async () => {
+  const lead = await launchedLead();
+  const launched = new Date(Date.now() - 60_000);
+  await database.update(previewJobs).set({ result: { projectId: "prj", liveUrl: LIVE, records: [] } }).where(eq(previewJobs.businessId, lead.id));
+  await database.insert(previewJobs).values({ businessId: lead.id, requestedBy: "test", status: "done", previewUrl: SEEN, finishedAt: new Date(launched.getTime() - 60_000) });
+  assert.doesNotMatch((await publishChanges(key, lead.id, {})).message, /new design/);
+  await database.insert(previewJobs).values({ businessId: lead.id, requestedBy: "test", status: "done", previewUrl: REBUILT, finishedAt: new Date() });
+  await showOwner(lead.id, REBUILT);
+  assert.match((await publishChanges(key, lead.id, {})).message, /new design is not live/);
+});

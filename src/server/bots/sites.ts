@@ -5,7 +5,7 @@ import { env } from "../env";
 import type { BotKey, Business, PreviewJob } from "../db/schema";
 import { billingPortalLink } from "../integrations/stripe";
 import { connected } from "../integrations/domainRecords";
-import { activeJobFor, lastLaunch, latestJob, launchBlocker, requestPreview } from "../runner/jobs";
+import { activeJobFor, builtPreview, lastLaunch, latestJob, launchBlocker, requestPreview } from "../runner/jobs";
 import { clientSite } from "../sites/clientSites";
 import { actorOf, BotError } from "./http";
 import { ownedLead } from "./leads";
@@ -180,10 +180,18 @@ async function designToPublish(lead: Business, approved: string | undefined): Pr
   return approved;
 }
 
+/** Whether a design newer than the live one waits. A launch that recorded no preview is compared by when the preview was built. */
+async function newDesignWaits(lead: Business): Promise<boolean> {
+  const launch = await lastLaunch(lead.id);
+  if (!launch) return false;
+  const live = launch.result.approvedPreview;
+  if (live) return live !== lead.previewUrl;
+  return Boolean(launch.finishedAt) && builtPreview(lead.id, lead.previewUrl, launch.finishedAt!);
+}
+
 /** Content changes published without a design leave the bot a reminder when a new design still waits. */
 async function waitingDesignHint(lead: Business): Promise<string> {
-  const live = await liveDesign(lead);
-  return live && live !== lead.previewUrl ? " A new design is not live. If their yes was about it, call publish again with approvedPreview." : "";
+  return (await newDesignWaits(lead)) ? " A new design is not live. If their yes was about it, call publish again with approvedPreview." : "";
 }
 
 /** POST /leads/:id/publish: once the owner approves by email, puts our waiting changes live, and the new design when the bot names the preview they approved. The owner's own unpublished edits stay theirs. */
