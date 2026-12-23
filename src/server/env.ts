@@ -49,6 +49,8 @@ export const env = {
       .split(",")
       .map((email) => email.trim().toLowerCase())
       .filter(Boolean),
+  /** With PREVIEW_EXPIRY=1 the daily job also deletes an unpaid business's preview once it is old. */
+  previewExpiry: () => optional("PREVIEW_EXPIRY") === "1",
   engineToken: () => optional("ENGINE_TOKEN"),
   cronSecret: () => optional("CRON_SECRET"),
   stripeKey: () => optional("STRIPE_API_KEY"),

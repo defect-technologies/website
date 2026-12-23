@@ -1,0 +1,25 @@
+import "server-only";
+import { and, eq, sql } from "drizzle-orm";
+import { CANCELLED_STEP } from "@/lib/previewJobs";
+import { db } from "../db/client";
+import { previewJobs, type Business } from "../db/schema";
+
+/**
+ * A business that opted out and never paid: nothing more is built or shown for it. A client who was read as an opt-out
+ * after paying is still served.
+ */
+export const turnedAway = (lead: Pick<Business, "stage" | "paidAt">) => lead.stage === "opted_out" && !lead.paidAt;
+
+/** turnedAway, for a query over businesses. The names are written out so they keep their table inside any query. */
+export const isTurnedAway = sql`(businesses.stage = 'opted_out' and businesses.paid_at is null)`;
+
+/** turnedAway, for a query over preview jobs. */
+export const jobOfTurnedAway = sql`exists (select 1 from businesses where businesses.id = preview_jobs.business_id and ${isTurnedAway})`;
+
+/** Cancels the queued builds of turned-away businesses: one business, or all of them. */
+export async function cancelQueuedBuilds(businessId?: string) {
+  await (await db())
+    .update(previewJobs)
+    .set({ status: "failed", step: CANCELLED_STEP, finishedAt: new Date() })
+    .where(and(eq(previewJobs.status, "queued"), jobOfTurnedAway, businessId ? eq(previewJobs.businessId, businessId) : undefined));
+}

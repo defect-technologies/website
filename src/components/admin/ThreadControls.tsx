@@ -4,6 +4,7 @@ import { ArrowsClockwise, PaperPlaneTilt, Prohibit } from "@phosphor-icons/react
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { checkMailAction, optOutAction, replyAction, type ReplyState } from "@/app/admin/(panel)/messages/actions";
 import { Button } from "../Button";
+import ConfirmButton from "./ConfirmButton";
 import { controlClass } from "./fields";
 import SubmitButton from "./SubmitButton";
 import { Notice } from "./ui";
@@ -52,24 +53,14 @@ export function ReplyBox({ businessId, to, from }: { businessId: string; to: str
 
 /** Opting out is permanent for the whole email domain, so it asks once more before doing it. */
 export function OptOutButton({ businessId, domain, suggested }: { businessId: string; domain: string; suggested: boolean }) {
-  const [confirming, setConfirming] = useState(false);
-  const [pending, startTransition] = useTransition();
-  if (!confirming) {
-    return (
-      <Button size="sm" variant={suggested ? "soft" : "ghost"} onClick={() => setConfirming(true)} icon={<Prohibit size={16} aria-hidden="true" />}>
-        Mark opted out
-      </Button>
-    );
-  }
   return (
-    <div role="group" aria-label="Confirm opt-out" className="bg-bad/10 flex flex-wrap items-center gap-2 rounded-control py-1 pr-1 pl-4">
-      <span className="text-bad text-sm">Nobody at {domain || "this address"} will be emailed again.</span>
-      <Button size="sm" variant="danger" disabled={pending} onClick={() => startTransition(() => optOutAction(businessId))}>
-        Opt out
-      </Button>
-      <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
-        Cancel
-      </Button>
-    </div>
+    <ConfirmButton
+      label="Mark opted out"
+      variant={suggested ? "soft" : "ghost"}
+      icon={<Prohibit size={16} aria-hidden="true" />}
+      warning={`Nobody at ${domain || "this address"} will be emailed again.`}
+      confirmLabel="Opt out"
+      onConfirm={() => optOutAction(businessId)}
+    />
   );
 }

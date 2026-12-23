@@ -1,10 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
 import { businessById, updateBusiness } from "@/server/leads/businesses";
+import { eraseBusiness } from "@/server/leads/erase";
+import { removePreview } from "@/server/leads/retention";
 import { syncMail } from "@/server/mail/sync";
 import { releaseUnsent, skipLead, unskipLead } from "@/server/outreach/send";
 import { pipeline } from "@/server/pipeline";
@@ -93,4 +96,25 @@ export async function setMonthlyReportAction(businessId: string, sends: boolean)
   await updateBusiness(businessId, { reportStoppedAt: sends ? null : new Date() });
   await record(founder.email, sends ? "turned the monthly report on" : "turned the monthly report off", { businessId });
   revalidatePath("/admin", "layout");
+}
+
+const GONE = { error: "That business no longer exists." };
+
+export async function deletePreviewAction(businessId: string): Promise<{ error?: string }> {
+  const founder = await requireFounder();
+  const business = await businessById(businessId);
+  if (!business) return GONE;
+  const removal = await removePreview(business, founder.email, "A founder pressed Delete preview.");
+  revalidatePath("/admin", "layout");
+  return removal.ok ? {} : { error: removal.error };
+}
+
+export async function eraseBusinessAction(businessId: string): Promise<{ error?: string }> {
+  const founder = await requireFounder();
+  const business = await businessById(businessId);
+  if (!business) return GONE;
+  const erased = await eraseBusiness(business, founder.email);
+  revalidatePath("/admin", "layout");
+  if (!erased.ok) return { error: erased.error };
+  redirect("/admin/pipeline");
 }

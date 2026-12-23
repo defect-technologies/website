@@ -5,6 +5,7 @@ import type { BotKey, Business, PreviewJob } from "../db/schema";
 import { billingPortalLink } from "../integrations/stripe";
 import { connected } from "../integrations/domainRecords";
 import { record } from "../activity";
+import { oldSiteLossesFor } from "../leads/oldSiteLosses";
 import { activeJobFor, builtPreview, lastLaunch, latestJob, launchBlocker, previewBuiltBy, requestPreview } from "../runner/jobs";
 import { clientSite } from "../sites/clientSites";
 import { signSiteToken } from "../sites/siteKeys";
@@ -67,10 +68,11 @@ async function launchState(lead: Business, latest: PreviewJob) {
 
 /** The lead's latest preview build and launch, as a bot needs them to know what to tell the client. */
 export async function buildAndLaunchState(lead: Business) {
-  const [build, launch] = await Promise.all([latestJob(lead.id, "preview"), latestJob(lead.id, "launch")]);
+  const [build, launch, oldSiteLosses] = await Promise.all([latestJob(lead.id, "preview"), latestJob(lead.id, "launch"), oldSiteLossesFor(lead)]);
   return {
     previewBuild: build && { ...jobState(build)!, previewUrl: build.previewUrl, held: isHeld(lead, build) },
     launch: launch && (await launchState(lead, launch)),
+    oldSiteLosses,
   };
 }
 

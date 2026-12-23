@@ -128,6 +128,14 @@ export const REBUILDING: Headline = {
   seed: 103,
 };
 
+export const TAKEN_DOWN: Headline = {
+  id: "taken-down",
+  lines: ["we took down", "your preview."],
+  typeface: "display",
+  ink: INK,
+  seed: 107,
+};
+
 export const ALL_HEADLINES: Headline[] = [
   WORDMARK,
   ...CONVERSATION,
@@ -140,6 +148,7 @@ export const ALL_HEADLINES: Headline[] = [
   SIGNED_UP,
   NOT_FOUND,
   REBUILDING,
+  TAKEN_DOWN,
 ];
 
 export const SPEAKER_LABEL: Record<Speaker, string> = {

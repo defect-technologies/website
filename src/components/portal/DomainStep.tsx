@@ -2,6 +2,7 @@ import { PlugsConnected } from "@phosphor-icons/react/dist/ssr";
 import { connectDomainAction } from "@/app/portal/actions";
 import SubmitButton from "@/components/admin/SubmitButton";
 import { Notice } from "@/components/admin/ui";
+import OldSiteLosses from "@/components/OldSiteLosses";
 import type { ConnectResult } from "@/lib/domainConnectResult";
 import type { EmailCheck } from "@/server/integrations/domainRecords";
 import type { GoingLive } from "@/server/portal/goingLive";
@@ -140,14 +141,23 @@ function ConnectDomain({ going, slug }: { going: GoingLive; slug: string }) {
   );
 }
 
-/** The last step: point the owner's domain at the live site, in one approval where their DNS provider allows it. */
-export default function DomainStep({ going, slug, result }: { going: GoingLive; slug: string; result: ConnectResult | null }) {
+function MoveDomain({ going, slug, result }: { going: GoingLive; slug: string; result: ConnectResult | null }) {
   if (going.emailCheck !== "safe") return <HeldBack going={going} check={going.emailCheck} />;
   const notice = result ? RESULT_NOTICES[result] : null;
   return (
     <>
       {notice && <Notice tone={notice.tone}>{notice.text(going)}</Notice>}
       <ConnectDomain going={going} slug={slug} />
+    </>
+  );
+}
+
+/** The last step: point the owner's domain at the live site, in one approval where their DNS provider allows it. */
+export default function DomainStep(props: { going: GoingLive; slug: string; result: ConnectResult | null }) {
+  return (
+    <>
+      <OldSiteLosses sentences={props.going.oldSiteLosses} heading={<h4 className="font-semibold">Not on your new website</h4>} note="Tell us if you need any of these before your domain moves." />
+      <MoveDomain {...props} />
     </>
   );
 }

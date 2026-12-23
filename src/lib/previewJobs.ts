@@ -22,6 +22,12 @@ export const JOB_STATUS_LABEL: Record<PreviewJobStatus, string> = {
  */
 export const SKIPPED_STEP = "Skipped: their site is already good";
 
+/** A queued build of a business that opted out. Stored like a skip, and counted like one. */
+export const CANCELLED_STEP = "Cancelled: they opted out";
+
+/** The steps of a failed job that never ran a build, so it is neither a failure nor one of the day's builds. */
+export const NOT_BUILT_STEPS: string[] = [SKIPPED_STEP, CANCELLED_STEP];
+
 export function isSkipped(job: { status: PreviewJobStatus; step?: string | null } | null | undefined): boolean {
   return job?.status === "failed" && job.step === SKIPPED_STEP;
 }
@@ -44,7 +50,7 @@ export type BuildOutcome = (typeof BUILD_OUTCOMES)[number];
 export const BUILD_OUTCOME_LABEL: Record<BuildOutcome, string> = { built: "Built", launched: "Launched", boards: "Boards sent", failed: "Failed", skipped: "Skipped", paused: "Paused" };
 
 export function buildOutcome(job: { status: PreviewJobStatus; step?: string | null; kind?: string | null }): BuildOutcome {
-  if (isSkipped(job)) return "skipped";
+  if (job.status === "failed" && NOT_BUILT_STEPS.includes(job.step ?? "")) return "skipped";
   if (isBoards(job)) return "boards";
   if (job.status === "failed") return "failed";
   if (job.status === "waiting_for_usage") return "paused";

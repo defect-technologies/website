@@ -26,6 +26,8 @@ import { buildBrief } from "../leads/buildCommand";
 import { ensurePriceArm, type PricedLead } from "../leads/priceArm";
 import { welcomeLink } from "../outreach/compose";
 import { updateBusiness } from "../leads/businesses";
+import { OldSiteLossesField } from "../leads/oldSiteLosses";
+import { turnedAway } from "../leads/turnedAway";
 import { BuildName, withBuildName } from "./naming";
 import { requireOurAddresses } from "./reportedAddresses";
 import { maybePickForSpotCheck } from "../spotChecks";
@@ -297,6 +299,8 @@ export const DoneBody = z.object({
   logTail: z.string().max(LOG_TAIL_LIMIT * 4).optional(),
   /** A repair's before and after pictures, by note id. Each was stored with PUT /api/runner/:job/repairs/:picture. */
   repairs: RepairsField,
+  /** What their current website does that the new one doesn't. A runner from before this leaves it out. */
+  oldSiteLosses: OldSiteLossesField.optional(),
   /** The site-kit version the built site is on. A repair can only be made on a site built on the runner's current kit. */
   kitVersion: z.string().trim().regex(/^\d+\.\d+\.\d+$/).optional(),
   /** With status "failed": the runner skipped this lead before building, because its current site is already good. */
@@ -373,11 +377,16 @@ async function holdForOwner(lead: Business, previewUrl: string) {
   await record(ACTOR, "held a new preview until a founder looks", { businessId: lead.id, detail: previewUrl });
 }
 
-/** A repair's checks as the job keeps them (preview_jobs.result), or nothing when the runner sent no pictures. */
-async function repairResult(lead: Business, body: Done): Promise<{ result?: { repairs: ReturnType<typeof repairChecks> } }> {
-  if (!body.repairs?.length) return {};
-  const repairs = repairChecks(lead.id, await repairNotesFor(lead.id, lead.previewUrl), body.repairs);
-  return repairs.length ? { result: { repairs } } : {};
+/** A repair's checks as the job keeps them, or nothing when the runner sent no pictures. */
+async function repairsOf(lead: Business, body: Done): Promise<ReturnType<typeof repairChecks>> {
+  return body.repairs?.length ? repairChecks(lead.id, await repairNotesFor(lead.id, lead.previewUrl), body.repairs) : [];
+}
+
+/** What a finished preview keeps in preview_jobs.result, or nothing when there is neither. */
+async function builtResult(lead: Business, body: Done): Promise<{ result?: Record<string, unknown> }> {
+  const repairs = await repairsOf(lead, body);
+  const result = { ...(repairs.length ? { repairs } : {}), ...(body.oldSiteLosses ? { losses: body.oldSiteLosses } : {}) };
+  return Object.keys(result).length ? { result } : {};
 }
 
 const buildKindOf = (note: string): BuildKind => (founderNote(note) ? "rebuilt" : "built");
@@ -395,12 +404,28 @@ async function tellFoundersPreviewWaits(job: PreviewJob, lead: Business, wait: P
  */
 const ownerKeepsTheirs = (lead: Business, previewUrl: string) => OWNER_HAS_SEEN.includes(lead.stage) && Boolean(lead.previewUrl) && !lead.previewGoneAt && lead.previewUrl !== previewUrl;
 
+async function markDeployed(job: PreviewJob, previewUrl: string, body: Done, kept: { result?: Record<string, unknown> }) {
+  await updateJob(job.id, { status: "done", previewUrl, step: "Deployed", ...results(body), ...kept });
+}
+
+/**
+ * A build that ended after the business opted out: the link is stored so the daily cleanup can delete it, and nothing
+ * else happens. No stage moves and nobody is emailed or asked anything.
+ */
+async function finishForTurnedAway(job: PreviewJob, lead: Business, previewUrl: string, body: Done) {
+  const kept = await builtResult(lead, body);
+  await updateBusiness(lead.id, { previewUrl, previewBuiltAt: new Date(), previewGoneAt: null });
+  await markDeployed(job, previewUrl, body, kept);
+  await record(ACTOR, "built a preview for a business that opted out", { businessId: lead.id, detail: previewUrl });
+}
+
 /** The job is marked done last: a failure before that leaves it running, so the runner can report again and finish the lead. */
 async function finishBuilt(job: PreviewJob, lead: Business, body: Done) {
   if (!body.previewUrl) throw new BotError(400, "A finished build needs previewUrl, the deployed preview's https address.");
   await clearFailureStreak();
+  if (turnedAway(lead)) return finishForTurnedAway(job, lead, body.previewUrl, body);
   // Read before the lead's preview changes below: the notes are the ones written about the preview it has now.
-  const repaired = await repairResult(lead, body);
+  const kept = await builtResult(lead, body);
   const ownerHasOne = ownerKeepsTheirs(lead, body.previewUrl);
   const held = lead.stage === "new" && criticWantsRevision(body.criticVerdict);
   const ready = lead.stage === "new" && !held ? { stage: "preview_built" as const } : {};
@@ -411,7 +436,7 @@ async function finishBuilt(job: PreviewJob, lead: Business, body: Done) {
   if (ownerHasOne) await holdForOwner(lead, body.previewUrl);
   else if (held) await holdForReview(lead, body.previewUrl, body.criticVerdict ?? "");
   else await maybePickForSpotCheck(lead, body.previewUrl, job.id, ACTOR);
-  await updateJob(job.id, { status: "done", previewUrl: body.previewUrl, step: "Deployed", ...results(body), ...repaired });
+  await markDeployed(job, body.previewUrl, body, kept);
   const cost = body.apiEquivalentUsd === undefined ? "" : `, about $${body.apiEquivalentUsd.toFixed(2)} at API prices`;
   // A launched site's rebuilt design waits for the owner's OK; the Client care bot publishes it by launching again.
   await record(ACTOR, lead.vercelProjectId ? "built changes for the owner to review" : "built a preview", { businessId: lead.id, detail: `${body.previewUrl}${cost}` });
@@ -471,6 +496,7 @@ const someoneWaits = (job: PreviewJob, lead: Business) => Boolean(lead.paidAt) |
 
 /** A failed build tries once more by itself with a note pointing at what failed. After that it reaches a founder only when someone waits for it. */
 async function retryOrGiveUp(job: PreviewJob, lead: Business, body: Done) {
+  if (turnedAway(lead)) return;
   if (job.kind === "preview" && (await failuresInARow(lead.id)) < MAX_FAILED_BUILDS) {
     await requestPreview(lead, ACTOR, joinNotes(job.note, RETRY_NOTE));
     return;
