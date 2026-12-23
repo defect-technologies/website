@@ -31,9 +31,9 @@ export default function TeamPage() {
           <p className={BIO}>{TEAM_INTRO}</p>
         </div>
         <div className="grid gap-x-12 gap-y-20 md:grid-cols-2">
-          {FOUNDERS.map((person) => (
+          {FOUNDERS.map((person, index) => (
             <figure key={person.key} className="flex flex-col gap-8">
-              <PaintedPortrait src={`/team/${person.key}.webp`} alt={`Painted portrait of ${person.name}`} />
+              <PaintedPortrait file={`/team/${person.key}`} alt={`Painted portrait of ${person.name}`} eager={index === 0} />
               <figcaption className="flex flex-1 flex-col items-center gap-4 text-center">
                 <PaintedHeadline as="h2" headline={TEAM_NAMES[person.key]} style={NAME_SIZE} />
                 <p className={BIO}>{person.bio}</p>
