@@ -8,6 +8,7 @@ import { db } from "../db/client";
 import { activity, businesses, messages, type Business, type BotKey } from "../db/schema";
 import { businessById, optOut, updateBusiness } from "../leads/businesses";
 import { domainFacts, launchDomainOf } from "../integrations/domain";
+import { emailCheck } from "../integrations/domainRecords";
 import { pendingOneClick } from "../integrations/oneClickDns";
 import { BOT_READ_FRESH_MS, syncMailIfStale } from "../mail/sync";
 import { callLink, previewLink, welcomeLink } from "../outreach/compose";
@@ -49,6 +50,8 @@ function leadView(lead: Business) {
     repliedAt: lead.repliedAt,
     paidAt: lead.paidAt,
     launchedAt: lead.launchedAt,
+    /** When they cancelled their plan, or null while it runs. */
+    cancelledAt: lead.cancelledAt,
   };
 }
 
@@ -112,6 +115,17 @@ export async function ownedLead(key: BotKey, id: string): Promise<Business> {
   return lead;
 }
 
+/** The launch as the bot may offer it: no records or one-click route while moving the domain would disturb their email. */
+async function offeredLaunch(lead: Business, dnsHost: string | null, launch: Awaited<ReturnType<typeof buildAndLaunchState>>["launch"]) {
+  if (!launch) return launch;
+  const domain = launchDomainOf(lead);
+  const unconnected = Boolean(domain && launch.records.length && !launch.domainConnected);
+  const check = unconnected ? (await emailCheck(domain!, [lead.email, lead.ownerEmail])).check : "safe";
+  if (check !== "safe") return { ...launch, emailCheck: check, records: [], oneClickAt: null };
+  const oneClick = await pendingOneClick(domain, dnsHost, launch);
+  return { ...launch, emailCheck: check, oneClickAt: oneClick?.provider ?? null };
+}
+
 export async function leadDetail(key: BotKey, id: string) {
   const lead = await ownedLead(key, id);
   const database = await db();
@@ -126,8 +140,7 @@ export async function leadDetail(key: BotKey, id: string) {
   ]);
   const notes = history.filter((entry) => NOTE_ACTIONS.includes(entry.action)).map(({ at, actor, action, detail }) => ({ at, by: actor, handoff: action === "handoff note", text: detail }));
   const builds = await buildAndLaunchState(lead);
-  const [editors, oneClick] = await Promise.all([editorEmailsOfBusiness(lead.id), pendingOneClick(launchDomainOf(lead), domain?.dnsHost ?? null, builds.launch)]);
-  const launch = builds.launch && { ...builds.launch, oneClickAt: oneClick?.provider ?? null };
+  const [editors, launch] = await Promise.all([editorEmailsOfBusiness(lead.id), offeredLaunch(lead, domain?.dnsHost ?? null, builds.launch)]);
   return { lead: { ...leadView(lead), editorEmails: editors }, domain, ...builds, launch, messages: thread, notes, activity: history.map(({ at, actor, action, detail }) => ({ at, actor, action, detail })) };
 }
 

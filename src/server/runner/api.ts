@@ -12,6 +12,7 @@ import type { BotKey, BrandFile, Business, PreviewJob } from "../db/schema";
 import { env } from "../env";
 import { launchHostOf } from "../integrations/domain";
 import { saveLaunchedSite } from "../sites/clientSites";
+import { prepareDomain } from "../sites/domainCare";
 import { closeFlagsOn, raiseFlag } from "../bots/flags";
 import { BotError } from "../bots/http";
 import { ownedLead } from "../bots/leads";
@@ -26,7 +27,7 @@ import { welcomeLink } from "../outreach/compose";
 import { updateBusiness } from "../leads/businesses";
 import { BuildName, withBuildName } from "./naming";
 import { maybePickForSpotCheck } from "../spotChecks";
-import { autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, queuedPreviewJobs, requeueOrphans, requestPreview, updateJob } from "./jobs";
+import { approvedPreviewOf, autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, queuedPreviewJobs, requeueOrphans, requestPreview, updateJob } from "./jobs";
 import { diagnose, failureLines } from "./diagnose";
 import { repairChecks, repairNotesFor, RepairsField } from "./repairs";
 import { activePause, runnerSettings, updateRunnerSettings } from "./settings";
@@ -88,7 +89,7 @@ function launchPayload(job: PreviewJob, lead: Business) {
   if (job.kind !== "launch") return {};
   const editorSecret = env.editorSecret();
   if (!editorSecret) throw new BotError(503, "EDITOR_SECRET isn't set on the admin, so a site can't be launched yet.");
-  return { launch: { domain: launchHostOf(lead), editorSecret } };
+  return { launch: { domain: launchHostOf(lead), editorSecret, previewUrl: approvedPreviewOf(job) || lead.previewUrl } };
 }
 
 /** Stages at which the owner has been sent their preview. */
@@ -282,6 +283,8 @@ export const DoneBody = z.object({
       projectId: z.string().trim().min(1).max(100),
       liveUrl: z.url({ protocol: /^https$/ }),
       records: z.array(z.object({ host: z.string().max(253), type: z.enum(["A", "CNAME", "TXT"]), name: z.string().max(253), value: z.string().max(253) })).max(8),
+      /** What a founder should look at on the relaunched site, such as an owner's text kept over the new design's. */
+      notes: z.array(z.string().max(300)).max(20).optional(),
     })
     .optional(),
 });
@@ -390,15 +393,34 @@ function liveAddress(lead: Business) {
   return `https://${launchHostOf(lead)}`;
 }
 
+async function flagRelaunchNotes(lead: Business, notes: string[], siteUrl: string) {
+  if (!notes.length) return;
+  await raiseFlag("runner" satisfies Bot, lead.id, {
+    headline: `${lead.businessName}: check the relaunched site`,
+    needs: "fix",
+    ask: "Open the site and check what the launch noted.",
+    fixer: "either",
+    topic: "launch",
+    urgent: false,
+    options: [],
+    details: notes.join("\n"),
+    link: siteUrl,
+  });
+}
+
 async function finishLaunched(job: PreviewJob, lead: Business, body: Done) {
   if (!body.launch) throw new BotError(400, "A finished launch needs launch: { projectId, liveUrl, records }.");
   const siteUrl = liveAddress(lead);
+  const approvedPreview = approvedPreviewOf(job) || lead.previewUrl;
+  const notes = body.launch.notes ?? [];
   await updateBusiness(lead.id, { vercelProjectId: body.launch.projectId, siteUrl, launchedAt: lead.launchedAt ?? new Date() });
   await closeFlagsOn(lead.id, ["launch"], "Closed itself: the site launched.", ACTOR);
+  await flagRelaunchNotes(lead, notes, siteUrl);
   await saveLaunchedSite({ slug: lead.slug, ownerEmail: lead.ownerEmail || lead.email, url: siteUrl, businessId: lead.id, createdBy: ACTOR });
-  await updateJob(job.id, { status: "done", step: "Live", result: body.launch, ...results(body) });
+  await prepareDomain(lead, body.launch.records);
+  await updateJob(job.id, { status: "done", step: "Live", result: { ...body.launch, approvedPreview }, ...results(body) });
   const records = body.launch.records.map((entry) => `${entry.type} ${entry.name} → ${entry.value}`).join(", ");
-  await record(ACTOR, "launched the site", { businessId: lead.id, detail: `${body.launch.liveUrl}; ${records}` });
+  await record(ACTOR, "launched the site", { businessId: lead.id, detail: [`${body.launch.liveUrl}; ${records}`, ...notes].join("; ") });
 }
 
 const FINISH_DONE: Record<JobKind, (job: PreviewJob, lead: Business, body: Done) => Promise<void>> = {

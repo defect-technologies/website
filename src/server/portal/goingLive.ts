@@ -2,9 +2,12 @@ import "server-only";
 import { ACTIVE_JOB_STATUSES, type PreviewJobStatus } from "@/lib/previewJobs";
 import type { LaunchRecord } from "@/lib/launchRecords";
 import { buildAndLaunchState } from "../bots/sites";
+import type { Business } from "../db/schema";
 import { domainFacts, launchDomainOf } from "../integrations/domain";
+import { emailCheck, oldRecords, partlyMoved, type EmailCheck, type OldRecord } from "../integrations/domainRecords";
 import { pendingOneClick, type OneClick } from "../integrations/oneClickDns";
 import { businessById } from "../leads/businesses";
+import { runningJobExists } from "../runner/jobs";
 import type { PortalSite } from "../sites/clientSites";
 
 export type StepState = "done" | "current" | "waiting";
@@ -17,6 +20,14 @@ export type GoingLive = {
   makingChanges: boolean;
   liveUrl: string;
   records: LaunchRecord[];
+  /** Whether moving the domain would disturb their email. Records are offered only when it is safe. */
+  emailCheck: EmailCheck;
+  /** What still points at the old website. */
+  oldRecords: OldRecord[];
+  /** Some of our settings are in already, so what remains of the old ones is why the step isn't done. */
+  partlyMoved: boolean;
+  /** The launch waits for the job the runner is on. */
+  launchQueuedBehind: boolean;
   /** The DNS provider where the owner can approve the records in one step, or null when they add them by hand. */
   oneClickAt: string | null;
   launchFailed: boolean;
@@ -27,14 +38,25 @@ const isActive = (status: PreviewJobStatus | undefined) => Boolean(status && (AC
 
 type LaunchState = Awaited<ReturnType<typeof buildAndLaunchState>>["launch"];
 
-function stepsFor(launch: LaunchState, domain: string | null): GoingLive["steps"] {
-  const launched = launch?.status === "done";
-  const domainStep: StepState = !launched ? "waiting" : !domain || launch.domainConnected ? "done" : "current";
+export function stepsFor(launch: Pick<NonNullable<LaunchState>, "status" | "liveUrl" | "domainConnected"> | null, domain: string | null, launchedAt: Date | null): GoingLive["steps"] {
+  const launched = Boolean(launchedAt) || launch?.status === "done";
+  const connected = !domain || !launch?.liveUrl || launch.domainConnected;
   return {
-    changes: launch ? "done" : "current",
+    changes: launched || launch ? "done" : "current",
     live: launched ? "done" : launch ? "current" : "waiting",
-    domain: domainStep,
+    domain: !launched ? "waiting" : connected ? "done" : "current",
   };
+}
+
+type DomainMove = Pick<GoingLive, "emailCheck" | "oldRecords" | "partlyMoved">;
+
+const NOTHING_TO_MOVE: DomainMove = { emailCheck: "safe", oldRecords: [], partlyMoved: false };
+
+/** What stands between the owner and their domain, looked up only while there are records to add. */
+async function domainMove(lead: Business, domain: string | null, launch: LaunchState): Promise<DomainMove> {
+  if (!domain || !launch?.records.length || launch.domainConnected) return NOTHING_TO_MOVE;
+  const [{ check }, old, moved] = await Promise.all([emailCheck(domain, [lead.email, lead.ownerEmail]), oldRecords(domain), partlyMoved(domain)]);
+  return { emailCheck: check, oldRecords: old, partlyMoved: moved };
 }
 
 /** An owner's lead with its builds, launch, domain and one-click route. Editors never get it. */
@@ -44,8 +66,9 @@ async function launchOf(site: PortalSite) {
   if (!lead) return null;
   const domain = launchDomainOf(lead);
   const [{ previewBuild, launch }, facts] = await Promise.all([buildAndLaunchState(lead), domainFacts(lead.website).catch(() => null)]);
-  const oneClick = await pendingOneClick(domain, facts?.dnsHost ?? null, launch);
-  return { lead, domain, previewBuild, launch, facts, oneClick };
+  const move = await domainMove(lead, domain, launch);
+  const oneClick = move.emailCheck === "safe" ? await pendingOneClick(domain, facts?.dnsHost ?? null, launch) : null;
+  return { lead, domain, previewBuild, launch, facts, move, oneClick };
 }
 
 /** Where the owner approves their domain's records in one step, if their DNS provider offers it. */
@@ -53,21 +76,35 @@ export async function oneClickForSite(site: PortalSite): Promise<OneClick | null
   return (await launchOf(site))?.oneClick ?? null;
 }
 
+/** A client who cancelled before the launch has no checklist: nothing on it would work. */
+const cancelledBeforeLaunch = (lead: Business) => Boolean(lead.cancelledAt && !lead.launchedAt);
+
+/** What the launch itself contributes to the checklist. Records are offered only while the email is safe. */
+async function launchProgress(launch: LaunchState, emailCheck: EmailCheck) {
+  if (!launch) return { liveUrl: "", records: [], launchQueuedBehind: false };
+  return {
+    liveUrl: launch.liveUrl,
+    records: emailCheck === "safe" ? launch.records : [],
+    launchQueuedBehind: launch.status === "queued" && (await runningJobExists()),
+  };
+}
+
 /** The launch checklist is the owner's: editors never see it. */
 export async function goingLiveFor(site: PortalSite): Promise<GoingLive | null> {
   const state = await launchOf(site);
-  if (!state) return null;
-  const { lead, domain, previewBuild, launch, facts, oneClick } = state;
+  if (!state || cancelledBeforeLaunch(state.lead)) return null;
+  const { lead, domain, previewBuild, launch, facts, move, oneClick } = state;
+  const steps = stepsFor(launch, domain, lead.launchedAt);
   return {
     previewUrl: lead.previewUrl,
     domain,
     dnsHost: facts?.dnsHost ?? null,
     makingChanges: isActive(previewBuild?.status),
-    liveUrl: launch?.liveUrl ?? "",
-    records: launch?.records ?? [],
+    ...(await launchProgress(launch, move.emailCheck)),
+    ...move,
     oneClickAt: oneClick?.provider ?? null,
-    launchFailed: launch?.status === "failed",
-    steps: stepsFor(launch, domain),
+    launchFailed: steps.live !== "done" && launch?.status === "failed",
+    steps,
   };
 }
 

@@ -1,11 +1,12 @@
 import "server-only";
 import { SignJWT } from "jose";
 import { z } from "zod";
-import { VERCEL_A, type LaunchRecord } from "@/lib/launchRecords";
 import { env } from "../env";
 import type { BotKey, Business, PreviewJob } from "../db/schema";
 import { billingPortalLink } from "../integrations/stripe";
-import { latestJob, launchBlocker, requestPreview } from "../runner/jobs";
+import { connected } from "../integrations/domainRecords";
+import { activeJobFor, lastLaunch, latestJob, launchBlocker, requestPreview } from "../runner/jobs";
+import { clientSite } from "../sites/clientSites";
 import { actorOf, BotError } from "./http";
 import { ownedLead } from "./leads";
 
@@ -16,7 +17,6 @@ const SESSION_SECONDS = 5 * 60;
 /** site-kit's review link: shows the owner their site's unpublished changes and lets them publish those. */
 const REVIEW_TYPE = "review";
 const REVIEW_DAYS = 14;
-const LOOKUP_TIMEOUT_MS = 4000;
 
 function requireBot(key: BotKey, bots: string[], what: string) {
   if (!bots.includes(key.bot)) throw new BotError(403, `Only ${bots.join(" and ")} ${what}.`);
@@ -44,54 +44,31 @@ export async function requestLaunch(key: BotKey, id: string) {
   return { ok: true, jobId: job.id, alreadyRunning: !created, status: job.status };
 }
 
-type RecordType = LaunchRecord["type"];
-type LaunchResult = { projectId: string; liveUrl: string; records: LaunchRecord[] };
-
-async function resolves(host: string, type: RecordType, expected: (data: string) => boolean): Promise<boolean> {
-  try {
-    const response = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=${type}`, {
-      headers: { accept: "application/dns-json" },
-      signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
-      cache: "no-store",
-    });
-    const answer = ((await response.json()) as { Answer?: { data: string }[] }).Answer ?? [];
-    return answer.some((entry) => expected(entry.data.replace(/\.$/, "")));
-  } catch {
-    return false;
-  }
-}
-
-const apexOf = (host: string) => host.split(".").slice(-2).join(".");
-
-const IS_IN_PLACE: Record<RecordType, (entry: LaunchRecord) => Promise<boolean>> = {
-  A: (entry) => resolves(entry.host, "A", (data) => data === VERCEL_A),
-  CNAME: (entry) => resolves(entry.host, "CNAME", (data) => data.endsWith("vercel-dns.com")),
-  TXT: (entry) => resolves(`${entry.name}.${apexOf(entry.host)}`, "TXT", (data) => data.includes(entry.value)),
-};
-
-/** Whether the owner's domain already points at the launched site, with any ownership check Vercel asked for. */
-async function connected(records: LaunchRecord[]): Promise<boolean> {
-  if (records.length === 0) return false;
-  return (await Promise.all(records.map((entry) => IS_IN_PLACE[entry.type](entry)))).every(Boolean);
-}
-
 function jobState(job: PreviewJob | null) {
   if (!job) return null;
   return { status: job.status, requestedBy: job.requestedBy, note: job.note, requestedAt: job.createdAt, finishedAt: job.finishedAt };
 }
 
+/** A newer build than the one the owner's link shows waits for a founder before the owner sees it. */
+const isHeld = (lead: Business, build: PreviewJob) => build.status === "done" && Boolean(build.previewUrl) && Boolean(lead.previewUrl) && build.previewUrl !== lead.previewUrl;
+
+/** The latest launch's progress, with the address and records of the last one that worked. */
+async function launchState(lead: Business, latest: PreviewJob) {
+  const done = (await lastLaunch(lead.id))?.result;
+  return {
+    ...jobState(latest)!,
+    liveUrl: done?.liveUrl ?? "",
+    records: done?.records ?? [],
+    domainConnected: done ? await connected(done.records) : false,
+  };
+}
+
 /** The lead's latest preview build and launch, as a bot needs them to know what to tell the client. */
 export async function buildAndLaunchState(lead: Business) {
   const [build, launch] = await Promise.all([latestJob(lead.id, "preview"), latestJob(lead.id, "launch")]);
-  const result = (launch?.status === "done" ? launch.result : null) as LaunchResult | null;
   return {
-    previewBuild: jobState(build),
-    launch: launch && {
-      ...jobState(launch),
-      liveUrl: result?.liveUrl ?? "",
-      records: result?.records ?? [],
-      domainConnected: result ? await connected(result.records) : false,
-    },
+    previewBuild: build && { ...jobState(build)!, previewUrl: build.previewUrl, held: isHeld(lead, build) },
+    launch: launch && (await launchState(lead, launch)),
   };
 }
 
@@ -112,10 +89,9 @@ const editorActor = (key: BotKey) => `bot:${key.bot.replace(/_/g, "-")}`;
 
 /** The launched site's own vercel.app address, which answers even before the owner's domain points at it. */
 async function launchedUrl(lead: Business): Promise<string> {
-  const launch = await latestJob(lead.id, "launch");
-  const result = (launch?.status === "done" ? launch.result : null) as LaunchResult | null;
-  if (!result) throw new BotError(409, "This site hasn't launched, so there's no live content to read or change.");
-  return result.liveUrl;
+  const launch = await lastLaunch(lead.id);
+  if (!launch) throw new BotError(409, "This site hasn't launched, so there's no live content to read or change.");
+  return launch.result.liveUrl;
 }
 
 /** A change waiting for the owner's review: one part of the site, what it would become, and our notes. */
@@ -175,31 +151,49 @@ export async function reviewLink(key: BotKey, id: string) {
   if (!secret) throw new BotError(503, "EDITOR_SECRET isn't set on the admin, so review links can't be made yet.");
   const owner = lead.ownerEmail || lead.email;
   if (!owner) throw new BotError(409, "This client has no owner email on file, so a review link can't name who approves. Flag it for a founder.");
+  if (!(await clientSite(lead.slug))) throw new BotError(409, "This client has no site on file. Flag it for a founder.");
+  if (!lead.siteUrl) await launchedUrl(lead);
   const token = await new SignJWT({ site: lead.slug, typ: REVIEW_TYPE })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(owner)
     .setIssuedAt()
     .setExpirationTime(`${REVIEW_DAYS}d`)
     .sign(new TextEncoder().encode(secret));
-  const url = new URL("/edit/review", lead.siteUrl || (await launchedUrl(lead)));
+  const url = new URL(`/review/${lead.slug}`, env.siteUrl());
   url.searchParams.set("token", token);
   return { url: url.toString(), expiresInDays: REVIEW_DAYS };
 }
 
-/** A design change built since the site last launched, waiting for the owner's OK. */
-async function designWaiting(lead: Business): Promise<boolean> {
-  const [build, launch] = await Promise.all([latestJob(lead.id, "preview"), latestJob(lead.id, "launch")]);
-  if (build?.status !== "done" || !build.finishedAt) return false;
-  return !launch?.finishedAt || build.finishedAt > launch.finishedAt;
+export const PublishBody = z.preprocess((value) => value ?? {}, z.object({ approvedPreview: z.url().optional() }));
+
+/** The preview whose design is on the live site, or empty when no launch recorded one. */
+async function liveDesign(lead: Business): Promise<string> {
+  return (await lastLaunch(lead.id))?.result.approvedPreview ?? "";
 }
 
-/** POST /leads/:id/publish: once the owner approves by email, puts our waiting changes live and launches any rebuilt design. The owner's own unpublished edits stay theirs. */
-export async function publishChanges(key: BotKey, id: string) {
+/** The design to relaunch with: the preview the owner said yes to, when it is still theirs and not live already. */
+async function designToPublish(lead: Business, approved: string | undefined): Promise<string | null> {
+  if (!approved) return null;
+  if (approved !== lead.previewUrl) throw new BotError(409, "Their preview changed since they looked. Send them previewLink again.");
+  if (approved === (await liveDesign(lead))) return null;
+  if (await activeJobFor(lead.id)) throw new BotError(409, "A build or launch is running. Publish on a later run.");
+  return approved;
+}
+
+/** Content changes published without a design leave the bot a reminder when a new design still waits. */
+async function waitingDesignHint(lead: Business): Promise<string> {
+  const live = await liveDesign(lead);
+  return live && live !== lead.previewUrl ? " A new design is not live. If their yes was about it, call publish again with approvedPreview." : "";
+}
+
+/** POST /leads/:id/publish: once the owner approves by email, puts our waiting changes live, and the new design when the bot names the preview they approved. The owner's own unpublished edits stay theirs. */
+export async function publishChanges(key: BotKey, id: string, { approvedPreview }: z.infer<typeof PublishBody>) {
   requireBot(key, ["client_care"], "publish changes");
   const lead = await ownedLead(key, id);
+  const design = await designToPublish(lead, approvedPreview);
   const reply = await callEditor(key, lead, { action: "applyProposal" });
   if (!reply.ok) throw new BotError(502, reply.message);
-  if (!(await designWaiting(lead))) return { ok: true, message: reply.message, relaunching: false };
+  if (!design) return { ok: true, message: `${reply.message}${approvedPreview ? "" : await waitingDesignHint(lead)}`, relaunching: false };
   await requestPreview(lead, actorOf(key), "Publish the design changes the owner approved.", "launch");
   return { ok: true, message: `${reply.message} The rebuilt design is going live: check launch.status.`, relaunching: true };
 }
