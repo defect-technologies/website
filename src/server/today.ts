@@ -4,6 +4,7 @@ import { formatCents, monthName, monthOf, todayInPacific, type MonthBalance } fr
 import { boardsToChoose } from "./boards/store";
 import type { FlagRow } from "./bots/flags";
 import { balances } from "./expenses/expenses";
+import { waitsForFounder } from "./inbox";
 import { openForFounders } from "./inbound/requests";
 import type { QueueItem } from "./outreach/queue";
 import { sentToday } from "./outreach/queue";
@@ -138,8 +139,9 @@ export async function today() {
 
 /** People who wait for a founder's answer: someone who wrote to us, and a business whose emails a founder took over. */
 export async function inboxWaiting(): Promise<number> {
-  const [requests, { rows }] = await Promise.all([openForFounders(), pipeline()]);
-  return requests.length + rows.filter((row) => row.place.cause === "yours_to_answer").length;
+  const [requests, { rows }, conversations] = await Promise.all([openForFounders(), pipeline(), threadsOnce()]);
+  const listed = new Set(conversations.map((thread) => thread.business.id));
+  return requests.length + rows.filter((row) => listed.has(row.business.id) && waitsForFounder(row)).length;
 }
 
 /** The tabs' badges. Today counts what a founder has to do; Inbox counts who waits for their answer. */

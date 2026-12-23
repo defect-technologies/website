@@ -12,6 +12,7 @@ mock.module("next/cache", { namedExports: { revalidatePath: () => {} } });
 mock.module("../mail/outbox", {
   namedExports: {
     connectedMailboxes: async () => [{ id: null, email: "hello@defect.tech", lastSyncedAt: new Date() }],
+    deliverExactly: async (compose: (from: null) => unknown) => ({ mailbox: null, gmailId: null, threadId: "sent-thread", headerMessageId: "", email: compose(null) }),
     deliver: async (compose: (from: null) => unknown) => ({ mailbox: null, gmailId: null, threadId: "sent-thread", headerMessageId: "", email: compose(null) }),
   },
 });
@@ -61,11 +62,11 @@ beforeEach(async () => {
   await saveLaunchedSite({ slug: lead.slug, ownerEmail: OWNER, url: "https://acme.example", businessId: lead.id, createdBy: "test" });
 });
 
-const mail = (direction: "in" | "out", address: string, minutes: number, subject = "Your changes") =>
+const mail = (direction: "in" | "out", address: string, minutes: number, subject = "Your changes", kind?: "automatic") =>
   database.insert(messages).values({
     businessId: lead.id,
     direction,
-    kind: direction === "in" ? "inbound" : "reply",
+    kind: kind ?? (direction === "in" ? "inbound" : "reply"),
     threadId: `thread-${made}`,
     fromAddress: direction === "in" ? address : "hello@defect.tech",
     toAddress: direction === "in" ? "hello@defect.tech" : address,
@@ -108,6 +109,12 @@ test("an email to a similar address is not an email to the owner", async () => {
 test("an automatic reply is not an answer", async () => {
   await mail("out", OWNER, 30);
   await mail("in", OWNER, 20, "Automatic reply: Your changes");
+  await isRefused();
+});
+
+test("an automatic reply told only by its headers is not an answer", async () => {
+  await mail("out", OWNER, 30);
+  await mail("in", OWNER, 20, "Thanks for your message", "automatic");
   await isRefused();
 });
 

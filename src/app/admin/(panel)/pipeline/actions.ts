@@ -6,7 +6,8 @@ import { RETRY_NOTE } from "@/lib/previewJobs";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
 import { businessById, updateBusiness } from "@/server/leads/businesses";
-import { skipLead, unskipLead } from "@/server/outreach/send";
+import { syncMail } from "@/server/mail/sync";
+import { releaseUnsent, skipLead, unskipLead } from "@/server/outreach/send";
 import { pipeline } from "@/server/pipeline";
 import { requestPreview } from "@/server/runner/jobs";
 
@@ -75,5 +76,22 @@ export async function setFounderAnswersAction(businessId: string, founderAnswers
   if (!business) return;
   await updateBusiness(businessId, { founderAnswers });
   await record(founder.email, founderAnswers ? "took over the emails of this business" : "gave the emails back to the bot", { businessId });
+  revalidatePath("/admin", "layout");
+}
+
+/** Reads Sent first: an email that did go out moves the lead on, and then nothing is released. */
+export async function releaseUnsentAction(id: string) {
+  const founder = await requireFounder();
+  await syncMail();
+  await releaseUnsent(id, founder);
+  revalidatePath("/admin", "layout");
+}
+
+export async function setMonthlyReportAction(businessId: string, sends: boolean) {
+  const founder = await requireFounder();
+  const business = await businessById(businessId);
+  if (!business) return;
+  await updateBusiness(businessId, { reportStoppedAt: sends ? null : new Date() });
+  await record(founder.email, sends ? "turned the monthly report on" : "turned the monthly report off", { businessId });
   revalidatePath("/admin", "layout");
 }

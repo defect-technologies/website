@@ -26,7 +26,7 @@ export function CheckMailButton() {
   );
 }
 
-export function ReplyBox({ businessId, to }: { businessId: string; to: string }) {
+export function ReplyBox({ businessId, to, from }: { businessId: string; to: string; from: string | null }) {
   const [state, action] = useActionState(replyAction.bind(null, businessId), { ok: false } as ReplyState);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -36,7 +36,7 @@ export function ReplyBox({ businessId, to }: { businessId: string; to: string })
   return (
     <form ref={form} action={action} className="flex flex-col gap-3">
       <label htmlFor="reply" className="text-sm font-medium">
-        Reply to {to}
+        {from ? `Reply to ${to} from ${from}` : `Reply to ${to}`}
       </label>
       <textarea id="reply" name="body" required rows={5} className={`${controlClass} resize-y`} placeholder="Hi Sam," />
       {state.error && <Notice tone="bad">{state.error}</Notice>}

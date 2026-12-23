@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ne, sql } from "drizzle-orm";
 import { isAutoReply } from "@/lib/autoReply";
 import { isAutomaticMail } from "@/lib/inbound";
 import { db } from "../db/client";
@@ -37,7 +37,7 @@ async function latestReplyAfter(businessId: string, owner: string, after: Date):
   const rows = await (await db())
     .select()
     .from(messages)
-    .where(and(eq(messages.businessId, businessId), eq(messages.direction, "in"), sql`lower(${messages.fromAddress}) = ${owner}`, gt(messages.at, after)))
+    .where(and(eq(messages.businessId, businessId), eq(messages.direction, "in"), ne(messages.kind, "automatic"), sql`lower(${messages.fromAddress}) = ${owner}`, gt(messages.at, after)))
     .orderBy(desc(messages.at));
   return rows.find(writtenByAPerson) ?? null;
 }

@@ -50,7 +50,7 @@ const TEMPLATE: Record<EmailKind, (settings: OutreachSettings) => string> = {
 export const templateFor = (kind: EmailKind, settings: OutreachSettings) => TEMPLATE[kind](settings);
 
 /** Only a business that asked us (the form or an email to hello@) gets the request email; every other lead gets the cold one. */
-export const firstKindFor = (business: Business): EmailKind => (business.source === "request" ? "requested" : "first");
+export const firstKindFor = (business: Pick<Business, "source">): EmailKind => (business.source === "request" ? "requested" : "first");
 
 export function composeBody(kind: EmailKind, business: Business, settings: OutreachSettings, problem?: string) {
   return fillTemplate(templateFor(kind, settings), templateValues(business, settings, problem));
@@ -75,6 +75,7 @@ type Check = { failed: (b: Business, s: OutreachSettings, context: SendContext) 
 const CHECKS: Check[] = [
   { failed: (b) => !b.email, fix: "Add an email address for this business.", fixedByEditing: true },
   { failed: (b, _s, { blocked }) => isBlocked(blocked, b), fix: "This business opted out, so it can't be emailed." },
+  { failed: (b) => Boolean(b.bouncedEmail) && b.email.toLowerCase() === b.bouncedEmail, fix: "This address bounced. Change the email address first." },
   { failed: (b) => !b.previewUrl, fix: "Build and deploy the preview first." },
   { failed: (b) => Boolean(b.previewGoneAt), fix: "This preview is gone from Vercel. Rebuild it, and the email can go out once the new one is built." },
   { failed: (b) => !b.priceArm, fix: "Pick $59 or $79 for this lead." },

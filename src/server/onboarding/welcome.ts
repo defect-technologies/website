@@ -1,18 +1,17 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
+import { SENT_UNCONFIRMED, STUDIO_INBOX, STUDIO_NAME } from "@/lib/senders";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { messages, type Business } from "../db/schema";
 import { env } from "../env";
 import { monthlyPriceOf } from "../leads/priceArm";
+import { SendOutcomeUnknown } from "../mail/gmail";
 import { connectedMailboxes, deliver } from "../mail/outbox";
 import { TEAM_SIGNATURE_TEXT, withTeamSignatureHtml } from "../mail/teamSignature";
 
 const SUBJECT = "Welcome to Defect Technologies";
-/** Clients hear from the studio inbox, never from a cold-email domain. */
-export const STUDIO_INBOX = "hello@defect.tech";
-/** The studio inbox writes as the team; founders' names are for cold email only. */
-export const STUDIO_NAME = "Defect Technologies";
+export { STUDIO_INBOX, STUDIO_NAME };
 
 export async function studioMailboxId() {
   const studio = (await connectedMailboxes()).find((mailbox) => mailbox.email.toLowerCase() === STUDIO_INBOX);
@@ -61,6 +60,21 @@ async function alreadyWelcomed(business: Business) {
  * It always comes from the studio inbox, where the Onboarding bot follows up. A failure is thrown to the payment's
  * follow-ups, which flag it for the founders, and the next sync tries again.
  */
+
+type Welcome = { to: string; body: string; gmailId: string | null; threadId: string | null; headerMessageId: string; fromAddress: string; mailboxId: string | null; sentBy: string };
+
+async function saveWelcome(business: Business, { to, ...sent }: Welcome) {
+  await (await db()).insert(messages).values({ businessId: business.id, direction: "out", kind: "welcome", toAddress: to, subject: SUBJECT, ...sent });
+}
+
+/** Kept on record when Gmail gives no answer, so the next sync does not send it a second time. */
+const unconfirmed = (to: string, body: string): Welcome => ({ to, body, gmailId: null, threadId: null, headerMessageId: "", fromAddress: STUDIO_INBOX, mailboxId: null, sentBy: SENT_UNCONFIRMED });
+
+/**
+ * Sent once, right after Stripe reports the checkout, and never again for a business that has the email on record.
+ * It always comes from the studio inbox, where the Onboarding bot follows up. A failure is thrown to the payment's
+ * follow-ups, which flag it for the founders, and the next sync tries again.
+ */
 export async function sendWelcome(business: Business, to: string) {
   if (await alreadyWelcomed(business)) return;
   const body = welcomeBody(business);
@@ -69,22 +83,11 @@ export async function sendWelcome(business: Business, to: string) {
       (from) => ({ from: { name: STUDIO_NAME, email: from?.email ?? "outbox@dev.localhost" }, to, subject: SUBJECT, body, html: withTeamSignatureHtml(body) }),
       await studioMailboxId(),
     );
-    await (await db()).insert(messages).values({
-      businessId: business.id,
-      mailboxId: delivery.mailbox?.id ?? null,
-      direction: "out",
-      kind: "welcome",
-      gmailId: delivery.gmailId,
-      threadId: delivery.threadId,
-      headerMessageId: delivery.headerMessageId,
-      fromAddress: delivery.email.from.email,
-      toAddress: to,
-      subject: SUBJECT,
-      body: delivery.email.body,
-      sentBy: "stripe sync",
-    });
+    const { gmailId, threadId, headerMessageId } = delivery;
+    await saveWelcome(business, { to, body: delivery.email.body, gmailId, threadId, headerMessageId, fromAddress: delivery.email.from.email, mailboxId: delivery.mailbox?.id ?? null, sentBy: "stripe sync" });
     await record("stripe sync", "sent welcome email", { businessId: business.id, detail: to });
   } catch (error) {
+    if (error instanceof SendOutcomeUnknown) await saveWelcome(business, unconfirmed(to, body));
     await record("stripe sync", "welcome email failed", { businessId: business.id, detail: (error as Error).message });
     throw error;
   }

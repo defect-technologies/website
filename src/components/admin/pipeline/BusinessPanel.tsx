@@ -1,16 +1,19 @@
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/ssr";
 import type { ReactNode } from "react";
 import { BOT_LABEL, ownerOfStage } from "@/lib/bots";
-import { passAction } from "@/app/admin/(panel)/pipeline/actions";
+import { passAction, releaseUnsentAction } from "@/app/admin/(panel)/pipeline/actions";
 import { builtDesignFor } from "@/server/boards/builtDesign";
-import type { Business } from "@/server/db/schema";
-import { env } from "@/server/env";
+import type { Business, Message } from "@/server/db/schema";
+import { devShortcutsEnabled, env } from "@/server/env";
 import { launchDomainOf } from "@/server/integrations/domain";
 import { buildCommand } from "@/server/leads/buildCommand";
 import { domainOf } from "@/server/mail/mime";
+import { connectedMailboxes } from "@/server/mail/outbox";
+import { replyPlan } from "@/server/mail/route";
 import { markThreadRead } from "@/server/mail/threads";
 import { previewLink } from "@/server/outreach/compose";
 import type { outreachQueue, QueueItem } from "@/server/outreach/queue";
+import { isUnconfirmedSend } from "@/server/outreach/send";
 import type { PipelineRow } from "@/server/pipeline";
 import { queueOnce } from "@/server/requestCache";
 import { launchBlocker } from "@/server/runner/jobs";
@@ -29,6 +32,7 @@ import { OptOutButton } from "../ThreadControls";
 import { KeyValue, Notice, When } from "../ui";
 import BotSwitch from "./BotSwitch";
 import NextStep, { type StepContext } from "./NextStep";
+import ReportSwitch from "./ReportSwitch";
 import WriteBox from "./WriteBox";
 import AdminLink from "@/components/admin/shell/AdminLink";
 
@@ -148,7 +152,25 @@ async function contextFor(row: PipelineRow): Promise<StepContext> {
   };
 }
 
-const replyAddress = (business: Business, detail: SiteDetail) => [...detail.thread].reverse().find((message) => message.direction === "in")?.fromAddress ?? business.email;
+/** Where an email from the panel would go and which inbox would send it, or nowhere when none may. */
+async function emailRoute(business: Business, thread: Message[]) {
+  const { to, mailbox } = replyPlan(business, thread, await connectedMailboxes());
+  const reachable = business.stage !== "opted_out" && Boolean(mailbox || devShortcutsEnabled);
+  return { emailTo: reachable ? to || null : null, emailFrom: mailbox?.email ?? null };
+}
+
+function UnconfirmedSend({ businessId }: { businessId: string }) {
+  return (
+    <Notice tone="warn">
+      <form action={releaseUnsentAction.bind(null, businessId)} className="flex flex-wrap items-center gap-3">
+        <p>Gmail did not confirm the first email. Check Sent in Gmail.</p>
+        <SubmitButton variant="soft" size="sm">
+          It was not sent
+        </SubmitButton>
+      </form>
+    </Notice>
+  );
+}
 
 /**
  * One business, opened: what it waits for and the button that moves it on, what happened lately, a box to write a note
@@ -159,13 +181,14 @@ export default async function BusinessPanel({ row, emailsOpen = false }: { row: 
   const context = await contextFor(row);
   const { detail } = context;
   if (emailsOpen) await markThreadRead(business.id);
-  const emailTo = business.stage === "opted_out" ? null : replyAddress(business, detail) || null;
+  const { emailTo, emailFrom } = await emailRoute(business, detail.thread);
   const emails = detail.thread.length;
   // A bot writes to a business only once it has had its first email, so the switch starts there.
   const bot = business.firstSentAt || business.paidAt ? ownerOfStage(business.stage) : null;
 
   return (
     <div className="flex flex-col gap-5">
+      {isUnconfirmedSend(business) && <UnconfirmedSend businessId={business.id} />}
       <NextStep context={context} />
       {detail.spotChecks.map((check) => (
         <Fold key={check.check.id} title="Rate this site: it was picked for a spot check">
@@ -179,8 +202,9 @@ export default async function BusinessPanel({ row, emailsOpen = false }: { row: 
         </Fold>
       )}
       <Events detail={detail} />
-      <WriteBox businessId={business.id} emailTo={emailTo} />
+      <WriteBox businessId={business.id} emailTo={emailTo} emailFrom={emailFrom} />
       {bot && <BotSwitch businessId={business.id} botName={BOT_LABEL[bot]} founderAnswers={business.founderAnswers} />}
+      {business.paidAt && <ReportSwitch businessId={business.id} stopped={Boolean(business.reportStoppedAt)} />}
       <Details business={business} detail={detail} />
     </div>
   );

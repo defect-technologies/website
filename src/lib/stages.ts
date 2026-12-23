@@ -21,5 +21,8 @@ export function stagesBefore(stage: Stage): Stage[] {
   return PIPELINE.slice(0, PIPELINE.indexOf(stage));
 }
 
+/** A business that pays us, or has: it gets client email, not sales email. */
+export const isClient = ({ stage, paidAt }: { stage: Stage; paidAt: Date | null }) => stage === "paid" || stage === "live" || Boolean(paidAt);
+
 export const PRICE_ARMS = [59, 79] as const;
 export type PriceArm = (typeof PRICE_ARMS)[number];

@@ -1,80 +1,83 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
+import { firstKindFor } from "../outreach/compose";
 import { SENT_FROM_GMAIL } from "@/lib/senders";
+import { PIPELINE } from "@/lib/stages";
 import { record } from "../activity";
+import { closeFlagsOn } from "../bots/flags";
 import { db } from "../db/client";
-import { businesses, mailboxes, messages, settings, type Business, type Mailbox } from "../db/schema";
+import { businesses, mailboxes, messages, settings, type Mailbox, type Message } from "../db/schema";
 import { recordUnmatchedEmail } from "../inbound/requests";
-import { advanceStage, optOut, updateBusiness } from "../leads/businesses";
-import { stagesBefore } from "@/lib/stages";
+import { advanceStage, updateBusiness } from "../leads/businesses";
+import { leadsByDomain } from "../leads/contactKeys";
 import { mailSince, MailboxNeedsReconnect, type IncomingEmail } from "./gmail";
-import { SHARED_MAIL_DOMAINS } from "../leads/contactKeys";
 import { domainOf } from "./mime";
 import { connectedMailboxes } from "./outbox";
+import { automaticOf, noteAutomatic, noteReply, type Lead } from "./received";
 
 const FIRST_SYNC_WINDOW = 14 * 24 * 60 * 60 * 1000;
+/** Gmail can file a message a little late, so each read starts this long before where the last one ended. */
+const OVERLAP_MS = 10 * 60_000;
 
-const OPT_OUT_WORDS = /\b(no thanks|no thank you|unsubscribe|remove me|stop emailing|not interested)\b/i;
-
-export function looksLikeOptOut(body: string) {
-  return OPT_OUT_WORDS.test(body.slice(0, 400));
-}
-
-type Lead = Pick<Business, "id" | "email" | "ownerEmail" | "website" | "placeId" | "stage" | "repliedAt" | "lastContactAt">;
 const leadColumns = {
   id: businesses.id,
+  businessName: businesses.businessName,
   email: businesses.email,
   placeId: businesses.placeId,
   ownerEmail: businesses.ownerEmail,
   website: businesses.website,
   stage: businesses.stage,
+  source: businesses.source,
+  paidAt: businesses.paidAt,
+  firstSentAt: businesses.firstSentAt,
   repliedAt: businesses.repliedAt,
   lastContactAt: businesses.lastContactAt,
+  bouncedEmail: businesses.bouncedEmail,
+  reportStoppedAt: businesses.reportStoppedAt,
 };
 
 type Index = { byThread: Map<string, Lead>; byEmail: Map<string, Lead>; byDomain: Map<string, Lead> };
 
+/** The most advanced lead comes last, so it wins an address or a thread that two leads share. */
 function indexBusinesses(all: Lead[], threads: { threadId: string | null; businessId: string }[]): Index {
-  const byId = new Map(all.map((b) => [b.id, b]));
-  const index: Index = { byThread: new Map(), byEmail: new Map(), byDomain: new Map() };
+  const ordered = [...all].sort((a, b) => PIPELINE.indexOf(a.stage) - PIPELINE.indexOf(b.stage));
+  const byId = new Map(ordered.map((b) => [b.id, b]));
+  const index: Index = { byThread: new Map(), byEmail: new Map(), byDomain: leadsByDomain(ordered) };
   for (const { threadId, businessId } of threads) {
     const business = byId.get(businessId);
     if (threadId && business) index.byThread.set(threadId, business);
   }
-  for (const business of all) {
+  for (const business of ordered) {
     for (const address of [business.email, business.ownerEmail].filter(Boolean)) index.byEmail.set(address.toLowerCase(), business);
-    for (const domain of [domainOf(business.website), domainOf(business.email)]) {
-      if (domain && !SHARED_MAIL_DOMAINS.has(domain)) index.byDomain.set(domain, business);
-    }
   }
   return index;
 }
 
-/** Thread first, then the exact address, then its company domain. Unmatched mail is left alone. */
+/** Thread first, then the exact address, then the domain of their own website. Unmatched mail is left alone. */
 function matchBusiness(threadId: string, address: string, index: Index): Lead | undefined {
   return index.byThread.get(threadId) ?? index.byEmail.get(address) ?? index.byDomain.get(domainOf(address));
 }
 
 /** The cold inbox copies its mail to hello@, so the same email (one Message-ID) can arrive through two inboxes. */
 async function alreadyStored(email: IncomingEmail, business: Lead): Promise<boolean> {
-  if (!email.headerMessageId) return false;
+  const sameEmail = email.headerMessageId ? and(eq(messages.businessId, business.id), eq(messages.headerMessageId, email.headerMessageId)) : undefined;
   const [found] = await (await db())
     .select({ id: messages.id })
     .from(messages)
-    .where(and(eq(messages.businessId, business.id), eq(messages.headerMessageId, email.headerMessageId)))
+    .where(or(eq(messages.gmailId, email.gmailId), sameEmail))
     .limit(1);
   return Boolean(found);
 }
 
-async function store(mailbox: Mailbox, email: IncomingEmail, business: Lead, direction: "in" | "out"): Promise<boolean> {
-  if (await alreadyStored(email, business)) return false;
+type Stored = Pick<Message, "direction" | "kind" | "sentBy" | "readAt">;
+
+async function store(mailbox: Mailbox, email: IncomingEmail, business: Lead, stored: Stored): Promise<boolean> {
   const inserted = await (await db())
     .insert(messages)
     .values({
       businessId: business.id,
       mailboxId: mailbox.id,
-      direction,
-      kind: direction === "in" ? "inbound" : "reply",
+      ...stored,
       gmailId: email.gmailId,
       threadId: email.threadId,
       headerMessageId: email.headerMessageId,
@@ -82,7 +85,6 @@ async function store(mailbox: Mailbox, email: IncomingEmail, business: Lead, dir
       toAddress: email.to,
       subject: email.subject,
       body: email.body,
-      sentBy: direction === "out" ? SENT_FROM_GMAIL : "",
       at: email.at,
     })
     .onConflictDoNothing()
@@ -90,46 +92,39 @@ async function store(mailbox: Mailbox, email: IncomingEmail, business: Lead, dir
   return inserted.length > 0;
 }
 
-/** A paying client who writes "unsubscribe" means the monthly report, not their plan, so only a prospect opts out this way. */
-const canOptOutByReply = (business: Lead) => stagesBefore("paid").includes(business.stage);
-
-/** "No thanks" ends it: the business and the address they wrote from go on the do-not-contact list, as the bots' opt-out does. */
-async function optOutByReply(business: Lead, email: IncomingEmail) {
-  await optOut(business, `Replied "${email.body.slice(0, 80).trim()}"`, [{ email: email.from }]);
-  await record("mail sync", "opted out by reply", { businessId: business.id, detail: email.from });
-}
-
-async function noteReply(business: Lead, email: IncomingEmail) {
-  await updateBusiness(business.id, { repliedAt: business.repliedAt ?? email.at, lastContactAt: email.at });
-  if (looksLikeOptOut(email.body) && canOptOutByReply(business)) return optOutByReply(business, email);
-  await advanceStage(business.id, "replied");
-  const detail = looksLikeOptOut(email.body) ? "looks like an opt-out" : email.from;
-  await record("mail sync", "reply received", { businessId: business.id, detail });
-}
-
-type InboxIndexes = { replying: Index; everyone: Index };
-
-/** Mail from a lead that isn't replying to us is another bot's, so only mail matching no lead at all goes to the inbound list. */
-async function storeUnmatched(mailbox: Mailbox, email: IncomingEmail, everyone: Index): Promise<number> {
-  if (matchBusiness(email.threadId, email.from, everyone)) return 0;
+/** Mail from a lead is kept at any stage. Spam and trash from anyone else stays where it is. */
+async function storeUnmatched(mailbox: Mailbox, email: IncomingEmail): Promise<number> {
+  if (email.folder) return 0;
   return (await recordUnmatchedEmail(mailbox, email)) ? 1 : 0;
 }
 
-async function syncInbox(mailbox: Mailbox, { replying, everyone }: InboxIndexes): Promise<number> {
-  const since = mailbox.lastSyncedAt ?? new Date(Date.now() - FIRST_SYNC_WINDOW);
-  const startedAt = new Date();
-  const batch = await mailSince(mailbox, "inbox", since);
-  const incoming = batch.emails.filter((email) => email.from !== mailbox.email);
-  let stored = 0;
-  for (const email of incoming) {
-    const business = matchBusiness(email.threadId, email.from, replying);
-    if (!business) stored += await storeUnmatched(mailbox, email, everyone);
-    if (!business || !(await store(mailbox, email, business, "in"))) continue;
-    await noteReply(business, email);
-    stored += 1;
-  }
-  await (await db()).update(mailboxes).set({ lastSyncedAt: batch.resumeFrom ?? startedAt, lastError: "" }).where(eq(mailboxes.id, mailbox.id));
-  return stored;
+/** A delivery report comes from the mail system, so it is matched by who it failed for when nothing else fits. */
+function senderOf(email: IncomingEmail, index: Index): Lead | undefined {
+  return matchBusiness(email.threadId, email.from, index) ?? (email.automatic === "bounce" ? index.byEmail.get(email.failedRecipient) : undefined);
+}
+
+type Reading = { mailbox: Mailbox; index: Index; ours: Set<string> };
+
+/** The effects come before the insert: a message that fails half way is unsaved, so the next sync runs them again. */
+async function receive({ mailbox, index, ours }: Reading, email: IncomingEmail): Promise<number> {
+  if (ours.has(email.from)) return 0;
+  const business = senderOf(email, index);
+  if (!business) return storeUnmatched(mailbox, email);
+  if (await alreadyStored(email, business)) return 0;
+  const automatic = automaticOf(email, business);
+  if (automatic) await noteAutomatic(business, email, automatic);
+  else await noteReply(business, email);
+  const stored: Stored = { direction: "in", kind: automatic ? "automatic" : "inbound", sentBy: "", readAt: automatic ? email.at : null };
+  return (await store(mailbox, email, business, stored)) ? 1 : 0;
+}
+
+/** A first email Gmail never confirmed, found in Sent: it did go out. */
+const confirmsSend = (business: Lead, email: IncomingEmail) => business.stage === "preview_built" && Boolean(business.firstSentAt) && email.to === business.email.toLowerCase();
+
+async function completeSend(mailbox: Mailbox, email: IncomingEmail, business: Lead) {
+  await updateBusiness(business.id, { threadId: email.threadId, firstMessageHeaderId: email.headerMessageId, mailboxId: mailbox.id });
+  await advanceStage(business.id, "sent");
+  await closeFlagsOn(business.id, ["email-quality"], "Closed itself: the email is in Sent.", "mail sync");
 }
 
 async function noteSent(business: Lead, email: IncomingEmail) {
@@ -138,57 +133,90 @@ async function noteSent(business: Lead, email: IncomingEmail) {
 }
 
 /** Mail the admin sent is already stored under its Gmail ID, so only mail sent from Gmail directly is new here. */
-async function syncSent(mailbox: Mailbox, index: Index): Promise<number> {
-  const since = mailbox.lastSentSyncedAt ?? new Date(Date.now() - FIRST_SYNC_WINDOW);
-  const startedAt = new Date();
-  let stored = 0;
-  const batch = await mailSince(mailbox, "sent", since);
-  for (const email of batch.emails) {
-    const business = matchBusiness(email.threadId, email.to, index);
-    if (!business || !(await store(mailbox, email, business, "out"))) continue;
-    await noteSent(business, email);
-    stored += 1;
+async function recordSent({ mailbox, index }: Reading, email: IncomingEmail): Promise<number> {
+  const business = matchBusiness(email.threadId, email.to, index);
+  if (!business || (await alreadyStored(email, business))) return 0;
+  const confirms = confirmsSend(business, email);
+  if (confirms) await completeSend(mailbox, email, business);
+  await noteSent(business, email);
+  const stored: Stored = { direction: "out", kind: confirms ? firstKindFor(business) : "reply", sentBy: SENT_FROM_GMAIL, readAt: null };
+  return (await store(mailbox, email, business, stored)) ? 1 : 0;
+}
+
+const withoutNulls = (text: string) => text.replaceAll("\u0000", "");
+
+type Outcome = { stored: number; problems: string[]; resumeAt: Date | null };
+
+/** One message that can't be saved doesn't hold up the others; the next read starts again at the earliest one. */
+async function handleAll(emails: IncomingEmail[], handle: (email: IncomingEmail) => Promise<number>): Promise<Outcome> {
+  const outcome: Outcome = { stored: 0, problems: [], resumeAt: null };
+  for (const email of emails) {
+    try {
+      outcome.stored += await handle(email);
+    } catch (error) {
+      console.error("[mail] saving a message", error);
+      outcome.problems.push(withoutNulls(`Could not save an email from ${email.from}: ${(error as Error).message}`));
+      const again = new Date(email.at.getTime() - 1000);
+      if (!outcome.resumeAt || again < outcome.resumeAt) outcome.resumeAt = again;
+    }
   }
-  await (await db()).update(mailboxes).set({ lastSentSyncedAt: batch.resumeFrom ?? startedAt }).where(eq(mailboxes.id, mailbox.id));
-  return stored;
+  return outcome;
+}
+
+/** Where the next read starts, plus the overlap it takes off again, so a long backlog still moves forward. */
+function nextCursor(points: (Date | null)[], startedAt: Date): Date {
+  const unread = points.filter((point) => point !== null).map((point) => point.getTime());
+  return unread.length ? new Date(Math.min(...unread) + OVERLAP_MS) : startedAt;
+}
+
+async function syncFolder(folder: "received" | "sent", reading: Reading): Promise<{ stored: number; problems: string[] }> {
+  const { mailbox } = reading;
+  const [column, handle] = folder === "received" ? (["lastSyncedAt", receive] as const) : (["lastSentSyncedAt", recordSent] as const);
+  const startedAt = new Date();
+  const cursor = mailbox[column] ?? new Date(startedAt.getTime() - FIRST_SYNC_WINDOW);
+  const batch = await mailSince(mailbox, folder, new Date(cursor.getTime() - OVERLAP_MS));
+  const { stored, problems, resumeAt } = await handleAll(batch.emails, (email) => handle(reading, email));
+  const lastError = problems[0] ?? "";
+  const clearsError = folder === "received" || lastError;
+  await (await db())
+    .update(mailboxes)
+    .set({ [column]: nextCursor([batch.resumeFrom, resumeAt], startedAt), ...(clearsError ? { lastError } : {}) })
+    .where(eq(mailboxes.id, mailbox.id));
+  return { stored, problems };
 }
 
 async function failMailbox(mailbox: Mailbox, error: unknown) {
-  const message = error instanceof MailboxNeedsReconnect ? `${(error as Error).message} Reconnect it.` : (error as Error).message;
-  await (await db()).update(mailboxes).set({ lastError: message }).where(eq(mailboxes.id, mailbox.id));
+  const message = error instanceof MailboxNeedsReconnect ? `${error.message} Reconnect it.` : (error as Error).message;
+  await (await db())
+    .update(mailboxes)
+    .set({ lastError: withoutNulls(message) })
+    .where(eq(mailboxes.id, mailbox.id))
+    .catch((saveError) => console.error("[mail] saving a mailbox's error", saveError));
 }
 
 export type MailSyncResult = { mailboxes: number; newMessages: number; errors: string[] };
 
-const REPLYING_STAGES: Lead["stage"][] = ["sent", "clicked", "replied", "paid", "live"];
-
-/** Mail we send can go to a lead before its first tracked email, so Sent also matches leads with a built preview. */
-const EMAILED_STAGES: Lead["stage"][] = ["preview_built", ...REPLYING_STAGES];
-
-async function syncMailbox(mailbox: Mailbox, inbound: InboxIndexes, outbound: Index): Promise<number> {
-  return (await syncInbox(mailbox, inbound)) + (await syncSent(mailbox, outbound));
+async function syncMailbox(reading: Reading, result: MailSyncResult) {
+  for (const folder of ["received", "sent"] as const) {
+    const { stored, problems } = await syncFolder(folder, reading);
+    result.newMessages += stored;
+    result.errors.push(...problems.map((problem) => `${reading.mailbox.email}: ${problem}`));
+  }
 }
 
 export async function syncMail(): Promise<MailSyncResult> {
   const all = await connectedMailboxes();
   const database = await db();
-  const [allLeads, threads] = await Promise.all([
+  const [leads, threads] = await Promise.all([
     database.select(leadColumns).from(businesses),
     database.selectDistinct({ threadId: messages.threadId, businessId: messages.businessId }).from(messages),
   ]);
-  const leads = allLeads.filter((lead) => EMAILED_STAGES.includes(lead.stage));
-  const inbound: InboxIndexes = {
-    replying: indexBusinesses(
-      leads.filter((lead) => REPLYING_STAGES.includes(lead.stage)),
-      threads,
-    ),
-    everyone: indexBusinesses(allLeads, threads),
-  };
-  const outbound = indexBusinesses(leads, threads);
+  const index = indexBusinesses(leads, threads);
+  const ours = new Set(all.map((mailbox) => mailbox.email.toLowerCase()));
   const result: MailSyncResult = { mailboxes: all.length, newMessages: 0, errors: [] };
   for (const mailbox of all) {
     try {
-      result.newMessages += await syncMailbox(mailbox, inbound, outbound);
+      await syncMailbox({ mailbox, index, ours }, result);
     } catch (error) {
       await failMailbox(mailbox, error);
       result.errors.push(`${mailbox.email}: ${(error as Error).message}`);
