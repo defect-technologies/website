@@ -1,8 +1,9 @@
 import "server-only";
 import { eq } from "drizzle-orm";
-import { plural, reportBody } from "@/lib/monthlyReport";
-import { totalActions } from "@/lib/siteAnalytics";
+import { reportBody, reportSubject } from "@/lib/monthlyReport";
+import type { SiteAnalytics } from "@/lib/siteAnalytics";
 import { record } from "../activity";
+import { raiseFlag } from "../bots/flags";
 import { db } from "../db/client";
 import { settings } from "../db/schema";
 import { siteName } from "../editor/signInLinks";
@@ -14,8 +15,8 @@ import { STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
 import { analyticsProject } from "../portal/context";
 import { sitesWithProjects, type SiteWithProject } from "../sites/clientSites";
 
-/** Below this many visitors in a month there's too little to say, so no email goes out. */
-const MIN_VISITORS = 30;
+/** The last day the job runs. A report still missing then is put in front of the founders. */
+const LAST_TRY_DAY = 7;
 
 const monthName = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" });
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -48,38 +49,83 @@ async function saveSent(key: string, slugs: Set<string>) {
     .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
 }
 
-type Outcome = "sent" | "quiet" | "unavailable" | "failed" | "stopped";
+type Month = ReturnType<typeof lastTwoMonths>;
 
-async function reportOne(site: SiteWithProject, month: ReturnType<typeof lastTwoMonths>): Promise<Outcome> {
-  if (site.reportStoppedAt) return "stopped";
+type Outcome = "sent" | "unavailable" | "failed" | "stopped" | "not_live";
+
+/** Whether the site was a client's live website for any part of the month. A yearly plan runs on after it is cancelled. */
+function wasLiveIn({ launchedAt, cancelledAt, planEndsAt }: SiteWithProject, { current }: Month): boolean {
+  const endedAt = planEndsAt ?? cancelledAt;
+  const launchedLater = Boolean(launchedAt && isoDay(launchedAt) > current.until);
+  const endedEarlier = Boolean(endedAt && isoDay(endedAt) < current.since);
+  return !launchedLater && !endedEarlier;
+}
+
+/** Analytics that is switched off reads as all zeros, so zeros are never sent as a site's numbers. */
+async function countsFor(site: SiteWithProject, month: Month): Promise<SiteAnalytics | null> {
   const analytics = await analyticsBetween(analyticsProject(site), month.current, month.previous);
-  if (analytics.state !== "ok") return "unavailable";
-  if (analytics.data.visitors.now < MIN_VISITORS) return "quiet";
-  const body = reportBody(analytics.data, {
+  if (analytics.state !== "ok") return null;
+  const { visitors, pageviews } = analytics.data;
+  return visitors.now === 0 && pageviews.now === 0 ? null : analytics.data;
+}
+
+async function noteFailed(site: SiteWithProject, detail: string) {
+  await record("monthly report", "monthly report failed", { businessId: site.businessId, detail });
+}
+
+async function emailReport(site: SiteWithProject, month: Month, data: SiteAnalytics) {
+  const body = reportBody(data, {
     firstName: site.ownerFirstName,
     siteName: siteName(site.businessName, site.url),
     dashboardUrl: new URL("/portal", env.siteUrl()).toString(),
     month: month.label,
     earlier: month.earlier,
   });
-  const subject = `Your website in ${month.label}: ${plural(totalActions(analytics.data).now, "person", "people")} reached you`;
+  const subject = reportSubject(data, month.label);
+  await deliver((from) => ({ from: { name: STUDIO_NAME, email: from?.email ?? "outbox@dev.localhost" }, to: site.ownerEmail, subject, body, html: withTeamSignatureHtml(body) }), await studioMailboxId());
+}
+
+async function reportOne(site: SiteWithProject, month: Month): Promise<Outcome> {
+  if (site.reportStoppedAt) return "stopped";
+  if (!wasLiveIn(site, month)) return "not_live";
+  const data = await countsFor(site, month);
+  if (!data) {
+    await noteFailed(site, "No visitor numbers to report. Check that Web Analytics is on for the site.");
+    return "unavailable";
+  }
   try {
-    await deliver((from) => ({ from: { name: STUDIO_NAME, email: from?.email ?? "outbox@dev.localhost" }, to: site.ownerEmail, subject, body, html: withTeamSignatureHtml(body) }), await studioMailboxId());
+    await emailReport(site, month, data);
   } catch (error) {
-    await record("monthly report", "monthly report failed", { businessId: site.businessId, detail: (error as Error).message });
+    await noteFailed(site, (error as Error).message);
     return "failed";
   }
   return "sent";
 }
 
-async function noteSent(site: SiteWithProject, month: ReturnType<typeof lastTwoMonths>) {
+async function noteSent(site: SiteWithProject, month: Month) {
   await record("monthly report", "sent the monthly report", { businessId: site.businessId, detail: `${month.label} to ${site.ownerEmail}` }).catch((error) => console.error("[monthly report] log", error));
 }
 
+async function askAboutMissing(site: SiteWithProject, month: Month) {
+  if (!site.businessId) return;
+  await raiseFlag("runner", site.businessId, {
+    headline: `${site.businessName ?? site.slug} has no monthly report yet`,
+    needs: "fix",
+    ask: `Check the site's Web Analytics on Vercel and the studio inbox, then send the ${month.label} report.`,
+    options: [],
+    fixer: "either",
+    topic: "other",
+    urgent: false,
+    details: `The ${month.label} report was still unsent on day ${LAST_TRY_DAY}.`,
+  }).catch((error) => console.error("[monthly report] card", error));
+}
+
+const isMissing = (outcome: Outcome) => outcome === "unavailable" || outcome === "failed";
+
 /**
- * On the 1st, emails each live site's owner what last month brought: who reached them and how, visitors,
- * the top source, and anything that needs a look. Sites with fewer than 30 visitors get nothing. Each site
- * is emailed at most once a month, even if the job runs again.
+ * Emails each live site's owner what last month brought: the taps on their buttons, visitors, the main source and
+ * anything that needs a look. It runs on each of the first seven days until every report has gone, and each site is
+ * emailed at most once a month.
  */
 export async function sendMonthlyReports(now = new Date()): Promise<Record<string, Outcome>> {
   const month = lastTwoMonths(now);
@@ -87,8 +133,10 @@ export async function sendMonthlyReports(now = new Date()): Promise<Record<strin
   const outcomes: Record<string, Outcome> = {};
   for (const site of await sitesWithProjects()) {
     if (sent.has(site.slug)) continue;
-    outcomes[site.slug] = await reportOne(site, month);
-    if (outcomes[site.slug] !== "sent") continue;
+    const outcome = await reportOne(site, month);
+    outcomes[site.slug] = outcome;
+    if (isMissing(outcome) && now.getUTCDate() >= LAST_TRY_DAY) await askAboutMissing(site, month);
+    if (outcome !== "sent") continue;
     sent.add(site.slug);
     await saveSent(month.key, sent);
     await noteSent(site, month);

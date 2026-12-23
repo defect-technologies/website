@@ -8,6 +8,6 @@
     { "path": "/api/cron/digest", "schedule": "0 2 * * *" },
     { "path": "/api/cron/analytics-spend", "schedule": "0 16 * * *" },
     { "path": "/api/cron/vercel-usage", "schedule": "0 17 9 * *" },
-    { "path": "/api/cron/monthly-report", "schedule": "0 16 1 * *" }
+    { "path": "/api/cron/monthly-report", "schedule": "0 16 1-7 * *" }
   ]
 }

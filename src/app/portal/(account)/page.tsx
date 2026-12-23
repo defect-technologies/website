@@ -2,7 +2,7 @@ import { ArrowUpRight, Clock, EnvelopeSimple } from "@phosphor-icons/react/dist/
 import type { Metadata } from "next";
 import { buttonClasses } from "@/components/Button";
 import { Notice } from "@/components/admin/ui";
-import { BusiestTimes, InsightCards, RangePicker, RankedList, ReachedYou, VisitorsCard } from "@/components/portal/Dashboard";
+import { BusiestTimes, InsightCards, RangePicker, RankedList, ButtonTaps, VisitorsCard } from "@/components/portal/Dashboard";
 import PortalShell from "@/components/portal/PortalShell";
 import { isConnectResult, type ConnectResult } from "@/lib/domainConnectResult";
 import { hasAnyData, insights, parseRange } from "@/lib/siteAnalytics";
@@ -79,10 +79,10 @@ export default async function PortalDashboard({ searchParams }: { searchParams: 
       {analytics.state === "ok" && (
         <>
           <InsightCards items={insights(analytics.data, days)} />
-          <ReachedYou analytics={analytics.data} days={days} />
+          <ButtonTaps analytics={analytics.data} days={days} />
           <div className="grid gap-6 lg:grid-cols-2">
-            <RankedList title="Pages people reached you from" rows={analytics.data.actionPages} unit="people" />
-            <RankedList title="Where those customers came from" rows={analytics.data.actionSources} unit="people" />
+            <RankedList title="Pages where people tapped" rows={analytics.data.actionPages} unit="taps" />
+            <RankedList title="Where those visits came from" rows={analytics.data.actionSources} unit="taps" />
           </div>
           <VisitorsCard analytics={analytics.data} days={days} />
           <div className="grid gap-6 lg:grid-cols-2">
