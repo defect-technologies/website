@@ -16,6 +16,7 @@ import { When } from "@/components/admin/ui";
 import { businessPath } from "@/lib/adminPaths";
 import { STEP_LABEL, stepNumber } from "@/lib/ladder";
 import { requireFounder } from "@/server/auth/session";
+import { awaitsReplyAfterAnswer } from "@/lib/inbound";
 import type { InboundRequest } from "@/server/db/schema";
 import { inbox, type InboxItem } from "@/server/inbox";
 import { leadMatcher } from "@/server/inbound/requests";
@@ -129,7 +130,7 @@ async function Request({ request }: { request: InboundRequest }) {
     const matched: MatchedLead = lead ? { id: lead.id, businessName: lead.businessName, stage: lead.stage } : null;
     return <RequestCard request={request} lead={matched} />;
   }
-  if (request.kind === "founder") return <FounderEmailCard request={request} />;
+  if (request.kind === "founder" || awaitsReplyAfterAnswer(request)) return <FounderEmailCard request={request} />;
   const sorted = request.kind === "bot";
   return (
     <div className="bg-surface shadow-card flex flex-col gap-3 rounded-2xl p-5">

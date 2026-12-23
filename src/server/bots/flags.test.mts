@@ -29,6 +29,9 @@ const schema = await import("../db/schema");
 const { closeFlagForBot, createFlag, flagForBot, listFlags, raiseFlag } = await import("./flags");
 const { inboundForBot, sortInbound } = await import("./inbound");
 const { resolveFlagAction } = await import("@/app/admin/(panel)/review/actions");
+const { closeRequest } = await import("../inbound/requests");
+const { inbox } = await import("../inbox");
+const { inboxWaiting } = await import("../today");
 
 const database = await db();
 const key = (bot: Bot) => ({ id: "key", bot, stages: BOT_STAGES[bot] }) as unknown as import("../db/schema").BotKey;
@@ -65,6 +68,12 @@ async function answer(id: string, text: string) {
   await resolveFlagAction(form);
 }
 
+async function raiseEmailCard(email: string) {
+  const [request] = await database.insert(schema.inboundRequests).values({ source: "email", email, subject: "Hello" }).returning();
+  const { flagId } = await sortInbound(key("client_care"), request.id, { kind: "founder", reason: "Asks for a refund", name: "", businessName: "", website: "", about: "", flag: flagBody() });
+  return { requestId: request.id, flagId: flagId! };
+}
+
 const listedIds = async (bot: Bot) => (await listFlags(key(bot), "answered")).flags.map((flag) => flag.id);
 
 after(closeDatabase);
@@ -78,6 +87,11 @@ describe("raising flags", () => {
     assert.equal(merged, false);
     assert.notEqual(flag.id, runnerCard.id);
     assert.equal((await stored(runnerCard.id)).link, "https://a.example");
+  });
+
+  it("tells a bot that moved the lead on how to send its flag anyway", async () => {
+    const lead = await insertLead("paid");
+    await assert.rejects(createFlag(key("outreach"), flagBody({ leadId: lead })), { status: 403, message: /again without leadId/ });
   });
 
   it("refuses the runner's topic and another bot's lead", async () => {
@@ -133,15 +147,43 @@ describe("answers", () => {
     assert.ok(!(await listedIds("outreach")).includes(flag.id));
   });
 
+  it("can be read and closed again by the new owner after it is closed", async () => {
+    const lead = await insertLead("sent");
+    const { flag } = await raiseFlag("outreach", lead, flagBody());
+    await database.update(schema.businesses).set({ stage: "paid" }).where(eq(schema.businesses.id, lead));
+    await answer(flag.id, "Yes");
+    await closeFlagForBot(key("onboarding"), flag.id, { reason: "Told the owner." });
+
+    assert.equal((await flagForBot(key("onboarding"), flag.id)).flag.status, "closed");
+    await assert.rejects(closeFlagForBot(key("onboarding"), flag.id, { reason: "Told the owner." }), { status: 409 });
+  });
+
   it("to an email from an unknown sender hand it back to Client care to reply", async () => {
-    const [request] = await database.insert(schema.inboundRequests).values({ source: "email", email: "stranger@example.com", subject: "Hello" }).returning();
-    const { flagId } = await sortInbound(key("client_care"), request.id, { kind: "founder", reason: "Asks for a refund", name: "", businessName: "", website: "", about: "", flag: flagBody() });
-    assert.equal((await inboundForBot(key("client_care"), request.id)).founderAnswer, "");
+    const { requestId, flagId } = await raiseEmailCard("stranger@example.com");
+    assert.equal((await inboundForBot(key("client_care"), requestId)).founderAnswer, "");
 
-    await answer(flagId!, "Refund them");
+    await answer(flagId, "Refund them");
 
-    const view = await inboundForBot(key("client_care"), request.id);
+    const view = await inboundForBot(key("client_care"), requestId);
     assert.deepEqual([view.kind, view.status, view.founderAnswer], ["bot", "open", "Refund them"]);
-    assert.ok((await listedIds("client_care")).includes(flagId!));
+    assert.ok((await listedIds("client_care")).includes(flagId));
+  });
+
+  it("keep that email waiting for a founder until someone replies or closes it", async () => {
+    const { requestId, flagId } = await raiseEmailCard("waiting@example.com");
+    const badge = await inboxWaiting();
+
+    await answer(flagId, "I'll reply myself");
+
+    const { waiting, all } = await inbox();
+    assert.ok(waiting.some((item) => item.id === requestId));
+    assert.equal(all.filter((item) => item.id === requestId).length, 1);
+    assert.equal(await inboxWaiting(), badge);
+
+    await closeRequest(requestId, "", "founder@defect.tech");
+
+    assert.ok(!(await inbox()).all.some((item) => item.id === requestId));
+    assert.equal(await inboxWaiting(), badge - 1);
+    assert.equal((await stored(flagId)).note, "I'll reply myself\n\nDealt with in the admin.");
   });
 });

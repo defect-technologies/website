@@ -6,11 +6,10 @@ import { FIXERS, FLAG_NEEDS, FLAG_TOPICS, headlineProblem, type FlagTopic } from
 import type { Stage } from "@/lib/stages";
 import { record } from "../activity";
 import { db } from "../db/client";
-import { activity, businesses, flags, type BotKey, type Flag } from "../db/schema";
+import { activity, businesses, flags, type BotKey, type Business, type Flag } from "../db/schema";
 import { businessById } from "../leads/businesses";
 import { alertFounders } from "../flags/notify";
 import { actorOf, BotError } from "./http";
-import { ownedLead } from "./leads";
 
 const OLD_SHAPE_HELP =
   'Flags have a new shape: {"headline": "<one plain sentence, 80 characters at most>", "needs": "decision" | "fix" | "nothing", "ask": "<the question, or the step to take>", "options": ["<answer>", "<answer>"], "fixer": "either" | "brendan" | "boris" | "claude", "topic": "<topic>", "urgent": false, "details": "<what happened and what you did>", "leadId": "<id>", "link": "<thread link>"}.';
@@ -123,9 +122,16 @@ export async function raiseFlag(bot: Bot, businessId: string | null, flag: NewFl
   return { flag: saved, merged: Boolean(existing), alerted: await alertIfNewlyUrgent(saved, existing) };
 }
 
+async function flaggableLead(key: BotKey, id: string): Promise<Business> {
+  const lead = await businessById(id);
+  if (!lead) throw new BotError(404, "No lead has that ID.");
+  if (!key.stages.includes(lead.stage)) throw new BotError(403, `This lead is at stage ${lead.stage}, which belongs to another bot. If the founders still need to hear from you, send the flag again without leadId and name the business in details.`);
+  return lead;
+}
+
 export async function createFlag(key: BotKey, body: NewFlag) {
   if (body.topic === "preview-review") throw new BotError(403, "Only the preview runner raises preview-review flags. Pick another topic.");
-  const lead = body.leadId ? await ownedLead(key, body.leadId) : null;
+  const lead = body.leadId ? await flaggableLead(key, body.leadId) : null;
   const { flag, merged } = await raiseFlag(key.bot as Bot, lead?.id ?? null, body);
   return { ok: true, flagId: flag.id, merged, ...(merged ? { note: "Added to your open flag on this lead." } : {}) };
 }
@@ -210,7 +216,8 @@ export async function listFlags(key: BotKey, status?: FlagStatus) {
 
 async function mayRead(key: BotKey, flag: Flag): Promise<boolean> {
   if (isOverseer(key) || flag.bot === key.bot) return true;
-  return flag.status === "answered" && answerBelongsTo(key, flag, await leadStageOf(flag));
+  const wasForTheOwner = flag.status === "answered" || (flag.status === "closed" && flag.needs === "decision");
+  return wasForTheOwner && answerBelongsTo(key, flag, await leadStageOf(flag));
 }
 
 export async function flagForBot(key: BotKey, id: string): Promise<{ flag: Flag }> {

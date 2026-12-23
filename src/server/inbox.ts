@@ -1,7 +1,8 @@
 import "server-only";
 import type { Step } from "@/lib/ladder";
 import type { InboundRequest } from "./db/schema";
-import { openFromPeople, pastRequests } from "./inbound/requests";
+import { awaitsReplyAfterAnswer } from "@/lib/inbound";
+import { openForFounders, openFromPeople, pastRequests } from "./inbound/requests";
 import { pipeline } from "./pipeline";
 import { threadsOnce } from "./requestCache";
 
@@ -24,7 +25,7 @@ function requestItem(request: InboundRequest, waits: boolean): InboxItem {
  * is in the full list only, and mail a program sent is in neither.
  */
 export async function inbox() {
-  const [threads, { rows }, forFounders, forBots, past] = await Promise.all([threadsOnce(), pipeline(), openFromPeople(["request", "founder", "unsorted"]), openFromPeople(["bot"]), pastRequests(30)]);
+  const [threads, { rows }, forFounders, forBots, past] = await Promise.all([threadsOnce(), pipeline(), openForFounders(), openFromPeople(["bot"]), pastRequests(30)]);
   const places = new Map(rows.map((row) => [row.business.id, row.place]));
   const conversations: InboxItem[] = threads.map((thread) => ({
     kind: "thread",
@@ -37,7 +38,7 @@ export async function inbox() {
     ours: thread.lastDirection === "out",
     step: places.get(thread.business.id)?.step ?? "closed",
   }));
-  const all = [...conversations, ...forFounders.map((request) => requestItem(request, true)), ...forBots.map((request) => requestItem(request, false))].sort((a, b) => b.at.getTime() - a.at.getTime());
+  const all = [...conversations, ...forFounders.map((request) => requestItem(request, true)), ...forBots.filter((request) => !awaitsReplyAfterAnswer(request)).map((request) => requestItem(request, false))].sort((a, b) => b.at.getTime() - a.at.getTime());
   return { waiting: all.filter((item) => item.waits), all, past };
 }
 
