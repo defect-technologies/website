@@ -36,3 +36,9 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
 
 Undo a bad deploy: `vercel rollback`. New deploys then stay off the domain until you run `vercel promote <deployment url>` on the fixed one.
+
+## Cron jobs, alerts and backups
+
+Each route under `src/app/api/cron` goes through `cronRoute`, which reports the run to Healthchecks when `HC_PING_KEY` is set. Founders are emailed from the studio inbox, and through Resend when that fails.
+
+The private backups repo runs `scripts/backup/photos.mts` and `scripts/backup/counts.mts`.

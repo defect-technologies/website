@@ -5,6 +5,7 @@ import type { Founder } from "../auth/session";
 import { db } from "../db/client";
 import { activity, messages, previewReviews } from "../db/schema";
 import { askFounder, cardName } from "../mail/founderCards";
+import { connectedMailboxes } from "../mail/outbox";
 import { BOT_READ_FRESH_MS, syncMailIfStale } from "../mail/sync";
 import { tooManyBounces } from "./bounces";
 import { outreachSettings } from "../settings";
@@ -26,7 +27,7 @@ const FAILED = "could not send";
 const FAILURES_BEFORE_CARD = 3;
 const HOUR = 60 * 60 * 1000;
 
-export type AutoSendOutcome = { sent: string } | { skipped: string };
+export type AutoSendOutcome = { sent: string } | { skipped: string } | { failed: string };
 
 function pacificClock(now: Date) {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short", hour: "numeric", hourCycle: "h23" }).formatToParts(now);
@@ -121,6 +122,7 @@ async function whyNotNow(now: Date): Promise<string | null> {
   if ((await minutesSinceLastSend(now)) < MINUTES_BETWEEN) return `The last email went out less than ${MINUTES_BETWEEN} minutes ago.`;
   // A reply or a bounce that arrived since the last sync changes what may go out.
   await syncMailIfStale(BOT_READ_FRESH_MS);
+  if ((await connectedMailboxes()).some((mailbox) => mailbox.lastError)) return "An inbox can't be read, so automatic sending waits.";
   if (await tooManyBounces(now)) return "Automatic sending is paused: too many first emails bounced.";
   return null;
 }
@@ -128,7 +130,7 @@ async function whyNotNow(now: Date): Promise<string | null> {
 /**
  * Sends the next due email when Settings > Automation has automatic sending on. Vercel Cron calls it every few minutes; each
  * call sends one email at most. An email that fails is logged and the next one is tried, so one bad lead can't hold
- * the queue.
+ * the queue. A run in which every try failed says so, because then the fault is likely ours and not a lead's.
  */
 export async function sendNextApprovedEmail(now = new Date()): Promise<AutoSendOutcome> {
   const settings = await outreachSettings();
@@ -139,10 +141,12 @@ export async function sendNextApprovedEmail(now = new Date()): Promise<AutoSendO
   const failures = await recentFailures(now);
   const passedOver = failedToday(failures, now);
   const due = (await nextEmails()).filter((item) => !passedOver(item));
-  for (const item of due.slice(0, ATTEMPTS_PER_RUN)) {
+  const tried = due.slice(0, ATTEMPTS_PER_RUN);
+  for (const item of tried) {
     const result = await sendOutreach(item.kind, item.business.id, sender);
     if (result.ok) return { sent: `${item.kind} to ${item.business.businessName}` };
     await noteFailure(item, result.error, failures.get(item.business.id)?.length ?? 0);
   }
+  if (tried.length === ATTEMPTS_PER_RUN) return { failed: `${ATTEMPTS_PER_RUN} emails in a row could not be sent.` };
   return { skipped: "Nothing is due." };
 }

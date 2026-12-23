@@ -32,11 +32,14 @@ mock.module("../mail/outbox", {
     deliver: recordDelivery,
     deliverCold: recordDelivery,
     coldMailboxes: async () => null,
-    connectedMailboxes: async () => [],
+    connectedMailboxes: async () => inboxes,
     sendingMailbox: async () => null,
     NoSendingInbox: class extends Error {},
   },
 });
+
+/** The connected inboxes, as the last sync left them. */
+let inboxes: { lastError: string }[] = [];
 
 /** What the sync before a run finds in Gmail. */
 let arriving: () => Promise<unknown> = async () => {};
@@ -82,6 +85,7 @@ after(async () => {
 beforeEach(async () => {
   sentTo = [];
   failing = new Set();
+  inboxes = [];
   arriving = async () => {};
   await database.delete(flags);
   await saveOutreachSettings(settings, "test");
@@ -145,6 +149,25 @@ async function addSent(slug: string, fields: Partial<typeof businesses.$inferIns
 }
 
 describe("what holds an automatic email back", () => {
+  it("waits while an inbox cannot be read, because a reply may be sitting in it", async () => {
+    await approve(await addLead("shop", "owner@shop.example"), "shop");
+    inboxes = [{ lastError: "" }, { lastError: "Google signed this inbox out." }];
+    assert.deepEqual(await sendNextApprovedEmail(TUESDAY_MORNING), { skipped: "An inbox can't be read, so automatic sending waits." });
+    assert.deepEqual(sentTo, []);
+  });
+
+  it("reports a failed run when three sends in a row fail, and not when one or two do", async () => {
+    for (const slug of ["one", "two"]) {
+      await approve(await addLead(slug, `owner@${slug}.example`), slug);
+      failing.add(`owner@${slug}.example`);
+    }
+    assert.ok("skipped" in (await sendNextApprovedEmail(TUESDAY_MORNING)));
+    await database.delete(activity);
+    await approve(await addLead("three", "owner@three.example"), "three");
+    failing.add("owner@three.example");
+    assert.ok("failed" in (await sendNextApprovedEmail(TUESDAY_MORNING)));
+  });
+
   it("sends no follow-up to an owner whose answer arrives with the sync before the run", async () => {
     const id = await addSent("answered");
     arriving = () => database.update(businesses).set({ stage: "replied", repliedAt: new Date() }).where(eq(businesses.id, id));

@@ -160,6 +160,16 @@ export async function closeFlagsOn(businessId: string, topics: FlagTopic[], reas
   if (closed.length) await record(by, "closed a flag", { businessId, detail: reason });
 }
 
+/** Closes the open cards with this headline, about a lead or about none, because what they were about has cleared. */
+export async function closeFlagsHeadlined(headline: string, reason: string, by: string) {
+  const closed = await (await db())
+    .update(flags)
+    .set({ status: "closed", note: reason, reviewer: by, resolvedAt: new Date() })
+    .where(and(eq(flags.headline, headline), eq(flags.status, "open")))
+    .returning({ businessId: flags.businessId });
+  for (const { businessId } of closed) await record(by, "closed a flag", { businessId, detail: reason });
+}
+
 export const CloseBody = z.object({ reason: z.string().trim().min(1).max(500) });
 
 const isOverseer = (key: BotKey) => (key.bot as Bot) === "overseer";
