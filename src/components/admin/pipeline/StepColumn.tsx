@@ -2,7 +2,7 @@ import { ArrowCounterClockwise, ArrowRight, CaretRight, Minus, Plus } from "@pho
 import type { ReactNode } from "react";
 import { retryFailedBuildsAction } from "@/app/admin/(panel)/pipeline/actions";
 import { buttonClasses } from "@/components/Button";
-import { pipelinePath, settingsPath } from "@/lib/adminPaths";
+import { pipelinePath, reviewPath, settingsPath } from "@/lib/adminPaths";
 import { stepParts } from "@/lib/buildStatus";
 import { causeSpec, STEP_LABEL, stepNumber, type Cause, type Step } from "@/lib/ladder";
 import type { PipelineRow, StepGroup } from "@/server/pipeline";
@@ -81,7 +81,7 @@ function pagerFor(rows: PipelineRow[], index: number, shared: Shared): PagerLink
 }
 
 /** What a group's businesses share is done for all of them here: the first design to choose, the first site to check, every failed build. */
-function GroupAction({ group }: { group: StepGroup }) {
+function GroupAction({ group, step }: { group: StepGroup; step: Step }) {
   const first = group.rows[0];
   if (group.cause === "design_choose" && first.boardId) {
     return (
@@ -93,7 +93,7 @@ function GroupAction({ group }: { group: StepGroup }) {
   }
   if ((["check_repair", "check_held", "check_waiting"] as Cause[]).includes(group.cause)) {
     return (
-      <AdminLink href={`/admin/review?id=${first.business.id}`} className={buttonClasses("soft", "sm")}>
+      <AdminLink href={reviewPath(first.business.id, pipelinePath(step))} className={buttonClasses("soft", "sm")}>
         Check
         <ArrowRight size={16} aria-hidden="true" />
       </AdminLink>
@@ -139,7 +139,7 @@ function Group({ group, shared }: { group: StepGroup; shared: Shared }) {
           {causeSpec(group.cause).label}
           <span className="text-ink-faint font-normal tabular-nums">{group.rows.length}</span>
         </h3>
-        <GroupAction group={group} />
+        <GroupAction group={group} step={shared.step} />
       </div>
       <Rows rows={group.rows.slice(0, ROWS_SHOWN)} all={group.rows} shared={shared} offset={0} />
       {rest.length > 0 && (

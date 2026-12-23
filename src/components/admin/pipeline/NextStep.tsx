@@ -4,6 +4,7 @@ import { putBackAction, retryBuildAction } from "@/app/admin/(panel)/pipeline/ac
 import { approvePreviewAction, launchSiteAction, requestPreviewAction, runNextAction, settleAbandonedJobAction } from "@/app/admin/(panel)/sites/actions";
 import { buttonClasses } from "@/components/Button";
 import type { OutreachSettings } from "@/lib/emailTemplate";
+import { businessPath, reviewPath } from "@/lib/adminPaths";
 import { causeSpec, type Cause } from "@/lib/ladder";
 import type { Business } from "@/server/db/schema";
 import type { QueueItem } from "@/server/outreach/queue";
@@ -204,7 +205,7 @@ function checkCard(context: StepContext): CardParts {
     sub: "You approve it, or you send notes to the builder. The first email goes out only after an approval.",
     actions: (
       <>
-        <AdminLink href={`/admin/review?id=${business.id}`} className={buttonClasses("solid")}>
+        <AdminLink href={reviewPath(business.id, businessPath(business.id))} className={buttonClasses("solid")}>
           Check the site
           <ArrowRight size={18} aria-hidden="true" />
         </AdminLink>

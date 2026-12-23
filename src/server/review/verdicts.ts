@@ -77,6 +77,7 @@ export async function approveReview(reviewer: string, input: ReviewInput): Promi
   const checked = await reviewedLead({ ...input, notes: [] });
   if (checked.error !== null) return { ok: false, message: checked.error };
   const { lead, review } = checked;
+  if (await activeJobFor(lead.id)) return { ok: false, message: "This preview is rebuilding. Approve the new one when it's ready." };
   if (lead.stage === "new") {
     await updateBusiness(lead.id, { stage: "preview_built" });
     await closeFlagsOn(lead.id, ["preview-review"], "The preview was approved on the review page.", reviewer);

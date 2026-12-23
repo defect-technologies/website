@@ -16,6 +16,14 @@ export function pipelinePath(step?: Step | null, query: { b?: string | null; per
 /** A business wherever it is now: the address finds its step and opens it there. */
 export const businessPath = (id: string) => `/admin/business/${id}`;
 
+const ADMIN_PATH = /^\/admin(\/[\w-]+)*(\?[\w=&-]*)?$/;
+
+/** The admin page a `?from=` value names, or Today when it names none. An address outside the admin is never followed. */
+export const returnPath = (from?: string): string => (from && ADMIN_PATH.test(from) ? from : "/admin");
+
+/** A site's review, which closes back to `from`. */
+export const reviewPath = (id: string, from?: string) => withQuery("/admin/review", { id, from });
+
 export const SETTINGS_SECTIONS = ["automation", "emails", "money", "team", "connections", "activity"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 

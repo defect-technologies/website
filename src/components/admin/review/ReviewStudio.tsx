@@ -30,11 +30,11 @@ import { useProposalAnswer } from "./useProposalAnswer";
 import { useShowAsk } from "./useShowAsk";
 import { useStudioAsks } from "./useStudioAsks";
 import { usePhoneReview } from "./usePhoneReview";
+import { type ReviewNotice, useReviewNotice } from "./useReviewNotice";
 import DesignSwitch, { ADDRESS_LINK, DesignAddress, PhoneDesignBar } from "./DesignSwitch";
 import { type StagePicture } from "./PreviewStage";
 import { type DesignView, type StudioDesign, useDesignView } from "./useDesignView";
 import { reviewHref, type StudioActions, type StudioPaths, StudioProvider, useStudio } from "./StudioContext";
-import type { ReviewResult } from "@/server/review/verdicts";
 
 export type StudioItem = { id: string; businessName: string; website: string; previewUrl: string; held: boolean; design: StudioDesign | null };
 
@@ -172,7 +172,7 @@ function useNotes(item: StudioItem) {
 }
 
 /** What the dock shows above its buttons: the last result, or why the mic can't be used. */
-function dockNotice(result: ReviewResult | null, micError: string) {
+function dockNotice(result: ReviewNotice | null, micError: string) {
   if (result?.message) return { text: result.message, bad: !result.ok };
   return micError ? { text: micError, bad: true } : null;
 }
@@ -180,15 +180,15 @@ function dockNotice(result: ReviewResult | null, micError: string) {
 type PointOptions = {
   bridgeState: BridgeState;
   setPointing: (update: (on: boolean) => boolean) => void;
-  setResult: (result: ReviewResult) => void;
+  setResult: (result: ReviewNotice) => void;
 };
 
 /** Points when the preview can. One that never connects is written about as a whole page. */
 function pointHandler({ bridgeState, setPointing, setResult }: PointOptions) {
   return () => {
     if (bridgeState === "connected") return setPointing((on) => !on);
-    if (bridgeState === "connecting") return setResult({ ok: false, message: "Still connecting to the preview. Try again in a moment." });
-    setResult({ ok: false, message: "This preview can't point at its parts. Write your note about the page as a whole." });
+    if (bridgeState === "connecting") return setResult({ ok: false, message: "Still connecting to the preview. Try again in a moment.", passing: true });
+    setResult({ ok: false, message: "This preview can't point at its parts. Write your note about the page as a whole.", passing: true });
   };
 }
 
@@ -208,7 +208,6 @@ function Studio({ item, ...queue }: Props) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [pointing, setPointing] = useState(false);
-  const [result, setResult] = useState<ReviewResult | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -243,6 +242,7 @@ function Studio({ item, ...queue }: Props) {
   }, [bridgeState, setPicking, pointing, draft.anchor]);
 
   const dictation = useDictation((phrase) => setDraft((current) => ({ ...current, text: appendPhrase(current.text, phrase) })));
+  const [result, setResult] = useReviewNotice({ connected: bridgeState === "connected", words: `${dictation.listening} ${draft.text}` });
 
   const steps = useSectionSteps(bridge, pointing);
   // Until the founder points somewhere else, a note is about the section they stepped to, or answers the open question
