@@ -6,6 +6,7 @@ import SubmitButton from "@/components/admin/SubmitButton";
 import KnifeStroke from "@/components/admin/KnifeStroke";
 import { Card } from "@/components/admin/ui";
 import type { ConnectResult } from "@/lib/domainConnectResult";
+import { previewWithoutBanner } from "@/lib/previewAddress";
 import type { GoingLive, StepState } from "@/server/portal/goingLive";
 import DomainStep from "./DomainStep";
 
@@ -39,7 +40,7 @@ function ChangesStep({ going, slug, name }: { going: GoingLive; slug: string; na
     <>
       <p className="text-ink-soft text-pretty">Look over your new website. When it&apos;s ready, we&apos;ll put it live. If you&apos;d like anything changed first, email us.</p>
       <div className="flex flex-wrap gap-3">
-        <a href={going.previewUrl} target="_blank" rel="noopener" className={buttonClasses("soft")}>
+        <a href={previewWithoutBanner(going.previewUrl)} target="_blank" rel="noopener" className={buttonClasses("soft")}>
           Open my new website
           <ArrowUpRight size={18} weight="bold" aria-hidden="true" />
         </a>

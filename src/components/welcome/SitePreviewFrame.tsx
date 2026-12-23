@@ -1,9 +1,4 @@
-/** Site-kit hides a preview's concept banner when the page is opened with this flag. */
-function embeddedPreviewUrl(previewUrl: string): string {
-  const url = new URL(previewUrl);
-  url.searchParams.set("embed", "1");
-  return url.toString();
-}
+import { previewWithoutBanner } from "@/lib/previewAddress";
 
 /** The owner's actual new site, live and scrollable, in a browser window addressed to their own domain. */
 export default function SitePreviewFrame({ previewUrl, businessName, domain }: { previewUrl: string; businessName: string; domain: string }) {
@@ -21,7 +16,7 @@ export default function SitePreviewFrame({ previewUrl, businessName, domain }: {
         {/* Phones see the site at their own width; larger screens see the desktop layout at half size. */}
         <div className="relative h-[34rem] overflow-hidden sm:aspect-[16/10] sm:h-auto">
           <iframe
-            src={embeddedPreviewUrl(previewUrl)}
+            src={previewWithoutBanner(previewUrl)}
             title={`${businessName}'s new website`}
             loading="lazy"
             sandbox="allow-scripts allow-same-origin allow-popups allow-top-navigation-by-user-activation"
