@@ -60,6 +60,7 @@ export const CAUSE = {
   send_blocked: { label: "The email cannot go out", holder: "you", stuck: true },
   send_manual: { label: "Wait for you to send", holder: "you" },
   send_ready: { label: "Go out in work hours", holder: "machine" },
+  emailed_follow_up_due: { label: "Follow-up waits for you to send", holder: "you" },
   emailed_opened: { label: "Opened the preview", holder: "them" },
   emailed_followed_up: { label: "Got the follow-up", holder: "them" },
   emailed_waiting: { label: "Wait for their reply", holder: "them" },
@@ -89,7 +90,7 @@ export const STEP_CAUSES: Record<Step, Cause[]> = {
   build: ["asks_you", "build_failed", "build_abandoned", "build_paused", "building", "build_queued"],
   check: ["asks_you", "check_repair", "check_held", "check_waiting"],
   send: ["asks_you", "send_blocked", "send_manual", "send_ready"],
-  emailed: ["asks_you", "emailed_opened", "emailed_followed_up", "emailed_waiting"],
+  emailed: ["asks_you", "emailed_follow_up_due", "emailed_opened", "emailed_followed_up", "emailed_waiting"],
   talking: ["asks_you", "yours_to_answer", "talking_ours", "talking_theirs", "founder_handles"],
   setting_up: ["asks_you", "setup_cancelled", "yours_to_answer", "setup_launching", "setup_working", "founder_handles"],
   live: ["asks_you", "yours_to_answer", "live_cancelled", "live_request", "live_ok", "founder_handles"],
@@ -125,6 +126,8 @@ export type LadderFacts = {
   previewRequested: boolean;
   firstSent: boolean;
   followedUp: boolean;
+  /** The follow-up is due and only a founder can send it. */
+  followUpDue: boolean;
   opened: boolean;
   paid: boolean;
   cancelled: boolean;
@@ -218,6 +221,7 @@ function builtPlace(facts: LadderFacts, settings: LadderSettings): Place {
 }
 
 function emailedPlace(facts: LadderFacts): Place {
+  if (facts.followUpDue) return at("emailed", "emailed_follow_up_due");
   if (facts.opened) return at("emailed", "emailed_opened");
   return at("emailed", facts.followedUp ? "emailed_followed_up" : "emailed_waiting");
 }

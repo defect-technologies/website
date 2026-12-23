@@ -224,23 +224,26 @@ function checkCard(context: StepContext): CardParts {
   };
 }
 
+function BlockerList({ blockers }: { blockers: string[] }) {
+  return (
+    <ul className="text-bad list-disc pl-5">
+      {blockers.map((blocker) => (
+        <li key={blocker}>{blocker}</li>
+      ))}
+    </ul>
+  );
+}
+
 const SEND_SAY: Partial<Record<Cause, string>> = { send_blocked: "The email cannot go out", send_manual: "It waits for you to send", send_ready: "Approved. It goes out in work hours" };
 
 function sendCard({ row, queueItem, limitReached, outreach }: StepContext): CardParts {
   const cause = row.place.cause;
   const capped = limitReached && queueItem?.kind !== "requested";
   const pace = `Auto-send sends ${outreach.dailyLimit} emails each day, Monday to Friday, 9 to 4 in Los Angeles.`;
-  const blockers = (
-    <ul className="text-bad list-disc pl-5">
-      {row.sendBlockers.map((blocker) => (
-        <li key={blocker}>{blocker}</li>
-      ))}
-    </ul>
-  );
   return {
     say: SEND_SAY[cause] ?? "It waits for its first email",
-    sub: cause === "send_blocked" ? blockers : cause === "send_ready" ? pace : capped ? `Today's ${outreach.dailyLimit} emails are sent. This one can go tomorrow.` : undefined,
-    actions: queueItem && cause !== "send_blocked" && <SendNow kind={queueItem.kind} businessId={row.business.id} disabled={capped} />,
+    sub: cause === "send_blocked" ? <BlockerList blockers={row.sendBlockers} /> : cause === "send_ready" ? pace : capped ? `Today's ${outreach.dailyLimit} emails are sent. This one can go tomorrow.` : undefined,
+    actions: queueItem && cause !== "send_blocked" && <SendNow kind={queueItem.kind} businessId={row.business.id} to={row.business.email} disabled={capped} />,
     more: queueItem && <QueueCard {...queueItem} limitReached={capped} plain />,
     moreTitle: "Read or change the email",
   };
@@ -260,6 +263,17 @@ function emailedCard(context: StepContext): CardParts {
     sub: followUp,
     actions: <PreviewLink business={business} />,
     more: queueItem ? <QueueCard {...queueItem} limitReached={limitReached} plain /> : <NoteBuild context={context} label="Rebuild with this note" />,
+  };
+}
+
+function followUpCard({ row, queueItem, limitReached }: StepContext): CardParts {
+  const blocked = queueItem?.blockers ?? [];
+  return {
+    say: "A follow-up waits for you to send",
+    sub: blocked.length > 0 ? <BlockerList blockers={blocked} /> : undefined,
+    actions: queueItem && blocked.length === 0 && <SendNow kind="follow_up" businessId={row.business.id} to={row.business.email} disabled={limitReached} />,
+    more: queueItem && <QueueCard {...queueItem} limitReached={limitReached} plain />,
+    moreTitle: "Read or change the email",
   };
 }
 
@@ -425,6 +439,7 @@ const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardPa
   send_blocked: sendCard,
   send_manual: sendCard,
   send_ready: sendCard,
+  emailed_follow_up_due: followUpCard,
   emailed_opened: emailedCard,
   emailed_followed_up: emailedCard,
   emailed_waiting: emailedCard,

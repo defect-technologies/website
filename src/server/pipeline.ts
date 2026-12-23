@@ -119,6 +119,7 @@ type Sources = {
   abandoned: Set<string>;
   blockers: Map<string, string[]>;
   checkIns: Map<Bot, Date | null>;
+  followUpsDue: Set<string>;
 };
 
 /** What the business's own row says, before its builds, boards and emails are asked. */
@@ -149,6 +150,7 @@ function factsOf(business: Business, sources: Sources): LadderFacts {
   const lastMessage = thread?.lastDirection ?? null;
   return {
     ...ownFacts(business),
+    followUpDue: sources.followUpsDue.has(business.id),
     job: jobFacts(sources.jobs.get(business.id) ?? null, sources.abandoned),
     board: boardStateOf(Boolean(boards?.waitingId), boards?.decided ?? null),
     review: sources.reviews.get(business.id) ?? null,
@@ -215,6 +217,7 @@ async function readSources(): Promise<Sources & { all: Business[]; settings: Lad
     abandoned: new Set(runner.abandoned.map((job) => job.id)),
     blockers: new Map(unsent.map((item) => [item.business.id, item.blockers])),
     checkIns,
+    followUpsDue: new Set(queue.settings.autoSend ? [] : queue.followUps.map((item) => item.business.id)),
     settings: { designBoards: settings.designBoards, autoSend: queue.settings.autoSend },
   };
 }
