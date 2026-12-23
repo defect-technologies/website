@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { SENT_UNCONFIRMED, STUDIO_INBOX, STUDIO_NAME } from "@/lib/senders";
 import { record } from "../activity";
 import { db } from "../db/client";
@@ -46,11 +46,11 @@ function welcomeBody(business: Business) {
   ].join("\n");
 }
 
-async function alreadyWelcomed(business: Business) {
+async function alreadyWelcomed(business: Business, since: Date | undefined) {
   const [sent] = await (await db())
     .select({ id: messages.id })
     .from(messages)
-    .where(and(eq(messages.businessId, business.id), eq(messages.kind, "welcome")))
+    .where(and(eq(messages.businessId, business.id), eq(messages.kind, "welcome"), since && gte(messages.at, since)))
     .limit(1);
   return Boolean(sent);
 }
@@ -66,11 +66,12 @@ const unconfirmed = (to: string, body: string): Welcome => ({ to, body, gmailId:
 
 /**
  * Sent once, right after Stripe reports the checkout, and never again for a business that has the email on record.
+ * A client who signs up again is sent it again, with the plan's terms: `since` is when the new plan started.
  * It always comes from the studio inbox, where the Onboarding bot follows up. A failure is thrown to the payment's
  * follow-ups, which flag it for the founders, and the next sync tries again.
  */
-export async function sendWelcome(business: Business, to: string) {
-  if (await alreadyWelcomed(business)) return;
+export async function sendWelcome(business: Business, to: string, since?: Date) {
+  if (await alreadyWelcomed(business, since)) return;
   const body = welcomeBody(business);
   try {
     const delivery = await deliver(

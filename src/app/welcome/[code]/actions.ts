@@ -1,5 +1,6 @@
 "use server";
 
+import { hasRunningPlan } from "@/lib/cancellation";
 import { env } from "@/server/env";
 import { recordEarlierPayment, recordTermsAccepted, startWelcomeCheckout } from "@/server/integrations/stripe";
 import { businessByLinkCode } from "@/server/leads/businesses";
@@ -7,7 +8,7 @@ import { recordOwnerStep } from "@/server/leads/ownerSteps";
 
 async function businessThatCanPay(code: string) {
   const business = await businessByLinkCode(code);
-  if (!business?.previewUrl || business.paidAt) throw new Error("This welcome link can't start a checkout.");
+  if (!business?.previewUrl || hasRunningPlan(business)) throw new Error("This welcome link can't start a checkout.");
   return business;
 }
 
@@ -15,7 +16,7 @@ async function businessThatCanPay(code: string) {
 export async function recordEarlierPaymentAction(code: string): Promise<boolean> {
   const business = await businessByLinkCode(code);
   if (!business) return false;
-  return Boolean(business.paidAt) || recordEarlierPayment(business);
+  return hasRunningPlan(business) || recordEarlierPayment(business);
 }
 
 export async function noteWelcomeOpenedAction(code: string): Promise<void> {

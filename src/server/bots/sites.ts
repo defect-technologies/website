@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { planDate, planHasEnded } from "@/lib/cancellation";
 import { env } from "../env";
 import { db } from "../db/client";
 import { settings, type BotKey, type Business, type PreviewJob } from "../db/schema";
@@ -28,12 +29,23 @@ function requireBot(key: BotKey, bots: string[], what: string) {
   if (!bots.includes(key.bot)) throw new BotError(403, `Only ${bots.join(" and ")} ${what}.`);
 }
 
+function requireRunningPlan(lead: Business) {
+  if (!planHasEnded(lead)) return;
+  throw new BotError(409, `Their plan ended on ${planDate(lead.planEndsAt!)}. Don't change the site. To come back, they use welcomeLink.`);
+}
+
+async function runningClient(key: BotKey, id: string): Promise<Business> {
+  const lead = await ownedLead(key, id);
+  requireRunningPlan(lead);
+  return lead;
+}
+
 export const CorrectionsBody = z.object({ request: z.string().trim().min(1).max(4000) });
 
 /** POST /leads/:id/corrections: rebuilds the preview with the client's words as the note. A launched site goes live again only through POST /leads/:id/publish. */
 export async function requestCorrections(key: BotKey, id: string, body: z.infer<typeof CorrectionsBody>) {
   requireBot(key, ["onboarding", "client_care"], "send corrections to the builder");
-  const lead = await ownedLead(key, id);
+  const lead = await runningClient(key, id);
   const note = `The owner asked for these changes, in their own words. Make exactly these and nothing else:\n\n${body.request}`;
   const { job, created, noted } = await requestPreview(lead, actorOf(key), note);
   return { ok: true, jobId: job.id, alreadyRunning: !created, status: job.status, noteSaved: created || noted };
@@ -139,7 +151,7 @@ function editorRequest({ key, document, notes }: z.infer<typeof ContentBody>) {
 /** POST /leads/:id/content: saves one changed document for the owner's review, through the site's own editor checks. */
 export async function changeContent(key: BotKey, id: string, body: z.infer<typeof ContentBody>) {
   requireBot(key, ["client_care"], "change live sites");
-  const lead = await ownedLead(key, id);
+  const lead = await runningClient(key, id);
   const reply = await callEditor(key, lead, editorRequest(body));
   if (!reply.ok) throw new BotError(422, `${reply.message} ${JSON.stringify(reply.issues ?? [])}`);
   return { ok: true, message: `${reply.message} It isn't live yet: send the owner a review link (POST /leads/<id>/review-link).` };
@@ -148,7 +160,7 @@ export async function changeContent(key: BotKey, id: string, body: z.infer<typeo
 /** POST /leads/:id/review-link: a link, good for 14 days, where the owner sees the waiting changes on their site and can publish them. */
 export async function reviewLink(key: BotKey, id: string) {
   requireBot(key, ["client_care"], "send review links");
-  const lead = await ownedLead(key, id);
+  const lead = await runningClient(key, id);
   const owner = await ownerOf(lead);
   if (!owner) throw new BotError(409, "This client has no owner email on file, so a review link can't name who approves. Flag it for a founder.");
   if (!(await clientSite(lead.slug))) throw new BotError(409, "This client has no site on file. Flag it for a founder.");
@@ -216,7 +228,7 @@ async function successfulReply(key: BotKey, lead: Business, request: unknown): P
  */
 export async function publishChanges(key: BotKey, id: string, { approvedPreview }: z.infer<typeof PublishBody>) {
   requireBot(key, ["client_care"], "publish changes");
-  const lead = await ownedLead(key, id);
+  const lead = await runningClient(key, id);
   const design = await designToPublish(lead, approvedPreview);
   const hint = approvedPreview ? "" : await waitingDesignHint(lead);
   const { proposals = [] } = await successfulReply(key, lead, { action: "read" });

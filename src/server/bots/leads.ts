@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, ilike, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { siteOnlineUntil } from "@/lib/cancellation";
 import { BOT_LABEL, canMove, ownerOfStage, type Bot } from "@/lib/bots";
 import { STAGES, type Stage } from "@/lib/stages";
 import { record } from "../activity";
@@ -53,6 +54,10 @@ function leadView(lead: Business) {
     launchedAt: lead.launchedAt,
     /** When they cancelled their plan, or null while it runs. */
     cancelledAt: lead.cancelledAt,
+    /** When the cancelled plan ends or ended. After it, their site is not changed. */
+    planEndsAt: lead.planEndsAt,
+    /** The earliest day their website may go offline. */
+    siteOnlineUntil: siteOnlineUntil(lead),
   };
 }
 
@@ -179,6 +184,10 @@ async function applyStage(lead: Business, body: z.infer<typeof StageBody>, actor
 export async function moveStage(key: BotKey, id: string, body: z.infer<typeof StageBody>) {
   const lead = await ownedLead(key, id);
   const bot = key.bot as Bot;
+  // Client care was once told to mark a cancelled client lost. They keep their stage until a founder ends their service.
+  if (bot === "client_care" && lead.stage === "live" && body.to === "lost") {
+    return { ok: true, stage: lead.stage, note: "Nothing moved: a client stays live. The admin ends their service when the plan ends." };
+  }
   if (!canMove(bot, lead.stage, body.to)) throw new BotError(403, `You can't move a lead from ${lead.stage} to ${body.to}. Flag it for a founder instead.`);
   if (body.to === "live" && !lead.siteUrl) throw new BotError(409, "This site hasn't launched, so it can't be marked live. Launch it, or flag it for a founder.");
   const actor = actorOf(key);

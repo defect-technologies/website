@@ -16,10 +16,11 @@ import SignUpSteps from "@/components/welcome/SignUpSteps";
 import SitePreviewFrame from "@/components/welcome/SitePreviewFrame";
 import WelcomeOpened from "@/components/welcome/WelcomeOpened";
 import PreviewRebuilding from "@/components/welcome/PreviewRebuilding";
-import SignedUpCard from "@/components/welcome/SignedUpCard";
+import SignedUpClient from "@/components/welcome/SignedUpClient";
 import WelcomeVideo from "@/components/welcome/WelcomeVideo";
 import { WELCOME } from "@/content/headlines";
 import { afterSignUp, WELCOME_VIDEO } from "@/content/welcome";
+import { hasRunningPlan } from "@/lib/cancellation";
 import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
 import type { Business } from "@/server/db/schema";
 import { env } from "@/server/env";
@@ -82,7 +83,6 @@ function PriceSummary({ price }: { price: number }) {
 
 function CheckoutArea({ business, code }: { business: Business; code: string }) {
   const publishableKey = env.stripePublishableKey();
-  if (business.paidAt) return <SignedUpCard />;
   if (!publishableKey) {
     return (
       <Notice tone="warn">
@@ -90,13 +90,24 @@ function CheckoutArea({ business, code }: { business: Business; code: string }) 
       </Notice>
     );
   }
-  return <PlanCheckout code={code} publishableKey={publishableKey} suggestedEmail={business.ownerEmail || business.email} monthlyPrice={monthlyPriceOf(business)} />;
+  // A returning client's account keeps its address, and this page is open to anyone with the link, so it isn't filled in.
+  const keepsAccount = Boolean(business.paidAt && business.ownerEmail);
+  return (
+    <PlanCheckout
+      code={code}
+      publishableKey={publishableKey}
+      suggestedEmail={keepsAccount ? business.email : business.ownerEmail || business.email}
+      emailHint={keepsAccount ? "This email is for the payment. You'll still sign in to your portal with the same email as before." : undefined}
+      monthlyPrice={monthlyPriceOf(business)}
+    />
+  );
 }
 
 export default async function WelcomePage({ params }: Props) {
   const { code } = await params;
   const business = await leadForCode(code);
   if (!business || !(business.previewUrl || business.previewGoneAt)) notFound();
+  if (hasRunningPlan(business)) return <SignedUpClient business={business} />;
   if (await goneForVisitor(business)) return <PreviewRebuilding businessName={business.businessName} takenDown={!business.previewUrl} />;
   const price = monthlyPriceOf(business);
   const losses = await oldSiteLossesFor(business);

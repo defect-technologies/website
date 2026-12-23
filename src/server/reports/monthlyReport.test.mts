@@ -87,3 +87,9 @@ test("a site launched after the month, or cancelled before it, gets no report", 
   await site("paid-up", { cancelledAt: new Date("2031-02-20T00:00:00Z"), planEndsAt: new Date("2031-12-01T00:00:00Z") });
   assert.deepEqual(await sendMonthlyReports(APRIL_1), { gone: "not_live", later: "not_live", leaving: "sent", "paid-up": "sent" });
 });
+
+test("a plan that has ended gets no report, and one cancelled but still running does", async () => {
+  await site("ended", { cancelledAt: new Date("2031-03-20T00:00:00Z"), planEndsAt: new Date("2031-03-25T00:00:00Z") });
+  await site("running", { cancelledAt: new Date("2031-03-20T00:00:00Z"), planEndsAt: new Date("2031-04-20T00:00:00Z") });
+  assert.deepEqual(await sendMonthlyReports(APRIL_1), { running: "sent" });
+});

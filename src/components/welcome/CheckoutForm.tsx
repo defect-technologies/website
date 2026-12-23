@@ -36,7 +36,7 @@ export function CheckoutLoading() {
   );
 }
 
-type FormProps = { code: string; suggestedEmail: string; onAlreadyPaid: () => void };
+type FormProps = { code: string; suggestedEmail: string; emailHint?: string; onAlreadyPaid: () => void };
 
 export default function CheckoutForm(props: FormProps) {
   const result = useCheckoutElements();
@@ -65,7 +65,7 @@ async function pay(checkout: Checkout, code: string, email: string): Promise<str
   return paid.error.code === "paymentFailed" ? "" : paid.error.message;
 }
 
-function PaymentForm({ checkout, code, suggestedEmail, onAlreadyPaid }: FormProps & { checkout: Checkout }) {
+function PaymentForm({ checkout, code, suggestedEmail, emailHint = "You'll sign in to your portal with this email. It's also where we'll write to you.", onAlreadyPaid }: FormProps & { checkout: Checkout }) {
   const [email, setEmail] = useState(suggestedEmail);
   const [paying, setPaying] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -101,7 +101,7 @@ function PaymentForm({ checkout, code, suggestedEmail, onAlreadyPaid }: FormProp
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           onBlur={(event) => shareEmail(checkout, event.currentTarget)}
-          hint="You'll sign in to your portal with this email. It's also where we'll write to you."
+          hint={emailHint}
         />
         {needsCard && <PaymentElement options={PAYMENT_FIELDS} />}
         <PromoCode checkout={checkout} />

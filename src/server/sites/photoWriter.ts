@@ -2,6 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { and, count, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
+import { planHasEnded } from "@/lib/cancellation";
 import { db } from "../db/client";
 import { activity } from "../db/schema";
 import { env } from "../env";
@@ -122,6 +123,7 @@ export async function describePhoto(session: { site: string; email: string }, re
   if (!apiKey) return refuse(503, "Writing from photos isn't switched on yet. Write it yourself for now.");
   const site = await clientSite(session.site);
   if (!site) return refuse(403, "This site isn't one of ours, so it can't write from photos.");
+  if (planHasEnded(site)) return refuse(403, "This plan has ended, so we can't write from photos. Write it yourself, or email hello@defect.tech.");
   if (!(await mayEdit(site, session.email))) return refuse(403, "You can't edit this site anymore.");
   const slotId = await reserveSlot(site, `${request.subject} for ${session.email}`);
   if (!slotId) return refuse(429, `This site has written from ${DAILY_LIMIT} photos today. Try again tomorrow, or write it yourself.`);

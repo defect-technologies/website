@@ -5,6 +5,7 @@ import { renderToString } from "react-dom/server";
 
 const lead = { slug: "poppy", businessName: "Poppy Florist", ownerEmail: "owner@example.com", paidAt: null as Date | null };
 let status = "unknown";
+let paidWithOwnerAddress = true;
 mock.module("server-only", {});
 mock.module("next/navigation", {
   namedExports: {
@@ -18,7 +19,7 @@ mock.module("next/navigation", {
   },
 });
 mock.module("@/server/leads/businesses", { namedExports: { businessByLinkCode: async () => lead } });
-mock.module("@/server/integrations/stripe", { namedExports: { finishWelcomeCheckout: async () => status } });
+mock.module("@/server/integrations/stripe", { namedExports: { finishWelcomeCheckout: async () => status, paidWith: async () => paidWithOwnerAddress } });
 mock.module("@/server/integrations/domain", { namedExports: { launchDomainOf: () => null, freeLaunchAddress: () => "poppy.defect.tech" } });
 mock.module("@/components/SiteNav", { defaultExport: () => null });
 mock.module("@/components/SiteFooter", { defaultExport: () => null });
@@ -47,5 +48,13 @@ test("only the checkout that was just verified shows the sign-in address", async
   lead.paidAt = new Date();
   const html = await render();
   assert.match(html, /Open my portal/);
+  assert.doesNotMatch(html, /owner@example\.com/);
+});
+
+test("a checkout paid with another address isn't shown the account's address", async () => {
+  status = "complete";
+  paidWithOwnerAddress = false;
+  const html = await render();
+  assert.match(html, /the email already on your account/);
   assert.doesNotMatch(html, /owner@example\.com/);
 });
