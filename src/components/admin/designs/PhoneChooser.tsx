@@ -9,6 +9,7 @@ import { attempt } from "@/lib/attempt";
 import type { BoardLetter, BoardOption } from "@/lib/boards";
 import { DOCK_CARD, DockAction, DockConfirm, DockMic, DockSideButton, DockSpoken, DockTypeField, useCloseOnTouchElsewhere } from "../dock";
 import Segmented, { type Segment } from "../Segmented";
+import { Pager, type PagerLinks } from "../shell/PathBar";
 import type { BoardActions } from "./boardActions";
 import { BoardPicture, DRAWN_AT, Letter, OptionFacts, Reach } from "./parts";
 import WidePicture from "./WidePicture";
@@ -29,19 +30,22 @@ type Props = {
   actions: BoardActions;
   close: { href: string; label: string };
   inspo?: ReactNode;
-  /** Where these designs are among all that wait, such as "3/20". Left out for a designer, who has one list for everything. */
-  place?: string;
+  /** Where these designs are among all that wait, with the way to the ones beside them. Left out for a designer, who has one list for everything. */
+  pager?: PagerLinks | null;
   /** The designer whose business this is, when one took it. */
   claimedBy?: string;
 };
 
 /** A screen starts under the floating top bar, so the bar never covers the logo and menu of a first screen. */
 const BELOW_TOP_BAR = "pt-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)]";
+const BELOW_TOP_BAR_AND_PAGER = "pt-[calc(max(0.75rem,env(safe-area-inset-top))+6.75rem)]";
 
-function OptionSlide({ option, website, revision }: { option: BoardOption; website: string; revision: Revision | null }) {
+type SlideProps = { clearance: string };
+
+function OptionSlide({ option, website, revision, clearance }: SlideProps & { option: BoardOption; website: string; revision: Revision | null }) {
   const name = `Option ${option.letter.toUpperCase()}, ${option.name}`;
   return (
-    <section aria-label={name} className={`w-full shrink-0 snap-center overflow-y-auto overscroll-y-contain pb-44 ${BELOW_TOP_BAR}`}>
+    <section aria-label={name} className={`w-full shrink-0 snap-center overflow-y-auto overscroll-y-contain pb-44 ${clearance}`}>
       {option.pictures.pagePhone ? (
         <BoardPicture src={option.pictures.pagePhone} alt={`${name}: its whole home page on a phone`} />
       ) : (
@@ -89,9 +93,9 @@ function WholeBoard({ option, name }: { option: BoardOption; name: string }) {
   return <WidePicture src={option.pictures.board} alt={alt} madeAt={DRAWN_AT.board} />;
 }
 
-function NewSlide({ businessName, inspo }: { businessName: string; inspo?: ReactNode }) {
+function NewSlide({ businessName, inspo, clearance }: SlideProps & { businessName: string; inspo?: ReactNode }) {
   return (
-    <section aria-label="Three new designs" className={`grid w-full shrink-0 snap-center place-items-center overflow-y-auto px-6 pb-44 ${BELOW_TOP_BAR}`}>
+    <section aria-label="Three new designs" className={`grid w-full shrink-0 snap-center place-items-center overflow-y-auto px-6 pb-44 ${clearance}`}>
       <div className="flex max-w-sm flex-col gap-3">
         <ArrowsClockwise size={40} aria-hidden="true" className="text-ink-soft" />
         <h2 className="text-2xl font-semibold text-balance">Three new designs</h2>
@@ -147,9 +151,9 @@ function decisionFor(slide: Slide, options: BoardOption[], hasNote: boolean) {
 }
 
 /** Closes the chooser, names the business and switches between the options and the last screen. */
-function TopBar({ businessName, claimedBy, slides, slide, onShow, close, place }: { businessName: string; claimedBy?: string; slides: Segment<Slide>[]; slide: Slide; onShow: (next: Slide) => void; close: Props["close"]; place?: string }) {
+function TopBar({ businessName, claimedBy, slides, slide, onShow, close, pager }: { businessName: string; claimedBy?: string; slides: Segment<Slide>[]; slide: Slide; onShow: (next: Slide) => void; close: Props["close"]; pager: PagerLinks | null }) {
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+    <div className="pointer-events-none fixed inset-x-0 top-0 z-30 flex flex-wrap items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
       <div className="bg-paper/95 text-ink shadow-lifted pointer-events-auto flex min-h-11 min-w-0 items-center rounded-control pr-4 backdrop-blur">
         <Link href={close.href} className="focus-visible:outline-ink grid size-11 shrink-0 place-items-center rounded-control focus-visible:outline-2">
           <X size={18} aria-hidden="true" />
@@ -159,11 +163,17 @@ function TopBar({ businessName, claimedBy, slides, slide, onShow, close, place }
           <h1 className="truncate text-sm font-semibold">{businessName}</h1>
           {claimedBy && <span className="text-ink-soft truncate text-xs">{claimedBy}&rsquo;s to choose</span>}
         </span>
-        {place && <span className="text-ink-faint ml-2 shrink-0 text-sm tabular-nums">{place}</span>}
       </div>
       <div className="shadow-lifted pointer-events-auto shrink-0 rounded-control">
         <Segmented label="Design in view" options={slides} value={slide} onChange={onShow} />
       </div>
+      {pager && (
+        <div className="basis-full">
+          <div className="bg-paper/95 text-ink shadow-lifted pointer-events-auto flex min-h-11 w-fit items-center rounded-control p-0.5 pl-2 backdrop-blur">
+            <Pager pager={pager} noun="business" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -197,7 +207,9 @@ function dockProblem(failed: boolean, microphone: string | null | undefined) {
  * shows it, then its idea, colours, type and the wide pictures. The dock's button asks to confirm the option in view,
  * with what the founder said or typed, and only the confirm builds it. The last screen asks for three new designs.
  */
-export default function PhoneChooser({ boardId, businessName, website, options, revision, actions, close, inspo, place, claimedBy }: Props) {
+export default function PhoneChooser({ boardId, businessName, website, options, revision, actions, close, inspo, pager, claimedBy }: Props) {
+  const paging = pager && pager.of > 1 ? pager : null;
+  const clearance = paging ? BELOW_TOP_BAR_AND_PAGER : BELOW_TOP_BAR;
   const slides = slidesOf(options);
   const { track, slide, show, onScroll } = useSlides(slides);
   const [note, setNote] = useState("");
@@ -236,12 +248,12 @@ export default function PhoneChooser({ boardId, businessName, website, options, 
   const revise = decision.revisable ? { label: `Revise ${decision.letter}`, icon: <PencilSimpleLine size={18} aria-hidden="true" />, onPress: () => decide(true) } : undefined;
   return (
     <div className="bg-paper fixed inset-0 z-20 flex flex-col lg:hidden">
-      <TopBar businessName={businessName} claimedBy={claimedBy} slides={slides} slide={slide} onShow={show} close={close} place={place} />
+      <TopBar businessName={businessName} claimedBy={claimedBy} slides={slides} slide={slide} onShow={show} close={close} pager={paging} />
       <div ref={track} onScroll={onScroll} className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
         {options.map((option) => (
-          <OptionSlide key={option.letter} option={option} website={website} revision={revision} />
+          <OptionSlide key={option.letter} option={option} website={website} revision={revision} clearance={clearance} />
         ))}
-        <NewSlide businessName={businessName} inspo={inspo} />
+        <NewSlide businessName={businessName} inspo={inspo} clearance={clearance} />
       </div>
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {typing && (

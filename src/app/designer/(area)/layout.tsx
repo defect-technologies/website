@@ -13,7 +13,7 @@ export default async function DesignerLayout({ children }: { children: React.Rea
   const [turns, open] = await Promise.all([designerTurns(designer.id), pool()]);
 
   return (
-    <div className="mx-auto grid min-h-svh w-full max-w-[90rem] grid-cols-1 gap-6 px-4 pt-4 pb-16 sm:px-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10 lg:pt-8 lg:pb-0">
+    <div className="mx-auto grid min-h-svh w-full max-w-[90rem] grid-cols-1 gap-6 px-4 max-lg:content-start pt-4 pb-16 sm:px-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10 lg:pt-8 lg:pb-0">
       <aside className="flex flex-col gap-4 lg:sticky lg:top-8 lg:h-[calc(100svh-4rem)]">
         <Link href="/" className="font-script text-ink w-fit rounded-md px-3 text-3xl leading-[1.4] focus-visible:outline-2 focus-visible:outline-ink">
           defect.tech

@@ -50,9 +50,6 @@ async function DecidedScreen({ board, missed, header }: { board: BoardWithLead; 
   );
 }
 
-/** Where these designs are among all that wait, such as "3/20". */
-const placeIn = (pager: PagerLinks | null) => (pager && pager.of > 1 ? `${pager.at}/${pager.of}` : undefined);
-
 /** The designer a waiting business belongs to, when one took it. */
 async function claimantOf(board: BoardWithLead): Promise<string | undefined> {
   return board.chosenAt ? undefined : (await claimNames([board.businessId])).get(board.businessId);
@@ -73,6 +70,7 @@ export default async function DesignScreen({ board, actions, close, pager = null
   return (
     <>
       <PhoneChooser
+        key={board.id}
         boardId={board.id}
         businessName={board.businessName}
         website={website}
@@ -81,7 +79,7 @@ export default async function DesignScreen({ board, actions, close, pager = null
         actions={actions}
         close={close}
         inspo={inspo("h3")}
-        place={placeIn(pager)}
+        pager={pager}
         claimedBy={claimedBy}
       />
       <div className="flex flex-col gap-8 max-lg:hidden">
