@@ -48,9 +48,10 @@ async function saveSent(key: string, slugs: Set<string>) {
     .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
 }
 
-type Outcome = "sent" | "quiet" | "unavailable" | "failed";
+type Outcome = "sent" | "quiet" | "unavailable" | "failed" | "stopped";
 
 async function reportOne(site: SiteWithProject, month: ReturnType<typeof lastTwoMonths>): Promise<Outcome> {
+  if (site.reportStoppedAt) return "stopped";
   const analytics = await analyticsBetween(analyticsProject(site), month.current, month.previous);
   if (analytics.state !== "ok") return "unavailable";
   if (analytics.data.visitors.now < MIN_VISITORS) return "quiet";
