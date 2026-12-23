@@ -1,7 +1,7 @@
 import "server-only";
 import type { Step } from "@/lib/ladder";
 import type { InboundRequest } from "./db/schema";
-import { awaitsReplyAfterAnswer } from "@/lib/inbound";
+import { awaitsReplyAfterAnswer, PREVIEW_LENGTH } from "@/lib/inbound";
 import { openForFounders, openFromPeople, pastRequests } from "./inbound/requests";
 import { pipeline, type PipelineRow } from "./pipeline";
 import { threadsOnce } from "./requestCache";
@@ -17,7 +17,7 @@ export const waitsForFounder = (row: PipelineRow) => row.place.cause === "yours_
 const requestName = (request: InboundRequest) => request.businessName || request.name || request.email;
 
 /** A form shows what they told us; an email shows its subject, or its first words when it has none. */
-const requestPreview = (request: InboundRequest) => (request.source === "email" ? request.subject || request.body : request.about || request.subject);
+const requestPreview = (request: InboundRequest) => (request.source === "email" ? request.subject || request.body : request.about || request.subject).slice(0, PREVIEW_LENGTH);
 
 function requestItem(request: InboundRequest, waits: boolean): InboxItem {
   return { kind: "request", id: request.id, name: requestName(request), preview: requestPreview(request), at: request.at, unread: 0, waits, ours: false, request };

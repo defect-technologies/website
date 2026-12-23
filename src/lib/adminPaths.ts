@@ -9,7 +9,7 @@ function withQuery(path: string, query: Query): string {
 }
 
 /** Pipeline with its ladder alone, or with a step open, a business open inside it, and the 30-day counts. */
-export function pipelinePath(step?: Step | null, query: { b?: string | null; period?: string | null } = {}): string {
+export function pipelinePath(step?: Step | null, query: { b?: string | null; period?: string | null; more?: string | null; n?: string | null } = {}): string {
   return withQuery(step ? `/admin/pipeline/${stepSlug(step)}` : "/admin/pipeline", query);
 }
 
