@@ -1,4 +1,5 @@
 import "server-only";
+import { siteOnlineUntil } from "@/lib/cancellation";
 import { raiseFlag, closeFlagsHeadlined, type HeadlinedCards } from "../bots/flags";
 import { answeringUrl } from "../sites/siteAddress";
 import { sitesWithProjects, type SiteWithProject } from "../sites/clientSites";
@@ -58,9 +59,15 @@ async function noteChange({ site, url, problem }: Checked, down: Set<string>) {
   if (!problem && down.delete(site.slug)) await closeFlagsHeadlined(downCards(site), "Closed itself: the site loads again.", "site-check");
 }
 
-/** Fetches every launched site. The founders hear of each outage once, when it starts. */
+/** A client who left may be taken offline once their hosting time is over, so that site not loading is no fault. */
+function shouldBeOnline(site: SiteWithProject, now = new Date()): boolean {
+  const until = siteOnlineUntil(site);
+  return !until || until > now;
+}
+
+/** Fetches every launched site we still host. The founders hear of each outage once, when it starts. */
 export async function checkSites(fetchImpl: typeof fetch = fetch, wait: Wait = pause): Promise<{ checked: number; down: string[] }> {
-  const sites = await sitesWithProjects();
+  const sites = (await sitesWithProjects()).filter((site) => shouldBeOnline(site));
   const results = await settledInBatches(sites, async (site) => {
     const url = await answeringUrl(site);
     return { site, url, problem: await siteProblem(url, fetchImpl, wait) };

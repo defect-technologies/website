@@ -193,6 +193,15 @@ describe("the site check", () => {
     assert.equal((await cards()).filter((each) => each.status === "open").length, 1);
   });
 
+  test("leaves out a client who left once their hosting time is over", async () => {
+    const lead = await launchedSite("acme");
+    const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    await database.update(businesses).set({ cancelledAt: daysAgo(10), planEndsAt: daysAgo(5) }).where(eq(businesses.id, lead.id));
+    assert.deepEqual(await checkSites(down, noWait), { checked: 1, down: ["acme"] });
+    await database.update(businesses).set({ cancelledAt: daysAgo(31) }).where(eq(businesses.id, lead.id));
+    assert.deepEqual(await checkSites(down, noWait), { checked: 0, down: [] });
+  });
+
   const down = (async () => page("<title>Shop</title>", 503)) as typeof fetch;
   const upOnly = (slug: string) => (async (url: string) => page("<title>Shop</title>", url.includes(`${slug}.example`) ? 200 : 503)) as unknown as typeof fetch;
 
