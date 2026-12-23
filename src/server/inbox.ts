@@ -3,13 +3,16 @@ import type { Step } from "@/lib/ladder";
 import type { InboundRequest } from "./db/schema";
 import { awaitsReplyAfterAnswer } from "@/lib/inbound";
 import { openForFounders, openFromPeople, pastRequests } from "./inbound/requests";
-import { pipeline } from "./pipeline";
+import { pipeline, type PipelineRow } from "./pipeline";
 import { threadsOnce } from "./requestCache";
 
 /** A conversation with a business we know, or mail from someone who is not a business yet. */
 export type InboxItem =
   | { kind: "thread"; id: string; name: string; preview: string; at: Date; unread: number; waits: boolean; ours: boolean; step: Step }
   | { kind: "request"; id: string; name: string; preview: string; at: Date; unread: number; waits: boolean; ours: boolean; request: InboundRequest };
+
+/** Someone waits for a founder: a founder answers them themselves, or a card says their mail needs one. */
+export const waitsForFounder = (row: PipelineRow) => row.place.cause === "yours_to_answer" || row.flags.some(({ flag }) => flag.topic === "client-waiting");
 
 const requestName = (request: InboundRequest) => request.businessName || request.name || request.email;
 
@@ -35,6 +38,7 @@ export async function inbox() {
     pastRequests(30),
   ]);
   const places = new Map(rows.map((row) => [row.business.id, row.place]));
+  const waitingIds = new Set(rows.filter(waitsForFounder).map((row) => row.business.id));
   const conversations: InboxItem[] = threads.map((thread) => ({
     kind: "thread",
     id: thread.business.id,
@@ -42,7 +46,7 @@ export async function inbox() {
     preview: thread.lastBody,
     at: thread.lastAt,
     unread: thread.unread,
-    waits: places.get(thread.business.id)?.cause === "yours_to_answer",
+    waits: waitingIds.has(thread.business.id),
     ours: thread.lastDirection === "out",
     step: places.get(thread.business.id)?.step ?? "closed",
   }));

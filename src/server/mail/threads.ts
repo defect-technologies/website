@@ -1,14 +1,20 @@
 import "server-only";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { STUDIO_NAME } from "@/lib/senders";
+import { isClient } from "@/lib/stages";
 import { record } from "../activity";
 import { closeFlagsOn } from "../bots/flags";
 import type { Founder } from "../auth/session";
 import { db } from "../db/client";
 import { businesses, messages, type Business, type Message } from "../db/schema";
-import { businessById, updateBusiness } from "../leads/businesses";
+import { blockedContacts, businessById, updateBusiness } from "../leads/businesses";
+import { isBlocked } from "../leads/contactKeys";
+import { devShortcutsEnabled } from "../env";
+import { SendOutcomeUnknown } from "./gmail";
 import { withSalesFinePrint } from "../outreach/finePrint";
 import { outreachSettings } from "../settings";
-import { deliver } from "./outbox";
+import { connectedMailboxes, deliverExactly } from "./outbox";
+import { replyPlan } from "./route";
 
 export type ThreadSummary = {
   business: Pick<Business, "id" | "businessName" | "email" | "stage" | "priceArm">;
@@ -29,6 +35,7 @@ export async function threadSummaries(): Promise<ThreadSummary[]> {
       body: messages.body,
     })
     .from(messages)
+    .where(ne(messages.kind, "automatic"))
     .orderBy(messages.businessId, desc(messages.at))
     .as("latest");
   const unread = database
@@ -83,55 +90,69 @@ export async function markThreadRead(businessId: string) {
 }
 
 function replySubject(thread: Message[], business: Business) {
-  const subject = [...thread].reverse().find((m) => m.subject)?.subject ?? business.businessName;
+  const subject = thread.findLast((m) => m.subject && m.kind !== "automatic")?.subject ?? business.businessName;
   return subject.startsWith("Re:") ? subject : `Re: ${subject}`;
 }
 
-/** The address to answer: whoever last wrote in, or the lead's own address. */
-function replyAddress(thread: Message[], business: Business) {
-  return [...thread].reverse().find((m) => m.direction === "in")?.fromAddress ?? business.email;
+type Plan = ReturnType<typeof replyPlan<Awaited<ReturnType<typeof connectedMailboxes>>[number]>>;
+
+/** Why nothing may go to this address from here, or null. */
+async function refusal(business: Business, plan: Plan): Promise<string | null> {
+  if (business.stage === "opted_out") return "They opted out. Nothing more can be sent to them.";
+  if (!isClient(business) && isBlocked(await blockedContacts(), { email: plan.to })) return `${plan.to} opted out, so it can't be emailed.`;
+  if (business.bouncedEmail && plan.to.toLowerCase() === business.bouncedEmail) return "That address bounced. Change the email address first.";
+  if (!plan.mailbox && !devShortcutsEnabled) return "The inbox this email has to go from isn't connected. Check Settings > Connections.";
+  return null;
 }
+
+async function deliverReply(business: Business, thread: Message[], plan: Plan, body: string, founder: Founder) {
+  const delivery = await deliverExactly(
+    (from) => ({
+      from: { name: plan.asStudio ? STUDIO_NAME : founder.name, email: from?.email ?? "outbox@dev.localhost" },
+      to: plan.to,
+      subject: replySubject(thread, business),
+      body,
+      threadId: plan.threadId,
+      inReplyTo: plan.inReplyTo,
+    }),
+    plan.mailbox,
+  );
+  await (await db()).insert(messages).values({
+    businessId: business.id,
+    mailboxId: delivery.mailbox?.id ?? null,
+    direction: "out",
+    kind: "reply",
+    gmailId: delivery.gmailId,
+    threadId: delivery.threadId,
+    headerMessageId: delivery.headerMessageId,
+    fromAddress: delivery.email.from.email,
+    toAddress: delivery.email.to,
+    subject: delivery.email.subject,
+    body: delivery.email.body,
+    sentBy: founder.email,
+  });
+  await updateBusiness(business.id, { lastContactAt: new Date() });
+  await closeFlagsOn(business.id, ["client-waiting"], "Closed itself: the client got a reply.", founder.email);
+  await record(founder.email, "replied", { businessId: business.id, detail: delivery.email.to });
+}
+
+const sendFailure = (error: unknown) =>
+  error instanceof SendOutcomeUnknown ? "Gmail did not confirm. Check Sent in Gmail before sending again." : `Nothing was sent. ${(error as Error).message}`;
 
 export async function sendReply(businessId: string, body: string, founder: Founder): Promise<{ ok: boolean; error?: string }> {
   const business = await businessById(businessId);
   if (!business) return { ok: false, error: "That business no longer exists." };
   if (!body.trim()) return { ok: false, error: "Write something first." };
-  if (business.stage === "opted_out") return { ok: false, error: "They opted out. Nothing more can be sent to them." };
+  const [thread, mailboxes] = await Promise.all([threadFor(businessId), connectedMailboxes()]);
+  const plan = replyPlan(business, thread, mailboxes);
+  const refused = await refusal(business, plan);
+  if (refused) return { ok: false, error: refused };
   const finePrinted = withSalesFinePrint(business, body.trim(), await outreachSettings());
   if (!finePrinted.ok) return finePrinted;
-  const thread = await threadFor(businessId);
-  const last = thread.at(-1);
   try {
-    const delivery = await deliver(
-      (from) => ({
-        from: { name: founder.name, email: from?.email ?? "outbox@dev.localhost" },
-        to: replyAddress(thread, business),
-        subject: replySubject(thread, business),
-        body: finePrinted.body,
-        threadId: last?.threadId ?? business.threadId,
-        inReplyTo: last?.headerMessageId || null,
-      }),
-      business.mailboxId,
-    );
-    await (await db()).insert(messages).values({
-      businessId,
-      mailboxId: delivery.mailbox?.id ?? null,
-      direction: "out",
-      kind: "reply",
-      gmailId: delivery.gmailId,
-      threadId: delivery.threadId,
-      headerMessageId: delivery.headerMessageId,
-      fromAddress: delivery.email.from.email,
-      toAddress: delivery.email.to,
-      subject: delivery.email.subject,
-      body: delivery.email.body,
-      sentBy: founder.email,
-    });
-    await updateBusiness(businessId, { lastContactAt: new Date() });
-    await closeFlagsOn(businessId, ["client-waiting"], "Closed itself: the client got a reply.", founder.email);
-    await record(founder.email, "replied", { businessId, detail: delivery.email.to });
+    await deliverReply(business, thread, plan, finePrinted.body, founder);
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: `Nothing was sent. ${(error as Error).message}` };
+    return { ok: false, error: sendFailure(error) };
   }
 }

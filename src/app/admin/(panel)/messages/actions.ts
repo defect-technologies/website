@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
+import { closeFlagsOn } from "@/server/bots/flags";
 import { businessById, optOut } from "@/server/leads/businesses";
 import { syncMail } from "@/server/mail/sync";
 import { sendReply } from "@/server/mail/threads";
@@ -30,6 +31,7 @@ export async function optOutAction(businessId: string) {
   const business = await businessById(businessId);
   if (!business) return;
   await optOut(business, `Opted out by reply, marked by ${founder.email}`);
+  await closeFlagsOn(businessId, ["client-waiting"], "Closed itself: marked opted out.", founder.email);
   await record(founder.email, "opted out", { businessId, detail: business.email });
   revalidatePath("/admin", "layout");
 }

@@ -42,9 +42,10 @@ const pglite = new PGlite();
 const database = drizzle(pglite, { schema });
 (globalThis as { defectDb?: Promise<unknown> }).defectDb = Promise.resolve(database);
 
-const { sendOutreach, skipLead, unskipLead } = await import("./send");
+const { releaseUnsent, sendOutreach, skipLead, unskipLead } = await import("./send");
 const { sentToday } = await import("./queue");
 const { SendOutcomeUnknown } = await import("../mail/gmail");
+const { askFounder } = await import("../mail/founderCards");
 const { saveOutreachSettings } = await import("../settings");
 const { DEFAULT_SETTINGS } = await import("@/lib/emailTemplate");
 
@@ -75,6 +76,7 @@ beforeEach(async () => {
   coldInboxes = null;
   previewStatus = 200;
   await database.delete(activity);
+  await database.delete(schema.flags);
   await database.delete(messages);
   await database.delete(businesses);
   [{ id: businessId }] = await database
@@ -257,5 +259,63 @@ describe("sentToday", () => {
     const row = (gmailId: string, at: Date) => ({ businessId, direction: "out" as const, kind: "first" as const, gmailId, fromAddress: "a@b.c", toAddress: "d@e.f", body: "x", at });
     await database.insert(messages).values([row("before", sentAt(-3_600_000)), row("after", sentAt(3_600_000))]);
     assert.equal(await sentToday(), 1);
+  });
+});
+
+describe("a send Gmail never confirmed", () => {
+  const unanswered = async () => {
+    throw new SendOutcomeUnknown("Gmail did not answer.");
+  };
+
+  it("stays claimed, asks a founder, and can be released once it has settled", async () => {
+    deliverImpl = unanswered;
+    await sendOutreach("first", businessId, founder);
+    assert.ok((await savedBusiness()).firstSentAt);
+    const [card] = await database.select().from(schema.flags);
+    assert.equal(card.headline, "Did the email to Sunrise Bakery go out?");
+    await releaseUnsent(businessId, founder);
+    assert.ok((await savedBusiness()).firstSentAt);
+    await database.update(businesses).set({ firstSentAt: new Date(Date.now() - 10 * 60_000) });
+    await releaseUnsent(businessId, founder);
+    assert.equal((await savedBusiness()).firstSentAt, null);
+  });
+});
+
+describe("releasing an unconfirmed send", () => {
+  it("leaves another email problem's card open", async () => {
+    deliverImpl = async () => {
+      throw new SendOutcomeUnknown("Gmail did not answer.");
+    };
+    await sendOutreach("first", businessId, founder);
+    await askFounder({ id: businessId, businessName: "Sunrise Bakery" }, { headline: "An email to Sunrise Bakery bounced", ask: "Fix it.", details: "x", topic: "email-quality", urgent: false });
+    await database.update(businesses).set({ firstSentAt: new Date(Date.now() - 10 * 60_000) });
+    await releaseUnsent(businessId, founder);
+    const open = (await database.select().from(schema.flags)).filter((card) => card.status === "open");
+    assert.deepEqual(open.map((card) => card.headline), ["An email to Sunrise Bakery bounced"]);
+  });
+});
+
+describe("a follow-up", () => {
+  it("is refused once they answered", async () => {
+    let sends = 0;
+    deliverImpl = async () => {
+      sends += 1;
+      return delivered("never");
+    };
+    await database.update(businesses).set({ stage: "replied", firstSentAt: new Date(), repliedAt: new Date() });
+    const result = await sendOutreach("follow_up", businessId, founder);
+    assert.match(result.ok ? "" : result.error, /They answered/);
+    assert.equal(sends, 0);
+  });
+});
+
+describe("an address that bounced", () => {
+  it("is not emailed until it changes", async () => {
+    deliverImpl = async () => delivered("after-fix");
+    await database.update(businesses).set({ bouncedEmail: "owner@shop.example" });
+    const refused = await sendOutreach("first", businessId, founder);
+    assert.match(refused.ok ? "" : refused.error, /bounced/);
+    await database.update(businesses).set({ email: "new@shop.example" });
+    assert.equal((await sendOutreach("first", businessId, founder)).ok, true);
   });
 });

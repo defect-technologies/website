@@ -23,6 +23,7 @@ mock.module("next/cache", { namedExports: { revalidatePath: () => {} } });
 let sentTo: string[] = [];
 async function recordDelivery(compose: (from: null) => { to: string; from: { email: string }; subject: string; body: string }) {
   const email = compose(null);
+  if (failing.has(email.to)) throw new Error("Gmail refused it");
   sentTo.push(email.to);
   return { gmailId: `g-${sentTo.length}`, threadId: `t-${sentTo.length}`, headerMessageId: `<${sentTo.length}@x>`, mailbox: null, email };
 }
@@ -37,6 +38,12 @@ mock.module("../mail/outbox", {
   },
 });
 
+/** What the sync before a run finds in Gmail. */
+let arriving: () => Promise<unknown> = async () => {};
+mock.module("../mail/sync", { namedExports: { BOT_READ_FRESH_MS: 1, syncMailIfStale: async () => arriving() } });
+/** Businesses whose send fails. */
+let failing = new Set<string>();
+
 // Every preview here is up: the check before each email asks its address.
 globalThis.fetch = (async () => new Response(null, { status: 200 })) as typeof fetch;
 
@@ -48,7 +55,7 @@ const { sendNextApprovedEmail, withinSendingHours, AUTO_SENDER_EMAIL } = await i
 const { saveOutreachSettings } = await import("../settings");
 const { DEFAULT_SETTINGS } = await import("@/lib/emailTemplate");
 
-const { activity, businesses, messages, previewReviews } = schema;
+const { activity, businesses, flags, messages, previewReviews } = schema;
 const settings = { ...DEFAULT_SETTINGS, mailingAddress: "1 Main St, Los Angeles, CA", senderName: "Brendan Giang", dailyLimit: 10, autoSend: true };
 
 /** Tuesday, Nov 24, 2026, 10:30 AM in Los Angeles. */
@@ -74,6 +81,9 @@ after(async () => {
 
 beforeEach(async () => {
   sentTo = [];
+  failing = new Set();
+  arriving = async () => {};
+  await database.delete(flags);
   await saveOutreachSettings(settings, "test");
   await database.delete(activity);
   await database.delete(messages);
@@ -122,5 +132,62 @@ describe("sendNextApprovedEmail", () => {
     assert.equal(sentTo.length, 1);
     await sendNextApprovedEmail(new Date(TUESDAY_MORNING.getTime() + 25 * 60_000));
     assert.equal(sentTo.length, 2);
+  });
+});
+
+const minutesLater = (minutes: number) => new Date(TUESDAY_MORNING.getTime() + minutes * 60_000);
+
+async function addSent(slug: string, fields: Partial<typeof businesses.$inferInsert> = {}) {
+  const id = await addLead(slug, `owner@${slug}.example`);
+  await database.update(businesses).set({ stage: "sent", firstSentAt: new Date(Date.now() - 30 * 86_400_000), ...fields }).where(eq(businesses.id, id));
+  await database.insert(messages).values({ businessId: id, direction: "out", kind: "first", fromAddress: "cold@x.example", toAddress: `owner@${slug}.example`, body: "Hi", at: new Date(TUESDAY_MORNING.getTime() - 86_400_000) });
+  return id;
+}
+
+describe("what holds an automatic email back", () => {
+  it("sends no follow-up to an owner whose answer arrives with the sync before the run", async () => {
+    const id = await addSent("answered");
+    arriving = () => database.update(businesses).set({ stage: "replied", repliedAt: new Date() }).where(eq(businesses.id, id));
+    await sendNextApprovedEmail(TUESDAY_MORNING);
+    assert.deepEqual(sentTo, []);
+  });
+
+  it("never sends the cold opener to a business that already wrote", async () => {
+    const id = await addLead("wrote", "owner@wrote.example");
+    await approve(id, "wrote");
+    await database.insert(messages).values({ businessId: id, direction: "in", kind: "inbound", fromAddress: "owner@wrote.example", toAddress: "x", body: "Hi" });
+    await sendNextApprovedEmail(TUESDAY_MORNING);
+    assert.deepEqual(sentTo, []);
+  });
+
+  it("passes over a lead that failed today, so it cannot hold the queue, and raises a card on the third failure", async () => {
+    for (const slug of ["a", "b", "c", "good"]) await approve(await addLead(slug, `owner@${slug}.example`), slug);
+    const order = ["a", "b", "c", "good"].map((slug, index) => database.update(businesses).set({ previewBuiltAt: new Date(2026, 0, index + 1) }).where(eq(businesses.slug, slug)));
+    await Promise.all(order);
+    failing = new Set(["owner@a.example", "owner@b.example", "owner@c.example"]);
+    await sendNextApprovedEmail(TUESDAY_MORNING);
+    await sendNextApprovedEmail(minutesLater(5));
+    assert.deepEqual(sentTo, ["owner@good.example"]);
+    assert.equal((await database.select().from(flags)).length, 0);
+    const yesterday = new Date(TUESDAY_MORNING.getTime() - 25 * 3_600_000);
+    for (const minutes of [60, 90]) {
+      await database.update(activity).set({ at: yesterday });
+      await database.update(messages).set({ at: yesterday });
+      await sendNextApprovedEmail(minutesLater(minutes));
+    }
+    assert.equal((await database.select().from(flags)).length, 3);
+  });
+
+  it("pauses once enough first emails bounced, and not before", async () => {
+    await approve(await addLead("next", "owner@next.example"), "next");
+    for (const slug of ["x", "y"]) await addSent(slug, { bouncedEmail: `owner@${slug}.example`, followUpSentAt: new Date() });
+    const soon = new Date("2026-12-22T18:30:00Z");
+    await database.update(messages).set({ at: new Date(soon.getTime() - 86_400_000) });
+    assert.ok("sent" in (await sendNextApprovedEmail(soon)));
+    await addSent("z", { bouncedEmail: "owner@z.example", followUpSentAt: new Date() });
+    await database.update(messages).set({ at: new Date(soon.getTime() - 86_400_000) });
+    await approve(await addLead("later", "owner@later.example"), "later");
+    const outcome = await sendNextApprovedEmail(soon);
+    assert.match("skipped" in outcome ? outcome.skipped : "", /paused/);
   });
 });

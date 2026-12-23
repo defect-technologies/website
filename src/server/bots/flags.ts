@@ -44,10 +44,13 @@ const priorityOf = (flag: Pick<NewFlag, "needs" | "urgent">) => (flag.urgent ? "
 
 const stamp = (by: string) => `${actorLabel(by)}, ${new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "short" })}`;
 
+/** `ownCard` merges a report only into a card with the same headline, never into another on its topic. */
+type Merging = { ownCard?: boolean };
+
 /** The same bot's open card about the same thing: a report never rewrites what another bot raised. */
-async function openCardFor(bot: Bot, businessId: string | null, flag: NewFlag): Promise<Flag | null> {
+async function openCardFor(bot: Bot, businessId: string | null, flag: NewFlag, { ownCard }: Merging): Promise<Flag | null> {
   const sameHeadline = eq(flags.headline, flag.headline);
-  const sameTopic = flag.topic === "other" ? undefined : eq(flags.topic, flag.topic);
+  const sameTopic = ownCard || flag.topic === "other" ? undefined : eq(flags.topic, flag.topic);
   const about = businessId ? and(eq(flags.businessId, businessId), or(sameTopic, sameHeadline)) : and(isNull(flags.businessId), sameHeadline, eq(flags.link, flag.link ?? ""));
   const [card] = await (await db())
     .select()
@@ -124,9 +127,9 @@ async function alertIfNewlyUrgent(saved: Flag, existing: Flag | null): Promise<b
 }
 
 /** Opens a card, or adds to the same bot's open one. Urgent cards email both founders. */
-export async function raiseFlag(bot: Bot, businessId: string | null, flag: NewFlag): Promise<{ flag: Flag; merged: boolean; alerted: boolean }> {
+export async function raiseFlag(bot: Bot, businessId: string | null, flag: NewFlag, merging: Merging = {}): Promise<{ flag: Flag; merged: boolean; alerted: boolean }> {
   const by = actorOf({ bot } as BotKey);
-  const existing = await openCardFor(bot, businessId, flag);
+  const existing = await openCardFor(bot, businessId, flag, merging);
   const saved = existing ? await mergeInto(existing, flag, by) : await insertFlag(bot, businessId, flag, by);
   await record(by, existing ? "added to a flag" : "flagged", { businessId, detail: flag.headline, priority: saved.priority as "urgent" | "review" | "fyi" });
   return { flag: saved, merged: Boolean(existing), alerted: await alertIfNewlyUrgent(saved, existing) };
@@ -147,11 +150,12 @@ export async function createFlag(key: BotKey, body: NewFlag) {
 }
 
 /** Closes the lead's open flags on these topics because what they were about has cleared. */
-export async function closeFlagsOn(businessId: string, topics: FlagTopic[], reason: string, by: string) {
+export async function closeFlagsOn(businessId: string, topics: FlagTopic[], reason: string, by: string, headline?: string) {
+  const onlyThatCard = headline ? eq(flags.headline, headline) : undefined;
   const closed = await (await db())
     .update(flags)
     .set({ status: "closed", note: reason, reviewer: by, resolvedAt: new Date() })
-    .where(and(eq(flags.businessId, businessId), inArray(flags.topic, topics), eq(flags.status, "open")))
+    .where(and(eq(flags.businessId, businessId), inArray(flags.topic, topics), eq(flags.status, "open"), onlyThatCard))
     .returning({ id: flags.id });
   if (closed.length) await record(by, "closed a flag", { businessId, detail: reason });
 }

@@ -131,7 +131,7 @@ export async function leadDetail(key: BotKey, id: string) {
   const database = await db();
   const [thread, history, domain] = await Promise.all([
     database
-      .select({ direction: messages.direction, from: messages.fromAddress, to: messages.toAddress, subject: messages.subject, body: messages.body, at: messages.at })
+      .select({ direction: messages.direction, from: messages.fromAddress, to: messages.toAddress, subject: messages.subject, body: messages.body, at: messages.at, kind: messages.kind })
       .from(messages)
       .where(eq(messages.businessId, id))
       .orderBy(asc(messages.at)),
@@ -141,7 +141,7 @@ export async function leadDetail(key: BotKey, id: string) {
   const notes = history.filter((entry) => NOTE_ACTIONS.includes(entry.action)).map(({ at, actor, action, detail }) => ({ at, by: actor, handoff: action === "handoff note", text: detail }));
   const builds = await buildAndLaunchState(lead);
   const [editors, launch] = await Promise.all([editorEmailsOfBusiness(lead.id), offeredLaunch(lead, domain?.dnsHost ?? null, builds.launch)]);
-  return { lead: { ...leadView(lead), editorEmails: editors }, domain, ...builds, launch, messages: thread, notes, activity: history.map(({ at, actor, action, detail }) => ({ at, actor, action, detail })) };
+  return { lead: { ...leadView(lead), editorEmails: editors }, domain, ...builds, launch, messages: thread.map(({ kind, ...message }) => ({ ...message, automatic: kind === "automatic" })), notes, activity: history.map(({ at, actor, action, detail }) => ({ at, actor, action, detail })) };
 }
 
 export const NoteBody = z.object({ text: z.string().trim().min(1).max(4000), handoff: z.boolean().default(false) });

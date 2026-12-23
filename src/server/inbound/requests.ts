@@ -12,9 +12,9 @@ import { emailFounders } from "../flags/notify";
 import { resolveFlag } from "../bots/flags";
 import { htmlFor } from "../bots/reply";
 import { businessById, updateBusiness } from "../leads/businesses";
-import { SHARED_MAIL_DOMAINS } from "../leads/contactKeys";
+import { isSharedMailDomain, leadsByDomain } from "../leads/contactKeys";
 import { newLinkCode, uniqueSlug } from "../leads/import";
-import type { IncomingEmail } from "../mail/gmail";
+import { SendOutcomeUnknown, type IncomingEmail } from "../mail/gmail";
 import { domainOf } from "../mail/mime";
 import { deliver } from "../mail/outbox";
 import { STUDIO_INBOX, STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
@@ -59,6 +59,7 @@ export async function createFormRequest(input: FormRequest, ipHash: string): Pro
 /** Our own mail, the founders' and mail a program sent never need sorting. */
 function needsSorting(email: IncomingEmail): boolean {
   const from = email.from.toLowerCase();
+  if (email.automatic) return false;
   if (isAutomaticMail({ from, subject: email.subject })) return false;
   if (env.founderEmails().includes(from)) return false;
   return domainOf(from) !== domainOf(STUDIO_INBOX);
@@ -128,15 +129,16 @@ export async function pastRequests(limit = 200): Promise<InboundRequest[]> {
 
 export type LeadMatcher = (fields: Pick<InboundRequest, "email" | "website">) => Business | null;
 
-/** Finds the lead we already have for a business: the same email address, or the same website or company email domain. */
+/** Finds the lead we already have for a business: the same email address, or a website or company email on the lead's own website domain. */
 export async function leadMatcher(): Promise<LeadMatcher> {
   const rows = await (await db()).select().from(businesses);
+  const byDomain = leadsByDomain(rows);
   return (fields) => {
     const email = fields.email.toLowerCase();
-    const domains = [domainOf(fields.website), domainOf(email)].filter((domain) => domain && !SHARED_MAIL_DOMAINS.has(domain));
+    const domains = [domainOf(fields.website), domainOf(email)].filter((domain) => domain && !isSharedMailDomain(domain));
     return (
       rows.find((lead) => [lead.email, lead.ownerEmail].some((address) => address.toLowerCase() === email)) ??
-      rows.find((lead) => domains.some((domain) => [domainOf(lead.website), domainOf(lead.email)].includes(domain))) ??
+      domains.map((domain) => byDomain.get(domain)).find(Boolean) ??
       null
     );
   };
@@ -217,6 +219,8 @@ export async function withClaim<T>(before: InboundRequest, work: () => Promise<T
   try {
     return await work();
   } catch (error) {
+    // The email may have gone out, so the request stays claimed and nobody sends it a second time.
+    if (error instanceof SendOutcomeUnknown) throw error;
     await releaseClaim(before).catch((releaseError) => console.error("[inbound] release claim", releaseError));
     throw error;
   }

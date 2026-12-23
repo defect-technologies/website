@@ -1,9 +1,11 @@
 import { requireFounder } from "@/server/auth/session";
+import { suppressProspectAction } from "../../prospects/actions";
 import { ArrowSquareOut, CaretRight, EnvelopeSimple, InstagramLogo, Phone } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { buttonClasses } from "@/components/Button";
+import ConfirmRowButton from "@/components/admin/ConfirmRowButton";
 import EmptyState from "@/components/admin/EmptyState";
 import FilterBar from "@/components/admin/FilterBar";
 import Pager, { pageFrom } from "@/components/admin/Pager";
@@ -202,10 +204,14 @@ function ProspectRow({ prospect }: { prospect: Prospect }) {
         </summary>
         <div className="flex flex-col gap-3 px-4 pt-1 pb-4 ps-[34px]">
           <KeyValue rows={facts(prospect)} />
-          {prospect.businessId && (
+          {prospect.businessId ? (
             <Link href={`/admin/business/${prospect.businessId}`} className={buttonClasses("soft", "sm", "w-fit")}>
               Open the lead
             </Link>
+          ) : (
+            <div className="relative flex min-h-9 items-center">
+              <ConfirmRowButton action={suppressProspectAction} id={prospect.id} label={`Delete and block ${prospect.businessName || prospect.domain}`} confirmLabel="Delete and block" />
+            </div>
           )}
         </div>
       </details>

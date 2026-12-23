@@ -1,12 +1,14 @@
 import "server-only";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { record } from "../activity";
+import { closeFlagsOn } from "../bots/flags";
 import type { Founder } from "../auth/session";
 import { db } from "../db/client";
 import { businesses, messages, type Business, type Mailbox } from "../db/schema";
 import { advanceStage, blockedContacts, businessById, updateBusiness } from "../leads/businesses";
 import { isBlocked } from "../leads/contactKeys";
 import { checkLeadPreview, PREVIEW_CHECKER } from "../leads/previewLiveness";
+import { askFounder, unconfirmedSendHeadline } from "../mail/founderCards";
 import { SendOutcomeUnknown } from "../mail/gmail";
 import { coldMailboxes, deliver, deliverCold } from "../mail/outbox";
 import type { OutgoingEmail } from "../mail/mime";
@@ -31,6 +33,8 @@ const everyone = ({ to, cc, bcc }: Recipients) => [...to, ...cc, ...bcc];
 const CLAIM_COLUMN = { first: businesses.firstSentAt, follow_up: businesses.followUpSentAt, requested: businesses.firstSentAt } as const;
 const CLAIM_FIELD = { first: "firstSentAt", follow_up: "followUpSentAt", requested: "firstSentAt" } as const;
 const isCold = (kind: EmailKind) => kind !== "requested";
+/** A follow-up is only for someone who was emailed and has not answered. */
+const unanswered = and(isNull(businesses.repliedAt), inArray(businesses.stage, ["sent", "clicked"]));
 
 type Claim = "claimed" | "taken" | "capped";
 
@@ -48,18 +52,19 @@ const coldEmailsToday = sql`(
  */
 async function claim(kind: EmailKind, id: string, dailyLimit: number): Promise<Claim> {
   const column = CLAIM_COLUMN[kind];
+  const open = and(eq(businesses.id, id), isNull(column), kind === "follow_up" ? unanswered : undefined);
   const claimOne = (database: Pick<Awaited<ReturnType<typeof db>>, "update">, withinLimit = sql`true`) =>
     database
       .update(businesses)
       .set({ [CLAIM_FIELD[kind]]: new Date() })
-      .where(and(eq(businesses.id, id), isNull(column), withinLimit))
+      .where(and(open, withinLimit))
       .returning({ id: businesses.id });
   if (!isCold(kind)) return (await claimOne(await db())).length > 0 ? "claimed" : "taken";
   return (await db()).transaction(async (transaction) => {
     await transaction.execute(sql`select pg_advisory_xact_lock(hashtext('cold-send-cap'))`);
     if ((await claimOne(transaction, sql`${coldEmailsToday} < ${dailyLimit}`)).length > 0) return "claimed";
-    const [open] = await transaction.select({ id: businesses.id }).from(businesses).where(and(eq(businesses.id, id), isNull(column)));
-    return open ? "capped" : "taken";
+    const [unsent] = await transaction.select({ id: businesses.id }).from(businesses).where(open);
+    return unsent ? "capped" : "taken";
   });
 }
 
@@ -174,12 +179,28 @@ async function deliverKind(kind: EmailKind, prepared: Prepared, senderName: stri
   return deliverCold(compose, kind === "follow_up" ? prepared.business.mailboxId : null);
 }
 
+const CHECK_SENT: Record<EmailKind, string> = {
+  first: "Check Sent in Gmail. If it is not there, press It was not sent on their page.",
+  requested: "Check Sent in Gmail. If it is not there, press It was not sent on their page.",
+  follow_up: "Check Sent in Gmail. No other follow-up goes to them by itself.",
+};
+
+/** Tells the founders, and never hides the send's own error behind a card that could not be raised. */
+async function askWhetherItWentOut(kind: EmailKind, { business }: Prepared, error: Error) {
+  await askFounder(business, { headline: unconfirmedSendHeadline(business), ask: CHECK_SENT[kind], details: error.message, topic: "email-quality" }).catch((flagError) =>
+    console.error("[send] card after an unconfirmed send", flagError),
+  );
+}
+
 /** Opens the claim again only when Gmail certainly did not take the email. After a send with no answer it stays closed. */
 async function deliverOrRelease(kind: EmailKind, prepared: Prepared, senderName: string): Promise<Delivered | SendResult> {
   try {
     return await deliverKind(kind, prepared, senderName);
   } catch (error) {
-    if (error instanceof SendOutcomeUnknown) return { ok: false, error: `${error.message} Look in Sent in Gmail before sending it again.` };
+    if (error instanceof SendOutcomeUnknown) {
+      await askWhetherItWentOut(kind, prepared, error);
+      return { ok: false, error: `${error.message} Look in Sent in Gmail before sending it again.` };
+    }
     await release(kind, prepared.business.id);
     return { ok: false, error: `Nothing was sent. ${(error as Error).message}` };
   }
@@ -210,7 +231,7 @@ export async function sendOutreach(kind: EmailKind, id: string, founder: Founder
   const { senderName, dailyLimit } = await outreachSettings();
   const claimed = await claim(kind, id, dailyLimit);
   if (claimed === "capped") return { ok: false, error: dailyLimitReached(dailyLimit) };
-  if (claimed === "taken") return { ok: false, error: "This one already went out. The queue was out of date." };
+  if (claimed === "taken") return { ok: false, error: kind === "follow_up" ? "They answered, or it already went out." : "This one already went out. The queue was out of date." };
   const delivery = await deliverOrRelease(kind, prepared, senderName);
   if ("ok" in delivery) return delivery;
   await rememberAfterSend(kind, prepared, delivery, founder, problem);
@@ -230,4 +251,19 @@ export async function unskipLead(business: Business, founder: Founder) {
   const stage = business.firstSentAt ? (business.clickedAt ? "clicked" : "sent") : unsent;
   await updateBusiness(business.id, { stage });
   await record(founder.email, "put back in the queue", { businessId: business.id });
+}
+
+/** A send that should have finished by now: it was claimed, and nothing says the email went. */
+const SEND_SETTLES_AFTER_MS = 2 * 60 * 1000;
+
+export const isUnconfirmedSend = (business: Pick<Business, "stage" | "firstSentAt">, now = Date.now()) =>
+  business.stage === "preview_built" && business.firstSentAt !== null && now - business.firstSentAt.getTime() > SEND_SETTLES_AFTER_MS;
+
+/** A founder looked in Sent and the email is not there, so it may be sent again. */
+export async function releaseUnsent(id: string, founder: Founder) {
+  const business = await businessById(id);
+  if (!business || !isUnconfirmedSend(business)) return;
+  await release("first", id);
+  await closeFlagsOn(id, ["email-quality"], "Closed itself: the email was not sent, so it can go again.", founder.email, unconfirmedSendHeadline(business));
+  await record(founder.email, "said an unconfirmed email was not sent", { businessId: id });
 }

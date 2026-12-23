@@ -57,7 +57,7 @@ export function tellFoundersOfPayment(client: Client & Pick<Business, "stage">, 
 const STEP_FIX: Record<string, string> = {
   portal: "Open their portal by hand in Sites, with the email they paid with.",
   stage: "Move the lead to Paid in Details.",
-  "welcome email": "Check that hello@defect.tech is connected in Settings > Connections. The next sync sends the email again.",
+  "welcome email": "Check Sent in Gmail. If it is not there and their page shows it as not confirmed, send it by hand. If their page shows no welcome email, check that hello@defect.tech is connected, and the next sync sends it.",
 };
 
 /** The sync retries a failing step every half hour, so the founders hear of each client's step once. */

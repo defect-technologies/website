@@ -1,9 +1,12 @@
 import "server-only";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { record } from "../activity";
 import type { Founder } from "../auth/session";
 import { db } from "../db/client";
-import { messages, previewReviews } from "../db/schema";
+import { activity, messages, previewReviews } from "../db/schema";
+import { askFounder, cardName } from "../mail/founderCards";
+import { BOT_READ_FRESH_MS, syncMailIfStale } from "../mail/sync";
+import { tooManyBounces } from "./bounces";
 import { outreachSettings } from "../settings";
 import { outreachQueue, type QueueItem } from "./queue";
 import { sendOutreach } from "./send";
@@ -18,6 +21,10 @@ const LAST_HOUR = 16;
 /** At most one email this often, so a day's emails spread out the way one person sends them. */
 const MINUTES_BETWEEN = 20;
 const ATTEMPTS_PER_RUN = 3;
+const FAILED = "could not send";
+/** A lead that failed is passed over for a day, and after this many failures in a week a founder hears of it. */
+const FAILURES_BEFORE_CARD = 3;
+const HOUR = 60 * 60 * 1000;
 
 export type AutoSendOutcome = { sent: string } | { skipped: string };
 
@@ -54,6 +61,16 @@ async function approvedPreviews(ids: string[]): Promise<Set<string>> {
 const isApproved = (approved: Set<string>) => (item: QueueItem) => approved.has(`${item.business.id} ${item.business.previewUrl}`);
 const isReady = (item: QueueItem) => item.blockers.length === 0;
 
+/** Of these businesses, the ones that have written to us: none of them gets the cold opener by itself. */
+async function alreadyWroteToUs(ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await (await db())
+    .select({ businessId: messages.businessId })
+    .from(messages)
+    .where(and(eq(messages.kind, "inbound"), inArray(messages.businessId, ids)));
+  return new Set(rows.map((row) => row.businessId));
+}
+
 /**
  * What goes out next: a business that asked us first, then follow-ups, then first emails. A preview's first email waits
  * for its approval on Review, because nobody else looks at it before the owner does. A follow-up repeats an email that
@@ -63,16 +80,48 @@ export async function nextEmails(): Promise<QueueItem[]> {
   const queue = await outreachQueue();
   const unsent = [...queue.requested, ...queue.firstEmails];
   const approved = isApproved(await approvedPreviews(unsent.map((item) => item.business.id)));
+  const wrote = await alreadyWroteToUs(queue.firstEmails.map((item) => item.business.id));
   const coldRoomLeft = queue.sentToday < queue.settings.dailyLimit;
   // A business a founder answers themselves gets no follow-up by itself.
   const followUps = queue.followUps.filter((item) => !item.business.founderAnswers);
-  const cold = coldRoomLeft ? [...followUps, ...queue.firstEmails.filter(approved)] : [];
+  const firsts = queue.firstEmails.filter((item) => approved(item) && !wrote.has(item.business.id));
+  const cold = coldRoomLeft ? [...followUps, ...firsts] : [];
   return [...queue.requested.filter(approved), ...cold].filter(isReady);
+}
+
+/** When each business's sends failed in the last week, newest first. */
+async function recentFailures(now: Date): Promise<Map<string, number[]>> {
+  const rows = await (await db())
+    .select({ businessId: activity.businessId, at: activity.at })
+    .from(activity)
+    .where(and(eq(activity.actor, AUTO_SENDER_EMAIL), eq(activity.action, FAILED), gte(activity.at, new Date(now.getTime() - 7 * 24 * HOUR))));
+  const failures = new Map<string, number[]>();
+  for (const { businessId, at } of rows) {
+    if (businessId) failures.set(businessId, [...(failures.get(businessId) ?? []), at.getTime()]);
+  }
+  return failures;
+}
+
+const failedToday = (failures: Map<string, number[]>, now: Date) => (item: QueueItem) => (failures.get(item.business.id) ?? []).some((at) => now.getTime() - at < 24 * HOUR);
+
+async function noteFailure({ business }: QueueItem, error: string, earlier: number) {
+  await record(AUTO_SENDER_EMAIL, FAILED, { businessId: business.id, detail: error });
+  if (earlier + 1 < FAILURES_BEFORE_CARD) return;
+  await askFounder(business, {
+    headline: `An email to ${cardName(business)} keeps failing`,
+    ask: "See why on their page, then fix it or pass on the business.",
+    details: error,
+    topic: "email-quality",
+    urgent: false,
+  });
 }
 
 async function whyNotNow(now: Date): Promise<string | null> {
   if (!withinSendingHours(now)) return "Outside weekday sending hours in Los Angeles.";
   if ((await minutesSinceLastSend(now)) < MINUTES_BETWEEN) return `The last email went out less than ${MINUTES_BETWEEN} minutes ago.`;
+  // A reply or a bounce that arrived since the last sync changes what may go out.
+  await syncMailIfStale(BOT_READ_FRESH_MS);
+  if (await tooManyBounces(now)) return "Automatic sending is paused: too many first emails bounced.";
   return null;
 }
 
@@ -87,10 +136,13 @@ export async function sendNextApprovedEmail(now = new Date()): Promise<AutoSendO
   const notNow = await whyNotNow(now);
   if (notNow) return { skipped: notNow };
   const sender: Founder = { email: AUTO_SENDER_EMAIL, name: settings.senderName };
-  for (const item of (await nextEmails()).slice(0, ATTEMPTS_PER_RUN)) {
+  const failures = await recentFailures(now);
+  const passedOver = failedToday(failures, now);
+  const due = (await nextEmails()).filter((item) => !passedOver(item));
+  for (const item of due.slice(0, ATTEMPTS_PER_RUN)) {
     const result = await sendOutreach(item.kind, item.business.id, sender);
     if (result.ok) return { sent: `${item.kind} to ${item.business.businessName}` };
-    await record(AUTO_SENDER_EMAIL, "could not send", { businessId: item.business.id, detail: result.error });
+    await noteFailure(item, result.error, failures.get(item.business.id)?.length ?? 0);
   }
   return { skipped: "Nothing is due." };
 }

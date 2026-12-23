@@ -22,6 +22,8 @@ let launchRecordFails = true;
 const delivered: string[] = [];
 const reportSite = (slug: string) => ({ slug, ownerEmail: `${slug}@example.com`, ownerFirstName: "Pat", businessName: slug, url: `https://${slug}.example.com`, businessId: null });
 
+let reportSites: object[] | null = null;
+
 const welcome = await import("./onboarding/welcome");
 const notify = await import("./flags/notify");
 const clientSites = await import("./sites/clientSites");
@@ -43,7 +45,7 @@ mock.module("./mail/outbox", {
 mock.module("./sites/clientSites", {
   namedExports: {
     ...clientSites,
-    sitesWithProjects: async () => [reportSite("report-one"), reportSite("report-two")],
+    sitesWithProjects: async () => (reportSites ?? [reportSite("report-one"), reportSite("report-two")]),
     saveLaunchedSite: async (...args: Parameters<typeof clientSites.saveLaunchedSite>) => {
       if (launchRecordFails) throw new Error("database hiccup");
       return clientSites.saveLaunchedSite(...args);
@@ -237,4 +239,12 @@ test("a client is recorded as emailed right after their report goes out, so a cr
   assert.deepEqual(delivered, ["report-one@example.com"]);
   const [row] = await (await db()).select().from(settings).where(eq(settings.key, "report.monthly.2031-02"));
   assert.deepEqual(row?.value, ["report-one"]);
+});
+
+test("a client who stopped the monthly report gets none", async () => {
+  const { sendMonthlyReports } = await import("./reports/monthlyReport");
+  reportSites = [{ ...reportSite("report-stopped"), reportStoppedAt: new Date() }];
+  const before = delivered.length;
+  assert.deepEqual(await sendMonthlyReports(new Date("2031-05-01T15:00:00Z")), { "report-stopped": "stopped" });
+  assert.equal(delivered.length, before);
 });
