@@ -59,7 +59,8 @@ async function countFailure(add: (streak: FailureStreak) => FailureStreak, log: 
 }
 
 export async function recordLeadFailure(leadId: string, log: string) {
-  await countFailure((streak) => ({ ...streak, leads: [...new Set([...streak.leads, leadId])] }), log);
+  // A build that failed ran to its end, so the computer's faults are no longer in a row.
+  await countFailure((streak) => ({ machine: 0, leads: [...new Set([...streak.leads, leadId])] }), log);
 }
 
 export async function clearFailureStreak() {

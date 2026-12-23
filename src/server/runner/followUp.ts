@@ -1,5 +1,5 @@
 import "server-only";
-import { FAULT_STEP, founderNote, joinNotes } from "@/lib/previewJobs";
+import { FAULT_STEP, founderNote, joinNotes, RETRY_NOTE } from "@/lib/previewJobs";
 import type { Business, PreviewJob } from "../db/schema";
 import { activeJobFor, jobById, leadForJob, requestPreview } from "./jobs";
 
@@ -21,5 +21,7 @@ export async function buildSavedNotes(jobId: string) {
   if (!job || !leftNotes(job)) return;
   const lead = await leadForJob(job);
   const earlier = (await activeJobFor(lead.id)) ? "" : wordsNotOnTheirLink(job, lead);
-  await requestPreview(lead, job.nextNoteBy, joinNotes(earlier, job.nextNote));
+  // The retry's words mark the failed build's own notes as old, apart from what was written since.
+  const retried = earlier && job.status === "failed" ? RETRY_NOTE : "";
+  await requestPreview(lead, job.nextNoteBy, joinNotes(earlier, retried, job.nextNote));
 }

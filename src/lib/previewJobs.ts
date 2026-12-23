@@ -104,6 +104,11 @@ export function asksForNewDesign(note: string): boolean {
   return note.split("\n").some((line) => line.trim().toLowerCase().replace(/\.+$/, "") === NEW_DESIGN_LINE);
 }
 
+/** Whether a new design was asked for after the retry's words. What stands before them came from the failed build's own note. */
+export function asksAnewForNewDesign(note: string): boolean {
+  return asksForNewDesign(note.split(RETRY_NOTE).at(-1) ?? "");
+}
+
 /**
  * Whether a build with this note changes the preview the lead already has. That build keeps the preview's design, so it
  * makes no design boards: boards would stop it and replace the design the founder wrote about.

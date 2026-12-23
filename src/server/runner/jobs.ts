@@ -72,12 +72,12 @@ export async function requestPreview(lead: Business, requestedBy: string, note =
   return { job, created: true, noted: false };
 }
 
-/** Builds a failed site again, with the notes the failed build was given. A lead with a job already active is left alone. */
+/** Builds the lead's preview again. After a failed build it carries that build's notes. A lead with a job already active is left alone. */
 export async function retryBuild(lead: Business, requestedBy: string): Promise<void> {
   if (await activeJobFor(lead.id)) return;
   const last = await latestJob(lead.id, "preview");
-  const carried = last?.status === "failed" ? joinNotes(founderNote(last.note), founderNote(last.nextNote)) : "";
-  await requestPreview(lead, requestedBy, joinNotes(carried, RETRY_NOTE));
+  const note = last?.status === "failed" ? joinNotes(founderNote(last.note), founderNote(last.nextNote), RETRY_NOTE) : "";
+  await requestPreview(lead, requestedBy, note);
 }
 
 /** Why the lead's site can't launch yet, or null when it can. */

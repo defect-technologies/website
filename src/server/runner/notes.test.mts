@@ -71,6 +71,24 @@ test("a retry adds nothing to a build that is already going", async () => {
   assert.equal((await latest(business.id)).note, FIRST);
 });
 
+test("a retry of a build that didn't fail carries no note", async () => {
+  const business = await builtLead();
+  await requestPreview(business, "one@example.com", FIRST);
+  await succeed((await claim()).job.id);
+  await retryBuild(await leadNow(business.id), "one@example.com");
+  assert.equal((await latest(business.id)).note, "");
+});
+
+test("a note added to the last attempt of a failed build follows the earlier words, marked as a retry", async () => {
+  const business = await builtLead();
+  await requestPreview(business, "one@example.com", FIRST);
+  await fail((await claim()).job.id);
+  const { job } = await claim();
+  await requestPreview(business, "two@example.com", LATE);
+  await fail(job.id);
+  assert.equal((await latest(business.id)).note, `${FIRST}\n\n${RETRY_NOTE}\n\n${LATE}`);
+});
+
 test("a note during a launch is built after it", async () => {
   const business = await lead({ stage: "paid", paidAt: new Date(), previewUrl: "https://seen.preview.defect.tech" });
   await requestPreview(business, "one@example.com", "", "launch");

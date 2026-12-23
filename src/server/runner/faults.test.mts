@@ -78,6 +78,15 @@ test("with a runner that names no fault, three different leads failing in a row 
   assert.match((await runnerSettings()).stopped!.reason, /three different businesses/);
 });
 
+test("a build that fails on its own ends a run of build computer faults", async () => {
+  await requestPreview(await lead(), "one@example.com");
+  await fail((await claim()).job.id, "machine");
+  await fail((await claim()).job.id, "machine");
+  await fail((await claim()).job.id);
+  await fail((await claim()).job.id, "machine");
+  assert.equal((await runnerSettings()).stopped, null);
+});
+
 test("a job cut off three times fails with a card, and the next job is reached", async () => {
   const first = await queued();
   // Each claim after the first finds the job still marked as building, so the runner was cut off.
