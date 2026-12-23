@@ -317,6 +317,18 @@ describe("an inbox that has to be reconnected", () => {
     assert.equal((await cards()).filter((each) => each.status === "open").length, 1);
   });
 
+  it("closes the card after a reconnect in Settings, so the next break is announced again", async () => {
+    inboxFailure = new MailboxNeedsReconnect("Google signed this inbox out.");
+    await syncMail();
+    inboxFailure = null;
+    await database.update(mailboxes).set({ lastError: "" }).where(eq(mailboxes.id, mailboxId));
+    await syncMail();
+    assert.deepEqual((await cards()).map((card) => card.status), ["closed"]);
+    inboxFailure = new MailboxNeedsReconnect("Google signed this inbox out.");
+    await syncMail();
+    assert.deepEqual((await cards()).map((card) => card.status).sort(), ["closed", "open"]);
+  });
+
   it("raises no card for a passing fault", async () => {
     inboxFailure = new Error("Gmail answered 503");
     await syncMail();

@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { after, beforeEach, describe, mock, test } from "node:test";
+import { eq } from "drizzle-orm";
 import { startEmptyTestDatabase } from "../emptyTestDatabase";
 
 mock.module("server-only", { namedExports: {} });
@@ -64,6 +65,7 @@ const { emailFounders } = await import("../flags/notify");
 const { cronRoute } = await import("./cronRoute");
 const { checkSites, siteProblem } = await import("./siteCheck");
 const { checkAnalyticsSpend } = await import("./analyticsSpend");
+const { closeFlagsOn } = await import("../bots/flags");
 const database = await db();
 
 beforeEach(async () => {
@@ -151,9 +153,10 @@ describe("cron check-ins", () => {
 const page = (body: string, status = 200) => new Response(body, { status });
 const noWait = async () => {};
 
-async function launchedSite(slug: string) {
-  const [lead] = await database.insert(businesses).values({ slug, linkCode: slug, businessName: `${slug} shop`, stage: "live", launchedAt: new Date(), vercelProjectId: `prj-${slug}` } as never).returning();
+async function launchedSite(slug: string, businessName = `${slug} shop`) {
+  const [lead] = await database.insert(businesses).values({ slug, linkCode: slug, businessName, stage: "live", launchedAt: new Date(), vercelProjectId: `prj-${slug}` } as never).returning();
   await database.insert(clientSites).values({ slug, ownerEmail: `owner@${slug}.example`, url: `https://${slug}.example`, businessId: lead.id, createdBy: "test" });
+  return lead;
 }
 
 describe("the site check", () => {
@@ -188,6 +191,27 @@ describe("the site check", () => {
     status = 503;
     await checkSites(fetchImpl, noWait);
     assert.equal((await cards()).filter((each) => each.status === "open").length, 1);
+  });
+
+  const down = (async () => page("<title>Shop</title>", 503)) as typeof fetch;
+  const upOnly = (slug: string) => (async (url: string) => page("<title>Shop</title>", url.includes(`${slug}.example`) ? 200 : 503)) as unknown as typeof fetch;
+
+  test("keeps the card open when a launch finishes and the site still does not load", async () => {
+    const lead = await launchedSite("acme");
+    await checkSites(down, noWait);
+    await closeFlagsOn(lead.id, ["launch"], "Closed itself: the site launched.", "runner");
+    await checkSites(down, noWait);
+    assert.deepEqual((await database.select().from(flags)).map((card) => card.status), ["open"]);
+  });
+
+  test("closes only the recovered business's card, even when two share a name or one was renamed", async () => {
+    const north = await launchedSite("north", "Twin Bakery");
+    const south = await launchedSite("south", "Twin Bakery");
+    await checkSites(down, noWait);
+    await database.update(businesses).set({ businessName: "North Bakery" }).where(eq(businesses.id, north.id));
+    await checkSites(upOnly("north"), noWait);
+    const status = Object.fromEntries((await database.select().from(flags)).map((card) => [card.businessId, card.status]));
+    assert.deepEqual(status, { [north.id]: "closed", [south.id]: "open" });
   });
 });
 

@@ -229,7 +229,7 @@ async function syncMailbox(reading: Reading, result: MailSyncResult) {
     result.errors.push(...problems.map((problem) => `${mailbox.email}: ${problem}`));
     clean &&= problems.length === 0;
   }
-  if (clean && mailbox.lastError) await closeFlagsHeadlined(stoppedHeadline(mailbox), "Closed itself: the inbox syncs again.", "mail-sync");
+  if (clean) await closeFlagsHeadlined({ businessId: null, headline: stoppedHeadline(mailbox) }, "Closed itself: the inbox syncs again.", "mail-sync");
 }
 
 export async function syncMail(): Promise<MailSyncResult> {

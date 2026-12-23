@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { actorLabel, type Bot, type FlagStatus } from "@/lib/bots";
 import { FIXERS, FLAG_NEEDS, FLAG_TOPICS, headlineProblem, type FlagTopic } from "@/lib/flags";
@@ -160,12 +160,21 @@ export async function closeFlagsOn(businessId: string, topics: FlagTopic[], reas
   if (closed.length) await record(by, "closed a flag", { businessId, detail: reason });
 }
 
-/** Closes the open cards with this headline, about a lead or about none, because what they were about has cleared. */
-export async function closeFlagsHeadlined(headline: string, reason: string, by: string) {
+/**
+ * A card about no lead is found by its whole headline. A lead's card is found by the lead and the headline's ending,
+ * so a business renamed since then still matches and another business with the same name does not.
+ */
+export type HeadlinedCards = { businessId: null; headline: string } | { businessId: string; headlineEnding: string };
+
+const thoseCards = (cards: HeadlinedCards) =>
+  cards.businessId === null ? and(isNull(flags.businessId), eq(flags.headline, cards.headline)) : and(eq(flags.businessId, cards.businessId), like(flags.headline, `%${cards.headlineEnding}`));
+
+/** Closes these open cards because what they were about has cleared. */
+export async function closeFlagsHeadlined(cards: HeadlinedCards, reason: string, by: string) {
   const closed = await (await db())
     .update(flags)
     .set({ status: "closed", note: reason, reviewer: by, resolvedAt: new Date() })
-    .where(and(eq(flags.headline, headline), eq(flags.status, "open")))
+    .where(and(thoseCards(cards), eq(flags.status, "open")))
     .returning({ businessId: flags.businessId });
   for (const { businessId } of closed) await record(by, "closed a flag", { businessId, detail: reason });
 }

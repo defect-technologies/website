@@ -1,5 +1,5 @@
 import "server-only";
-import { raiseFlag, closeFlagsHeadlined } from "../bots/flags";
+import { raiseFlag, closeFlagsHeadlined, type HeadlinedCards } from "../bots/flags";
 import { answeringUrl } from "../sites/siteAddress";
 import { sitesWithProjects, type SiteWithProject } from "../sites/clientSites";
 import { readAlertState, saveAlertState } from "./alertState";
@@ -34,13 +34,15 @@ export async function siteProblem(url: string, fetchImpl: typeof fetch = fetch, 
   return problem;
 }
 
-const downHeadline = (site: SiteWithProject) => `${site.businessName || site.slug}'s website isn't loading`;
+const DOWN_ENDING = "'s website isn't loading";
+const downHeadline = (site: SiteWithProject) => `${site.businessName || site.slug}${DOWN_ENDING}`;
+const downCards = (site: SiteWithProject): HeadlinedCards => (site.businessId ? { businessId: site.businessId, headlineEnding: DOWN_ENDING } : { businessId: null, headline: downHeadline(site) });
 
 async function announceDown(site: SiteWithProject, url: string, problem: string) {
   await raiseFlag(
     "overseer",
     site.businessId,
-    { headline: downHeadline(site), needs: "fix", ask: "Open the site. If it is down for you too, check its project in Vercel and its domain.", options: [], fixer: "either", topic: "launch", urgent: true, link: url, details: problem },
+    { headline: downHeadline(site), needs: "fix", ask: "Open the site. If it is down for you too, check its project in Vercel and its domain.", options: [], fixer: "either", topic: "other", urgent: true, link: url, details: problem },
     { ownCard: true },
   );
 }
@@ -53,7 +55,7 @@ async function noteChange({ site, url, problem }: Checked, down: Set<string>) {
     await announceDown(site, url, problem);
     down.add(site.slug);
   }
-  if (!problem && down.delete(site.slug)) await closeFlagsHeadlined(downHeadline(site), "Closed itself: the site loads again.", "site-check");
+  if (!problem && down.delete(site.slug)) await closeFlagsHeadlined(downCards(site), "Closed itself: the site loads again.", "site-check");
 }
 
 /** Fetches every launched site. The founders hear of each outage once, when it starts. */
