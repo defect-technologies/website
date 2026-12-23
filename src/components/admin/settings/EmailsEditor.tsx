@@ -1,8 +1,9 @@
 "use client";
 
-import { CheckCircle, FloppyDisk, PaperPlaneTilt, Warning } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, CheckCircle, FloppyDisk, PaperPlaneTilt, Warning } from "@phosphor-icons/react";
 import { useRef, useState, useTransition } from "react";
 import { useFormAction } from "@/hooks/useFormAction";
+import { useKeptDraft } from "@/hooks/useKeptDraft";
 import { attempt } from "@/lib/attempt";
 import { NOTHING_SAVED } from "@/lib/failures";
 import { saveEmailsAction, sendTestEmailAction, type SettingResult } from "@/app/admin/(panel)/settings/actions";
@@ -113,6 +114,33 @@ function TestButton({ subject, body }: { subject: string; body: string }) {
   );
 }
 
+/** The seven values the form saves, as they are stored. */
+function storedEmails({ subject, firstEmail, followUp, requestSubject, requestEmail, senderName, mailingAddress }: OutreachSettings) {
+  return { subject, firstEmail, followUp, requestSubject, requestEmail, senderName, mailingAddress };
+}
+
+type Field = keyof ReturnType<typeof storedEmails>;
+
+/** The form's values, kept until they are saved. Spaces at either end are not a change, because saving drops them. */
+function useEmailDraft(settings: OutreachSettings) {
+  const stored = storedEmails(settings);
+  const [draft, setDraft, , discard] = useKeptDraft("emails", stored);
+  const set = (field: Field) => (next: string) => setDraft({ ...draft, [field]: next });
+  const changed = (Object.keys(stored) as Field[]).some((field) => draft[field].trim() !== stored[field].trim());
+  return { draft, set, changed, discard };
+}
+
+function Unsaved({ onDiscard }: { onDiscard: () => void }) {
+  return (
+    <>
+      <span className="text-warn text-sm font-medium">Not saved yet</span>
+      <Button variant="ghost" onClick={onDiscard} icon={<ArrowCounterClockwise size={18} aria-hidden="true" />}>
+        Use the saved text
+      </Button>
+    </>
+  );
+}
+
 type Props = { settings: OutreachSettings; sample: TemplateValues; sampleName: string };
 
 /**
@@ -122,19 +150,14 @@ type Props = { settings: OutreachSettings; sample: TemplateValues; sampleName: s
 export default function EmailsEditor({ settings, sample, sampleName }: Props) {
   const [state, action] = useFormAction(saveEmailsAction, { ok: false, message: "" } as SettingResult, () => ({ ok: false, message: NOTHING_SAVED }));
   const [which, setWhich] = useState<Which>("first");
-  const [subject, setSubject] = useState(settings.subject);
-  const [firstEmail, setFirstEmail] = useState(settings.firstEmail);
-  const [followUp, setFollowUp] = useState(settings.followUp);
-  const [requestSubject, setRequestSubject] = useState(settings.requestSubject);
-  const [requestEmail, setRequestEmail] = useState(settings.requestEmail);
-  const [senderName, setSenderName] = useState(settings.senderName);
-  const [address, setAddress] = useState(settings.mailingAddress);
+  const { draft, set, changed, discard } = useEmailDraft(settings);
+  const { subject, firstEmail, followUp, requestSubject, requestEmail, senderName, mailingAddress: address } = draft;
   const values = { ...sample, sender: senderName, address: address || "{address}" };
 
   const EMAIL = {
-    first: { when: "It goes out after a site is approved.", subject, setSubject, body: firstEmail, setBody: setFirstEmail, templates: { subject, firstEmail } },
-    follow: { when: `It goes out ${settings.followUpAfterDays} days after the first email, if they did not reply. Its subject is the first subject with "Re:".`, subject: `Re: ${subject}`, setSubject: null, body: followUp, setBody: setFollowUp, templates: { followUp } },
-    asked: { when: "It goes out from hello@defect.tech to a business that asked us, after its site is approved.", subject: requestSubject, setSubject: setRequestSubject, body: requestEmail, setBody: setRequestEmail, templates: { requestSubject, requestEmail } },
+    first: { when: "It goes out after a site is approved.", subject, setSubject: set("subject"), body: firstEmail, setBody: set("firstEmail"), templates: { subject, firstEmail } },
+    follow: { when: `It goes out ${settings.followUpAfterDays} days after the first email, if they did not reply. Its subject is the first subject with "Re:".`, subject: `Re: ${subject}`, setSubject: null, body: followUp, setBody: set("followUp"), templates: { followUp } },
+    asked: { when: "It goes out from hello@defect.tech to a business that asked us, after its site is approved.", subject: requestSubject, setSubject: set("requestSubject"), body: requestEmail, setBody: set("requestEmail"), templates: { requestSubject, requestEmail } },
   }[which];
 
   return (
@@ -158,8 +181,8 @@ export default function EmailsEditor({ settings, sample, sampleName }: Props) {
       </Fold>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="Sender name" name="senderName" value={senderName} onChange={(event) => setSenderName(event.target.value)} required />
-        <TextField label="Mailing address" name="mailingAddress" value={address} onChange={(event) => setAddress(event.target.value)} />
+        <TextField label="Sender name" name="senderName" value={senderName} onChange={(event) => set("senderName")(event.target.value)} required />
+        <TextField label="Mailing address" name="mailingAddress" value={address} onChange={(event) => set("mailingAddress")(event.target.value)} />
       </div>
       {state.message && <Notice tone={state.ok ? "good" : "bad"}>{state.message}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
@@ -167,6 +190,7 @@ export default function EmailsEditor({ settings, sample, sampleName }: Props) {
           Save
         </SubmitButton>
         <TestButton subject={EMAIL.subject} body={EMAIL.body} />
+        {changed && <Unsaved onDiscard={discard} />}
       </div>
     </form>
   );

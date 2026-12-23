@@ -7,8 +7,8 @@ import AdminLink, { PendingReport, usePendingChoice } from "../shell/AdminLink";
 export default function SectionTabs({ current }: { current: SettingsSection }) {
   const [marked, clicked] = usePendingChoice(current);
   return (
-    <nav aria-label="Settings sections" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <ul className="bg-paper-shade flex w-max rounded-control p-1">
+    <nav aria-label="Settings sections" >
+      <ul className="bg-paper-shade flex w-full flex-wrap rounded-3xl p-1 sm:w-max sm:flex-nowrap sm:rounded-control">
         {SETTINGS_SECTIONS.map((section) => {
           const on = section === marked;
           return (

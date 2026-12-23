@@ -1,4 +1,4 @@
-import { ArrowRight, Prohibit, Storefront } from "@phosphor-icons/react/dist/ssr";
+import { ArrowRight, Minus, Plus, Prohibit, Storefront } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { resortRequestAction } from "@/app/admin/(panel)/requests/actions";
@@ -53,28 +53,47 @@ function decidedBy(request: InboundRequest) {
   return who.startsWith("bot:") ? "Client care" : founderName(who);
 }
 
-/** A request someone already dealt with. */
+function Said({ heading, text }: { heading?: string; text: string }) {
+  if (!text) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      {heading && <p className="font-medium">{heading}</p>}
+      <p className="text-ink-soft whitespace-pre-wrap break-words">{text}</p>
+    </div>
+  );
+}
+
+/** A request someone already dealt with: one line that opens to what they wrote and what we answered. */
 export function PastRow({ request }: { request: InboundRequest }) {
   const canReopen = request.status !== "accepted" && request.kind !== "request";
   const by = decidedBy(request);
   return (
-    <li className="border-ink/8 grid gap-x-4 gap-y-1 border-b pb-3 text-sm last:border-b-0 last:pb-0 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto]">
-      <span className="truncate font-medium" title={request.reason || request.subject || request.about}>
-        {sender(request)}
-      </span>
-      <span className="text-ink-soft">
-        {INBOUND_KIND_LABEL[request.kind]}: {INBOUND_STATUS_LABEL[request.status]}
-        {by ? ` by ${by}` : ""}, <When date={request.at} />
-      </span>
-      <div className="flex items-start">
-        {request.businessId ? (
-          <Link href={`/admin/business/${request.businessId}`} className="inline-flex items-center gap-1 font-medium hover:underline">
-            Open lead <ArrowRight size={14} aria-hidden="true" />
-          </Link>
-        ) : (
-          canReopen && <ResortButtons request={request} kinds={["request"]} />
-        )}
-      </div>
+    <li className="border-ink/8 border-b pb-3 text-sm last:border-b-0 last:pb-0">
+      <details>
+        <summary className="focus-visible:outline-ink grid min-h-11 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-md focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
+            <span className="min-w-0 truncate font-medium">{sender(request)}</span>
+            <span className="text-ink-soft">
+              {INBOUND_KIND_LABEL[request.kind]}: {INBOUND_STATUS_LABEL[request.status]}
+              {by ? ` by ${by}` : ""}, <When date={request.at} />
+            </span>
+          </span>
+          <Plus size={16} weight="bold" className="[details[open]>summary>&]:hidden" aria-hidden="true" />
+          <Minus size={16} weight="bold" className="hidden [details[open]>summary>&]:block" aria-hidden="true" />
+        </summary>
+        <div className="flex flex-col gap-3 pt-2">
+          {request.subject && <p className="font-medium break-words">{request.subject}</p>}
+          <Said text={request.about || request.body} />
+          <Said heading="Our reply" text={request.replyBody} />
+          {request.businessId ? (
+            <Link href={`/admin/business/${request.businessId}`} className="inline-flex min-h-11 w-fit items-center gap-1 font-medium hover:underline">
+              Open lead <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          ) : (
+            canReopen && <ResortButtons request={request} kinds={["request"]} />
+          )}
+        </div>
+      </details>
     </li>
   );
 }

@@ -10,11 +10,11 @@ const PRIORITY_TONE: Record<string, string> = { urgent: "bg-bad text-paper", rev
 const PRIORITY_LABEL: Record<string, string> = { urgent: "Urgent", review: "Review", fyi: "FYI" };
 
 /** Everything founders, bots, the runner and the mail sync did, newest first. */
-export default function ActivitySheet({ rows }: { rows: ActivityRow[] }) {
+export default function ActivitySheet({ rows, empty }: { rows: ActivityRow[]; empty: string }) {
   return (
     <Sheet caption="Activity" columns={COLUMNS}>
       <SheetBody>
-        {rows.length === 0 && <EmptyRow span={COLUMNS.length}>Nothing has happened yet.</EmptyRow>}
+        {rows.length === 0 && <EmptyRow span={COLUMNS.length}>{empty}</EmptyRow>}
         {rows.map((entry) => (
           <SheetRow key={entry.id}>
             <Cell className="text-ink-faint whitespace-nowrap">

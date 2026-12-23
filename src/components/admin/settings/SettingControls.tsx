@@ -3,6 +3,7 @@
 import { Check, CircleNotch } from "@phosphor-icons/react";
 import { useId, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { saveSettingAction, type SettingName, type SettingResult } from "@/app/admin/(panel)/settings/actions";
+import { useKeptDraft } from "@/hooks/useKeptDraft";
 import { Button } from "../../Button";
 import { attempt } from "@/lib/attempt";
 import { controlClass } from "../fields";
@@ -105,10 +106,11 @@ type TextProps = { name: SettingName; label: ReactNode; value: string; rows?: nu
 export function SettingText({ name, label, value, rows = 1, placeholder, inputMode = "text" }: TextProps) {
   const id = useId();
   const { pending, result, save } = useSetting(name);
-  const [text, setText] = useState(value);
-  const [saved, setSaved] = useState(value);
-  const changed = text.trim() !== saved.trim();
-  const commit = () => save(text, { saved: () => setSaved(text) });
+  const [text, setText] = useKeptDraft(`setting:${name}`, value);
+  // The server may tidy a text into what was already stored, so what was last sent counts as saved too.
+  const [sent, setSent] = useState<string | null>(null);
+  const changed = text.trim() !== value.trim() && text !== sent;
+  const commit = () => save(text, { saved: () => setSent(text) });
   const shared = { id, value: text, placeholder, className: `${controlClass} ${rows > 1 ? "resize-y leading-relaxed" : ""}` };
   return (
     <div className="flex flex-col gap-1.5 py-2">
