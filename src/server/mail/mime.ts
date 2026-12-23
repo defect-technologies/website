@@ -125,10 +125,20 @@ export function domainOf(emailOrUrl: string): string {
   }
 }
 
-/** Drops the quoted history under a reply, so a thread shows what each person actually wrote. */
-export function withoutQuotedHistory(body: string): string {
+const isForward = (lines: string[], subject: string) =>
+  /^\s*(fw|fwd)\s*:/i.test(subject) || lines.some((line) => /^(begin forwarded message:|-{2,}\s*forwarded message\s*-{2,})$/i.test(line.trim()));
+
+function startsQuote(line: string, index: number, lines: string[]) {
+  const text = line.trim();
+  if (/^-{2,}\s*Original Message/i.test(text)) return true;
+  return /^On .+wrote:$/.test(text) || (/^On .+/.test(text) && /wrote:$/.test(lines[index + 1]?.trim() ?? ""));
+}
+
+/** Drops the quoted history under a reply, so a thread shows what each person actually wrote. A forward is kept whole. */
+export function withoutQuotedHistory(body: string, subject = ""): string {
   const lines = body.replace(/\r\n/g, "\n").split("\n");
-  const cut = lines.findIndex((line) => /^On .+wrote:\s*$/.test(line.trim()) || /^-{2,}\s*Original Message/i.test(line.trim()));
+  if (isForward(lines, subject)) return lines.join("\n").trim();
+  const cut = lines.findIndex(startsQuote);
   const kept = cut === -1 ? lines : lines.slice(0, cut);
   return kept
     .filter((line) => !line.startsWith(">"))
