@@ -50,7 +50,7 @@ export default async function DesignerDetail({ designer, businesses, ledger }: P
   return (
     <>
       <BalanceCard title={`Owed to ${designer.name}`} owedCents={ledger.owedCents}>
-        <div className="flex flex-col items-start gap-2 sm:max-w-64">
+        <div className="flex flex-col items-start gap-2 sm:w-80">
           <ConfirmForm
             key={ledger.owedCents}
             action={settleDesignerAction}

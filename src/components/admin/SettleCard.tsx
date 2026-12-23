@@ -38,7 +38,7 @@ export default function SettleCard({ balance, isDue }: { balance: MonthBalance; 
           ]}
         />
       </div>
-      <div className="flex flex-col items-start gap-2 sm:max-w-64">
+      <div className="flex flex-col items-start gap-2 sm:w-80">
         <ConfirmForm
           key={owed.amountCents}
           action={settleMonthAction}

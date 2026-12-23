@@ -209,7 +209,7 @@ function ProspectRow({ prospect }: { prospect: Prospect }) {
               Open the lead
             </Link>
           ) : (
-            <div className="relative flex min-h-9 items-center">
+            <div className="relative flex min-h-9 items-center justify-end pr-2">
               <ConfirmRowButton action={suppressProspectAction} id={prospect.id} label={`Delete and block ${prospect.businessName || prospect.domain}`} confirmLabel="Delete and block" />
             </div>
           )}

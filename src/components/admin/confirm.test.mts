@@ -1,10 +1,13 @@
 /** Buttons that send mail or move money render no way to submit until a founder has been asked. */
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { createElement, type ComponentType } from "react";
+import { createElement, type ComponentType, type ReactElement } from "react";
+import * as reactDom from "react-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const action = async () => ({ ok: true });
+let formPending = false;
+mock.module("react-dom", { namedExports: { ...reactDom, useFormStatus: () => ({ pending: formPending }) } });
 mock.module("next/link", { defaultExport: "a" });
 mock.module("next/navigation", { namedExports: { useRouter: () => ({ refresh() {} }), usePathname: () => "/", useSearchParams: () => "", unstable_rethrow: () => {} } });
 mock.module("../../app/admin/(panel)/money/actions", { namedExports: { settleMonthAction: action } });
@@ -54,4 +57,35 @@ test("an email card passes on a business, and offers to confirm its name", async
   assert.match(markup, /Pass on this business/);
   assert.match(markup, /This name is right/);
   assert.doesNotMatch(markup, />Skip</);
+});
+
+const question = async (props: object) => {
+  const { ConfirmQuestion } = await import("./ConfirmSubmit");
+  return render(ConfirmQuestion as ComponentType<object>, { trigger: "Delete and block", question: "Sure?", confirmLabel: "Block it", cancelLabel: "Keep", onCancel() {}, ...props });
+};
+const buttonsIn = (markup: string) => markup.match(/<button[^>]*>.*?<\/button>/g) ?? [];
+
+test("the way out is as wide as the trigger it replaces", async () => {
+  const [keep = ""] = buttonsIn(await question({}));
+  assert.match(keep, /invisible[^>]*>Delete and block<\/span>/);
+  assert.match(keep, />Keep<\/span>/);
+});
+
+test("at the end of a row the way out opens on the right and the two buttons never stack", async () => {
+  const markup = await question({ align: "end" });
+  assert.match(markup, /flex-row-reverse/);
+  assert.doesNotMatch(markup, /flex-wrap/);
+});
+
+test("a row button asks with its way out at the end of the row", async () => {
+  const { default: ConfirmRowButton } = await import("./ConfirmRowButton");
+  const element = ConfirmRowButton({ action: async () => {}, id: "1", label: "Stop hosting", confirmLabel: "Stop" }) as ReactElement<{ align?: string }>;
+  assert.equal(element.props.align, "end");
+});
+
+test("the way out is off while the confirmed submit runs", async () => {
+  formPending = true;
+  const [keep = ""] = buttonsIn(await question({}));
+  formPending = false;
+  assert.match(keep, /disabled=""/);
 });
