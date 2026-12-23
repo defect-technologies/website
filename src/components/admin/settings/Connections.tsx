@@ -25,7 +25,7 @@ function InstructionsLine({ status }: { status: InstructionsStatus | undefined }
   if (status.kind === "unavailable") return <StatusMark icon={Warning} tone="warn" label="Instructions unavailable" detail={status.reason} />;
   if (status.kind === "current") return <StatusMark icon={CheckCircle} tone="good" label="Latest instructions" detail={status.latest} />;
   if (status.kind === "never") return <StatusMark icon={Clock} label="No instructions yet" detail={`It gets ${status.latest} on its next run.`} />;
-  return <StatusMark icon={ArrowsClockwise} label="Updates on its next run" detail={`It is still on ${status.loaded}. It gets ${status.latest} on its next run.`} />;
+  return <StatusMark icon={ArrowsClockwise} label="Runs old instructions" detail={`It is still on ${status.loaded}. The answer to its next check-in tells it to load ${status.latest}.`} />;
 }
 
 function KeyRow({ botKey }: { botKey: BotKey }) {
@@ -53,7 +53,7 @@ function KeyRow({ botKey }: { botKey: BotKey }) {
 }
 
 /** A bot's line: its name, and when it last checked in. A bot that is late or has no key says so in a warning colour. */
-function BotTitle({ bot, keys, now }: { bot: Bot; keys: BotKey[]; now: Date }) {
+function BotTitle({ bot, keys, now, behind }: { bot: Bot; keys: BotKey[]; now: Date; behind: boolean }) {
   const seen = keys.map(lastSeen).filter((at): at is Date => Boolean(at)).sort((a, b) => b.getTime() - a.getTime())[0];
   const late = seen ? isLate(bot, seen, now) : false;
   return (
@@ -62,6 +62,7 @@ function BotTitle({ bot, keys, now }: { bot: Bot; keys: BotKey[]; now: Date }) {
       <span className={`truncate text-sm font-normal ${late || keys.length === 0 ? "text-warn" : "text-ink-faint"}`}>
         {keys.length === 0 ? "No key, so it does no work" : seen ? <>{late ? "Late: its last check-in was " : "Checked in "}<When date={seen} /></> : "Never checked in"}
       </span>
+      {behind && <span className="text-warn truncate text-sm font-normal">Runs old instructions</span>}
     </span>
   );
 }
@@ -90,7 +91,7 @@ export default async function Connections({ mailbox }: { mailbox?: string }) {
           {BOTS.map((bot) => {
             const own = keys.filter((botKey) => botKey.bot === bot);
             return (
-              <Fold key={bot} title={<BotTitle bot={bot} keys={own} now={now} />}>
+              <Fold key={bot} title={<BotTitle bot={bot} keys={own} now={now} behind={instructions.get(bot)?.kind === "behind"} />}>
                 <p className="text-ink-soft max-w-prose text-sm text-pretty">{BOT_JOB[bot]}</p>
                 <InstructionsLine status={instructions.get(bot)} />
                 {own.length > 0 && (
