@@ -1,18 +1,17 @@
 import "server-only";
-import { neon } from "@neondatabase/serverless";
-import { drizzle as drizzleNeon, type NeonHttpDatabase } from "drizzle-orm/neon-http";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { env, isDevelopment } from "../env";
 import * as schema from "./schema";
 import { sslFor } from "./supabaseCa";
 
-export type Db = NeonHttpDatabase<typeof schema>;
+export type Db = NodePgDatabase<typeof schema>;
 
 /** The cron syncs run small upserts; their minutes go to Gmail and Stripe, so a minute is generous for any one query. */
 const CONNECT_TIMEOUT_MS = 10_000;
 const IDLE_TIMEOUT_MS = 30_000;
 const STATEMENT_TIMEOUT_MS = 60_000;
 
-/** Neon's own driver for a Neon address; any other Postgres (Supabase) over postgres.js. */
+/** Neon bills each minute its database is awake, so the runner asks less often there. */
 export function isNeon(url: string): boolean {
   try {
     return new URL(url).hostname.endsWith(".neon.tech");
@@ -84,20 +83,17 @@ function sessionPool(Pool: PgPoolClass, url: string): PgPool {
 }
 
 /**
- * The database in DATABASE_URL: Neon over its HTTP driver, or any other Postgres over node-postgres (postgres.js stalls
- * on Supabase's poolers when queries overlap). Moving the admin off Neon is then only a change of
- * DATABASE_URL: Neon bills each minute the database is awake, and the admin, asked all day by the runner and the bots,
- * used up the free month on 28 October. On a laptop with no DATABASE_URL, an in-process Postgres (PGlite) under
- * .data/, migrated on first use. All speak the same Drizzle query API.
+ * The database in DATABASE_URL, over node-postgres, which has transactions (postgres.js stalls on Supabase's poolers
+ * when queries overlap). On a laptop with no DATABASE_URL, an in-process Postgres (PGlite) under .data/, migrated on
+ * first use. Both speak the same Drizzle query API.
  */
 async function connect(): Promise<Db> {
   const url = env.databaseUrl();
-  if (url && isNeon(url)) return drizzleNeon(neon(url), { schema });
   if (url) {
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const pool = (await sharedPool(Pool, url)) ?? sessionPool(Pool, url);
-    return drizzle(pool, { schema }) as unknown as Db;
+    return drizzle(pool, { schema });
   }
   if (!isDevelopment) throw new Error("DATABASE_URL is not set.");
   const { mkdir } = await import("node:fs/promises");

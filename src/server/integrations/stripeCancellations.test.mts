@@ -76,7 +76,9 @@ test("a second running plan for a client opens one urgent card", async () => {
 });
 
 const DAY = 24 * 60 * 60 * 1000;
-const secondsAgo = (days: number) => Math.floor((Date.now() - days * DAY) / 1000);
+/** Read once, so a slow run compares the same second it served. */
+const TEST_START = Date.now();
+const secondsAgo = (days: number) => Math.floor((TEST_START - days * DAY) / 1000);
 
 async function cancellationSetup() {
   const closeDatabase = await startEmptyTestDatabase();

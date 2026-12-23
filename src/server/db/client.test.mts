@@ -34,7 +34,7 @@ async function poolsFor(url: string): Promise<Record<string, unknown>[]> {
 
 const SESSION_POOLER = "postgres://postgres.ref:pass@aws-1-us-west-2.pooler.supabase.com:5432/postgres";
 mock.module("pg", { namedExports: { Pool: FakePool }, defaultExport: { Pool: FakePool } });
-mock.module("drizzle-orm/node-postgres", { namedExports: { drizzle: () => ({}) } });
+mock.module("drizzle-orm/node-postgres", { namedExports: { drizzle: () => ({ driver: "node-postgres" }) } });
 
 test("the pool gives up on a stalled connection and a stalled query", async () => {
   process.env.DATABASE_URL = "postgres://user:pass@db.example.com:5432/app";
@@ -73,4 +73,11 @@ test("only a Supabase pooler address has a transaction mode", async () => {
   assert.equal(sharedPoolerUrl("postgres://postgres:pass@db.abcdefgh.supabase.co:5432/postgres"), null);
   const already = "postgres://postgres.ref:pass@aws-1-us-west-2.pooler.supabase.com:6543/postgres";
   assert.equal(sharedPoolerUrl(already), already);
+});
+
+test("a Neon address is reached over node-postgres too, so a restore onto Neon has transactions", async () => {
+  const [options] = await poolsFor("postgres://user:pass@ep-test-123.us-west-2.aws.neon.tech/main");
+  assert.equal(options?.max, 1);
+  const { db } = await import("./client");
+  assert.equal(((await db()) as unknown as { driver: string }).driver, "node-postgres");
 });
