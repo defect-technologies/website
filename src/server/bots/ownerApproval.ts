@@ -8,9 +8,14 @@ import { syncMailIfStale } from "../mail/sync";
 import { clientSite } from "../sites/clientSites";
 import { BotError } from "./http";
 
-/** The person who approves changes: the site's owner as it is now, which a change of owner leaves newer than the lead's. */
+/** The client's account owner: the site's owner as it is now, which a change of owner leaves newer than the lead's. */
+export async function accountOwnerOf(lead: Pick<Business, "slug" | "ownerEmail">): Promise<string> {
+  return ((await clientSite(lead.slug))?.ownerEmail || lead.ownerEmail).trim().toLowerCase();
+}
+
+/** The person who approves changes, who is also the one our client emails go to. */
 export async function ownerOf(lead: Pick<Business, "slug" | "ownerEmail" | "email">): Promise<string> {
-  return (await clientSite(lead.slug))?.ownerEmail || lead.ownerEmail || lead.email;
+  return (await accountOwnerOf(lead)) || lead.email;
 }
 
 /** Matches the address as a whole in a To header, which can hold more than one. */

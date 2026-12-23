@@ -9,6 +9,12 @@ import { startEmptyTestDatabase } from "../emptyTestDatabase";
 
 mock.module("server-only", { namedExports: {} });
 mock.module("next/cache", { namedExports: { revalidatePath: () => {} } });
+mock.module("../mail/outbox", {
+  namedExports: {
+    connectedMailboxes: async () => [{ id: null, email: "hello@defect.tech", lastSyncedAt: new Date() }],
+    deliver: async (compose: (from: null) => unknown) => ({ mailbox: null, gmailId: null, threadId: "sent-thread", headerMessageId: "", email: compose(null) }),
+  },
+});
 process.env.AUTH_SECRET ??= "test-only-auth-secret-test-only-auth-secret";
 process.env.EDITOR_SECRET = "test-editor-secret-test-editor-secret";
 process.env.SITE_URL = "https://defect.tech";
@@ -33,6 +39,7 @@ after(async () => {
 const { eq } = await import("drizzle-orm");
 const { db } = await import("../db/client");
 const { activity, businesses, messages, previewJobs } = await import("../db/schema");
+const { replyToLead } = await import("./reply");
 const { publishChanges, reviewLink } = await import("./sites");
 const { changeSiteOwner, saveLaunchedSite } = await import("../sites/clientSites");
 const { addSiteEditor } = await import("../sites/siteEditors");
@@ -59,6 +66,7 @@ const mail = (direction: "in" | "out", address: string, minutes: number, subject
     businessId: lead.id,
     direction,
     kind: direction === "in" ? "inbound" : "reply",
+    threadId: `thread-${made}`,
     fromAddress: direction === "in" ? address : "hello@defect.tech",
     toAddress: direction === "in" ? "hello@defect.tech" : address,
     subject,
@@ -133,11 +141,28 @@ test("a new design with no content changes needs an answer since it was built", 
   assert.equal((await publish()).relaunching, true);
 });
 
-test("after a change of owner, the review link and the approval are the new owner's", async () => {
+const emailTheClient = () => replyToLead(key, lead.id, { body: "Here is the link to your changes." });
+
+test("after a change of owner, the review link, our email and the approval are the new owner's", async () => {
+  await mail("out", OWNER, 90);
   await changeSiteOwner(lead.slug, "new@acme.example");
   const token = new URL((await reviewLink(key, lead.id)).url).searchParams.get("token")!;
   assert.equal(JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).sub, "new@acme.example");
-  await mail("out", OWNER, 30);
-  await mail("in", OWNER, 20);
+  assert.equal((await emailTheClient()).to, "new@acme.example");
+  await mail("in", OWNER, 0);
   await isRefused();
+  await mail("in", "new@acme.example", 0);
+  assert.equal((await publishChanges(key, lead.id, {})).message, "Published.");
+});
+
+test("a change of owner reaches the lead, so mail from the new owner is matched to it", async () => {
+  await changeSiteOwner(lead.slug, "New@Acme.example");
+  const [updated] = await database.select().from(businesses).where(eq(businesses.id, lead.id));
+  assert.equal(updated.ownerEmail, "new@acme.example");
+});
+
+test("the client email goes to the site's owner when the lead records someone else", async () => {
+  await database.update(businesses).set({ ownerEmail: "payer@acme.example" }).where(eq(businesses.id, lead.id));
+  await mail("in", "payer@acme.example", 10);
+  assert.equal((await emailTheClient()).to, OWNER);
 });

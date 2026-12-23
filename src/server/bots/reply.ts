@@ -17,6 +17,7 @@ import { replySubject, unwrapLinks, withoutSubjectLine } from "@/lib/emailLinks"
 import { closeFlagsOn } from "./flags";
 import { actorOf, BotError } from "./http";
 import { ownedLead } from "./leads";
+import { accountOwnerOf } from "./ownerApproval";
 
 export const ReplyBody = z.object({ body: z.string().trim().min(1).max(10_000) });
 
@@ -40,21 +41,15 @@ async function threadToAnswer(lead: Business, mailboxId: string | null = null): 
   throw new BotError(409, "This lead has no email thread to reply to yet.");
 }
 
-/**
- * Once a client has an account, the Onboarding and Client care bots write to its email, which can
- * differ from the address we cold-emailed: the latest message from or to it, like the welcome email.
- */
-async function ownerThread(lead: Business): Promise<Message | null> {
-  const owner = lead.ownerEmail.trim().toLowerCase();
-  if (!owner) return null;
-  const involvesOwner = or(
-    and(eq(messages.direction, "in"), sql`lower(${messages.fromAddress}) = ${owner}`),
-    and(eq(messages.direction, "out"), sql`lower(${messages.toAddress}) = ${owner}`),
+async function latestThreadWith(lead: Business, address: string): Promise<Message | null> {
+  const involvesAddress = or(
+    and(eq(messages.direction, "in"), sql`lower(${messages.fromAddress}) = ${address}`),
+    and(eq(messages.direction, "out"), sql`lower(${messages.toAddress}) = ${address}`),
   );
   const [latest] = await (await db())
     .select()
     .from(messages)
-    .where(and(eq(messages.businessId, lead.id), isNotNull(messages.threadId), involvesOwner))
+    .where(and(eq(messages.businessId, lead.id), isNotNull(messages.threadId), involvesAddress))
     .orderBy(desc(messages.at))
     .limit(1);
   return latest ?? null;
@@ -64,6 +59,26 @@ function recipientOf(message: Message, lead: Business): string {
   if (message.direction === "in") return message.fromAddress;
   return message.toAddress || lead.ownerEmail || lead.email;
 }
+
+type Addressed = { to: string; answering: Message };
+
+async function inThread(lead: Business, mailboxId: string | null = null): Promise<Addressed> {
+  const answering = await threadToAnswer(lead, mailboxId);
+  return { to: recipientOf(answering, lead), answering };
+}
+
+/**
+ * Once a client has an account, the Onboarding and Client care bots write to its owner, whose address can
+ * differ from the one we cold-emailed: in the latest thread with them, else in the lead's latest thread.
+ */
+async function toClient(lead: Business): Promise<Addressed> {
+  const owner = await accountOwnerOf(lead);
+  if (!owner) return inThread(lead);
+  return { to: owner, answering: (await latestThreadWith(lead, owner)) ?? (await threadToAnswer(lead)) };
+}
+
+/** A prospect's reply stays in the cold inbox's thread; a business that asked us has no cold inbox. */
+const toProspect = (lead: Business) => inThread(lead, lead.source === "request" ? null : lead.mailboxId);
 
 /** HTML with the graphic signature when the body ends with the team's sign-off; plain text alone otherwise. */
 export function htmlFor(body: string): string | undefined {
@@ -113,9 +128,7 @@ export async function replyToLead(key: BotKey, id: string, input: z.infer<typeof
   const finePrinted = withSalesFinePrint(lead, text, await outreachSettings());
   if (!finePrinted.ok) throw new BotError(409, finePrinted.error);
   const body = finePrinted.body;
-  const outreach = key.bot === "outreach";
-  const answering = (!outreach && (await ownerThread(lead))) || (await threadToAnswer(lead, outreach && lead.source !== "request" ? lead.mailboxId : null));
-  const to = recipientOf(answering, lead);
+  const { to, answering } = await (key.bot === "outreach" ? toProspect(lead) : toClient(lead));
   const subject = replySubject(answering.subject);
   const sender = await senderFor(lead, answering);
   const delivery = await deliver((from) => sender.compose(from, { to, subject, body, answering }), sender.mailboxId);
