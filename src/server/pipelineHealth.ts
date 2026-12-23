@@ -33,10 +33,11 @@ function ago(date: Date, now: Date): string {
   return relative.format(-Math.round(minutes / 1440), "day");
 }
 
-function botWorker(bot: Bot, checkIns: Map<Bot, Date>, now: Date): Worker {
+export function botWorker(bot: Bot, checkIns: Map<Bot, Date | null>, now: Date): Worker {
   const name = `${BOT_LABEL[bot]} bot`;
+  if (!checkIns.has(bot)) return { name, state: "It has no key, so it does no work.", tone: "warn", problem: "No bot" };
   const last = checkIns.get(bot);
-  if (!last) return { name, state: "It has no key, so it does no work.", tone: "warn", problem: "No bot" };
+  if (!last) return { name, state: "It has a key but has never checked in.", tone: "warn", problem: "No check-in" };
   if (isLate(bot, last, now)) return { name, state: `Late: its last check-in was ${ago(last, now)}.`, tone: "warn", problem: "Bot is late" };
   return { name, state: `Its last check-in was ${ago(last, now)}.`, tone: "quiet" };
 }

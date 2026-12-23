@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { approvePreviewAction, requestPreviewAction } from "@/app/admin/(panel)/sites/actions";
 import { handToClaudeAction, resolveFlagAction } from "@/app/admin/(panel)/review/actions";
 import { buttonClasses } from "@/components/Button";
-import { claimStartedAt, isStaleClaim } from "@/lib/claudeClaim";
+import { claimStartedAt, claudeState, type ClaudeState } from "@/lib/claudeClaim";
 import { FIXER_LABEL, type Fixer } from "@/lib/flags";
 import type { Flag } from "@/server/db/schema";
 import type { FlagRow } from "@/server/bots/flags";
@@ -102,22 +102,28 @@ function DecisionActions({ flag }: { flag: Flag }) {
 
 const RETRY_LABEL: Record<string, string> = { launch: "Retry launch", build: "Rebuild preview" };
 
-/** Claude works its flags by itself: this says whether it has started, or hands it a founder's flag. */
+function HandToClaude({ flag }: { flag: Flag }) {
+  return (
+    <form action={handToClaudeAction}>
+      <input type="hidden" name="id" value={flag.id} />
+      <SubmitButton variant="soft" size="sm" icon={<Robot size={16} aria-hidden="true" />}>
+        Hand to Claude
+      </SubmitButton>
+    </form>
+  );
+}
+
+const CLAUDE_STATUS: Record<ClaudeState, (flag: Flag) => ReactNode> = {
+  unhanded: (flag) => <HandToClaude flag={flag} />,
+  outdated: (flag) => <HandToClaude flag={flag} />,
+  queued: () => <StatusMark icon={Clock} label="Queued for Claude" detail="Claude picks this up within a few minutes." />,
+  stalled: () => <StatusMark icon={Clock} label="Claude stalled" detail="Claude's session never reported back. It picks this up again within a few minutes." />,
+  working: (flag) => <StatusMark icon={Robot} tone="ink" label={<>Claude since <When date={new Date(claimStartedAt(flag.note) ?? flag.updatedAt)} /></>} />,
+};
+
+/** Claude works only the flags a founder hands it: this offers that, or says how far Claude is. */
 function ClaudeStatus({ flag }: { flag: Flag }) {
-  if (flag.fixer !== "claude") {
-    return (
-      <form action={handToClaudeAction}>
-        <input type="hidden" name="id" value={flag.id} />
-        <SubmitButton variant="soft" size="sm" icon={<Robot size={16} aria-hidden="true" />}>
-          Hand to Claude
-        </SubmitButton>
-      </form>
-    );
-  }
-  const started = flag.reviewer === "claude" ? claimStartedAt(flag.note) : undefined;
-  if (!started) return <StatusMark icon={Clock} label="Queued for Claude" detail="Claude picks this up within a few minutes." />;
-  if (isStaleClaim(flag.note)) return <StatusMark icon={Clock} label="Claude stalled" detail="Claude's session never reported back. It picks this up again within a few minutes." />;
-  return <StatusMark icon={Robot} tone="ink" label={<>Claude since <When date={new Date(started)} /></>} />;
+  return CLAUDE_STATUS[flag.fixer === "claude" ? claudeState(flag) : "unhanded"](flag);
 }
 
 function FixActions({ flag }: { flag: Flag }) {

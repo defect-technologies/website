@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { claudeState, type ClaudeState } from "@/lib/claudeClaim";
 import { FIXER_LABEL, type Fixer } from "@/lib/flags";
 import { db } from "../db/client";
 import { activity, flags, type Flag } from "../db/schema";
@@ -52,7 +53,13 @@ async function todaysCounts(): Promise<string> {
 
 const line = ({ flag, businessName }: FlagRow) => `- ${flag.headline || flag.whatHappened.split("\n")[0]}${businessName && !flag.headline.includes(businessName) ? ` (${businessName})` : ""}`;
 
-const whoShort = (flag: Flag) => (flag.needs === "decision" ? "needs a decision" : `${FIXER_LABEL[flag.fixer as Fixer]} can fix it`);
+const NOT_WITH_CLAUDE: ClaudeState[] = ["unhanded", "outdated"];
+
+function whoShort(flag: Flag): string {
+  if (flag.needs === "decision") return "needs a decision";
+  if (flag.fixer !== "claude") return `${FIXER_LABEL[flag.fixer as Fixer]} can fix it`;
+  return NOT_WITH_CLAUDE.includes(claudeState(flag)) ? "press Hand to Claude" : "handed to Claude";
+}
 
 function needsYouSection(open: FlagRow[]): string[] {
   if (open.length === 0) return ["Nothing needs you today."];

@@ -16,6 +16,9 @@ export const INBOUND_KINDS = ["unsorted", "request", "founder", "bot", "ignore"]
 export type InboundKind = (typeof INBOUND_KINDS)[number];
 
 /** Kinds the bot may sort an email into. */
+/** A founder answered the card this email raised, which moved it to Client care, and nobody has replied yet. */
+export const awaitsReplyAfterAnswer = (request: { kind: string; flagId: string | null }) => request.kind === "bot" && request.flagId !== null;
+
 export const SORTED_KINDS = ["request", "founder", "bot", "ignore"] as const;
 export type SortedKind = (typeof SORTED_KINDS)[number];
 

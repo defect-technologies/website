@@ -1,11 +1,11 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { ABOUT_LIMIT, INBOUND_KINDS, INBOUND_STATUSES, SORTED_KINDS, type InboundKind } from "@/lib/inbound";
 import { unwrapLinks, withoutSubjectLine } from "@/lib/emailLinks";
 import { record } from "../activity";
 import { db } from "../db/client";
-import { inboundRequests, type BotKey, type InboundRequest } from "../db/schema";
+import { flags, inboundRequests, type BotKey, type InboundRequest } from "../db/schema";
 import { claimOpenRequest, inboundById, InboundError, openOfKinds, pastOfKinds, replyToRequest, withClaim, requestLink, tellFoundersAbout } from "../inbound/requests";
 import { BOT_READ_FRESH_MS, syncMailIfStale } from "../mail/sync";
 import { FlagBody, raiseFlag } from "./flags";
@@ -27,9 +27,21 @@ function editorOf(request: InboundRequest, edited: EditedSiteOf[]) {
   return edited.filter((site) => site.email === sender).map(({ slug, url, businessId, ownerEmail }) => ({ leadId: businessId, slug, siteUrl: url, ownerEmail }));
 }
 
-function inboundView(request: InboundRequest, edited: EditedSiteOf[] = []) {
+/** What a founder said on the card each email raised, by flag id. */
+async function founderAnswers(requests: InboundRequest[]): Promise<Map<string, string>> {
+  const flagIds = requests.flatMap((request) => request.flagId ?? []);
+  if (!flagIds.length) return new Map();
+  const rows = await (await db())
+    .select({ id: flags.id, note: flags.note })
+    .from(flags)
+    .where(and(inArray(flags.id, flagIds), inArray(flags.status, ["answered", "closed"])));
+  return new Map(rows.map((row) => [row.id, row.note]));
+}
+
+function inboundView(request: InboundRequest, edited: EditedSiteOf[], answers: Map<string, string>) {
   return {
     editorOf: editorOf(request, edited),
+    founderAnswer: answers.get(request.flagId ?? "") ?? "",
     id: request.id,
     at: request.at,
     source: request.source,
@@ -62,15 +74,16 @@ export async function listInbound(key: BotKey, query: z.infer<typeof InboundQuer
   await syncMailIfStale(BOT_READ_FRESH_MS);
   const kinds: InboundKind[] = query.kind ? [query.kind] : [...INBOUND_KINDS];
   const rows = query.status === "open" ? await openOfKinds(kinds) : await pastOfKinds(query.status, kinds);
-  const edited = await sitesEditedBy(rows.map((row) => row.email));
-  return { inbound: rows.map((row) => inboundView(row, edited)) };
+  const [edited, answers] = await Promise.all([sitesEditedBy(rows.map((row) => row.email)), founderAnswers(rows)]);
+  return { inbound: rows.map((row) => inboundView(row, edited, answers)) };
 }
 
 export async function inboundForBot(key: BotKey, id: string) {
   mustBe(key, ["client_care", "overseer"]);
   const request = await inboundById(id);
   if (!request) throw new BotError(404, "Nothing in the inbound list has that ID.");
-  return inboundView(request, await sitesEditedBy([request.email]));
+  const [edited, answers] = await Promise.all([sitesEditedBy([request.email]), founderAnswers([request])]);
+  return inboundView(request, edited, answers);
 }
 
 const Text = (max: number) => z.string().trim().max(max).default("");

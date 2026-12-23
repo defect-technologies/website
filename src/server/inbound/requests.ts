@@ -1,11 +1,11 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
-import { INBOUND_PRICE_ARM, isAutomaticMail, type InboundKind, type InboundStatus } from "@/lib/inbound";
+import { awaitsReplyAfterAnswer, INBOUND_PRICE_ARM, isAutomaticMail, type InboundKind, type InboundStatus } from "@/lib/inbound";
 import { replySubject } from "@/lib/emailLinks";
 import { record } from "../activity";
 import { db } from "../db/client";
-import { businesses, inboundRequests, type Business, type InboundRequest, type Mailbox } from "../db/schema";
+import { businesses, flags, inboundRequests, type Business, type InboundRequest, type Mailbox } from "../db/schema";
 import { env } from "../env";
 import { emailFounders } from "../flags/notify";
 import { resolveFlag } from "../bots/flags";
@@ -114,6 +114,12 @@ export async function openFromPeople(kinds: InboundKind[]): Promise<InboundReque
   return (await openOfKinds(kinds)).filter((request) => request.source === "form" || !isAutomaticMail({ from: request.email, subject: request.subject }));
 }
 
+/** Open mail a founder has to see: their own to answer, and what they answered a card about until a reply goes out. */
+export async function openForFounders(): Promise<InboundRequest[]> {
+  const open = await openFromPeople(["request", "founder", "unsorted", "bot"]);
+  return open.filter((request) => request.kind !== "bot" || awaitsReplyAfterAnswer(request));
+}
+
 /** Requests with this status, in these kinds, newest first; the filter runs in the database so old rows are not cut off. */
 export async function pastOfKinds(status: InboundStatus, kinds: InboundKind[], limit = 200): Promise<InboundRequest[]> {
   return (await db())
@@ -219,8 +225,19 @@ export async function withClaim<T>(before: InboundRequest, work: () => Promise<T
   }
 }
 
+/** A founder answered the card an email raised, so Client care can answer that email. */
+export async function handBackToClientCare(flagId: string) {
+  await (await db())
+    .update(inboundRequests)
+    .set({ kind: "bot" })
+    .where(and(eq(inboundRequests.flagId, flagId), eq(inboundRequests.status, "open"), eq(inboundRequests.kind, "founder")));
+}
+
 async function resolveClaimedFlag(request: InboundRequest, by: string) {
-  if (request.flagId) await resolveFlag(request.flagId, "closed", "Dealt with in the admin.", by);
+  if (!request.flagId) return;
+  const [flag] = await (await db()).select().from(flags).where(eq(flags.id, request.flagId));
+  const done = "Dealt with in the admin.";
+  await resolveFlag(request.flagId, "closed", flag?.status === "answered" ? `${flag.note}\n\n${done}` : done, by);
 }
 
 async function makeLeadWithPreview(request: InboundRequest, fields: AcceptFields, by: string) {

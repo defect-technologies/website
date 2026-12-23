@@ -22,7 +22,7 @@ export const isLate = (bot: Bot, lastCheckIn: Date, now: Date) => now.getTime() 
  * Which bots just stopped checking in and which just came back. A bot with no key is not set up, so it is never late.
  * A bot already reported stays quiet until it checks in again, so one outage sends one email.
  */
-export function botWatchChanges(lastCheckIns: Map<Bot, Date>, alreadyReported: Set<Bot>, now: Date): BotWatchChanges {
+export function botWatchChanges(lastCheckIns: Map<Bot, Date | null>, alreadyReported: Set<Bot>, now: Date): BotWatchChanges {
   const changes: BotWatchChanges = { stopped: [], recovered: [] };
   for (const bot of BOTS) {
     const lastCheckIn = lastCheckIns.get(bot);
@@ -36,7 +36,7 @@ export function botWatchChanges(lastCheckIns: Map<Bot, Date>, alreadyReported: S
 
 const labels = (bots: Bot[]) => bots.map((bot) => BOT_LABEL[bot]).join(" and ");
 
-export function stoppedEmail(bots: Bot[], lastCheckIns: Map<Bot, Date>, botsPage: string) {
+export function stoppedEmail(bots: Bot[], lastCheckIns: Map<Bot, Date | null>, botsPage: string) {
   const lines = bots.map((bot) => `- ${BOT_LABEL[bot]}: last checked in ${lastCheckIns.get(bot)!.toLocaleString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "short" })} Pacific`);
   const advice = "Open the bot in Grok Bot and check that its routine is on and its last run worked. For the preview runner, check Boris's machine.";
   return { subject: `${labels(bots)} stopped checking in`, body: [...lines, "", advice, "", `Bots page: ${botsPage}`].join("\n") };

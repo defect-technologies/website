@@ -1,17 +1,19 @@
 import "server-only";
-import { and, eq, ne, or } from "drizzle-orm";
-import { isStaleClaim } from "@/lib/claudeClaim";
+import { and, eq, like, or } from "drizzle-orm";
+import { claudeState, type ClaudeState } from "@/lib/claudeClaim";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, flags, type Flag } from "../db/schema";
 import { fixPrompt } from "./fixPrompt";
 
 /**
- * Flags assigned to Claude are worked on by a Claude Code session on the studio's machine, which polls for them
+ * Flags a founder handed to Claude are worked on by a Claude Code session on the studio's machine, which polls for them
  * (engine/ops/flag_worker.py). A claimed flag carries reviewer "claude" and the time it started in its note, so the
  * review queue can say Claude is on it. No migration: both are existing columns.
  */
 export const CLAUDE = "claude";
+
+const CLAIMABLE: ClaudeState[] = ["queued", "stalled"];
 
 export interface ClaudeFlag {
   id: string;
@@ -24,7 +26,7 @@ export interface ClaudeFlag {
   prompt: string;
 }
 
-/** Open flags assigned to Claude that no session has claimed yet, or whose claim is too old for a session to still be running, oldest first. */
+/** Open flags a founder handed to Claude that no session has claimed, or whose session never reported back, oldest first. */
 export async function waitingClaudeFlags(): Promise<ClaudeFlag[]> {
   const rows = await (await db())
     .select({ flag: flags, lead: businesses })
@@ -32,7 +34,7 @@ export async function waitingClaudeFlags(): Promise<ClaudeFlag[]> {
     .leftJoin(businesses, eq(flags.businessId, businesses.id))
     .where(and(eq(flags.status, "open"), eq(flags.fixer, CLAUDE)))
     .orderBy(flags.at);
-  const waiting = rows.filter(({ flag }) => flag.reviewer !== CLAUDE || isStaleClaim(flag.note));
+  const waiting = rows.filter(({ flag }) => CLAIMABLE.includes(claudeState(flag)));
   return waiting.map(({ flag, lead }) => ({
     id: flag.id,
     headline: flag.headline || flag.whatHappened,
@@ -45,16 +47,16 @@ export async function waitingClaudeFlags(): Promise<ClaudeFlag[]> {
   }));
 }
 
-/** Marks a flag as Claude's. False when it's gone, resolved or claimed by a session that may still be running. */
+/** Marks a handed flag as Claude's. False when it's gone, resolved, not handed over or claimed by a session that may still be running. */
 export async function claimClaudeFlag(id: string): Promise<boolean> {
   const database = await db();
-  const [current] = await database.select({ reviewer: flags.reviewer, note: flags.note }).from(flags).where(eq(flags.id, id));
-  const staleClaimNote = current?.reviewer === CLAUDE && isStaleClaim(current.note) ? current.note : null;
-  const notClaimed = staleClaimNote === null ? ne(flags.reviewer, CLAUDE) : or(ne(flags.reviewer, CLAUDE), eq(flags.note, staleClaimNote));
+  const [current] = await database.select({ reviewer: flags.reviewer, note: flags.note, updatedAt: flags.updatedAt }).from(flags).where(eq(flags.id, id));
+  const stalledClaim = current && claudeState(current) === "stalled" ? and(eq(flags.reviewer, CLAUDE), eq(flags.note, current.note), eq(flags.updatedAt, current.updatedAt)) : undefined;
+  const now = new Date();
   const [claimed] = await database
     .update(flags)
-    .set({ reviewer: CLAUDE, note: `Claude started on this ${new Date().toISOString()}.`, updatedAt: new Date() })
-    .where(and(eq(flags.id, id), eq(flags.status, "open"), notClaimed))
+    .set({ reviewer: CLAUDE, note: `Claude started on this ${now.toISOString()}.`, updatedAt: now })
+    .where(and(eq(flags.id, id), eq(flags.status, "open"), eq(flags.fixer, CLAUDE), or(like(flags.reviewer, "%@%"), stalledClaim)))
     .returning({ id: flags.id, businessId: flags.businessId });
   if (!claimed) return false;
   await record(CLAUDE, "started on a flag", { businessId: claimed.businessId, detail: id });
@@ -63,18 +65,22 @@ export async function claimClaudeFlag(id: string): Promise<boolean> {
 
 export type ClaudeOutcome = "fixed" | "needs_founder";
 
-/** Claude's result: fixed closes the flag; needs_founder hands it back to either founder with Claude's reason. */
+/** Claude's result: fixed closes the flag; needs_founder hands it back to either founder with Claude's reason. Null once the flag is no longer Claude's. */
 export async function reportClaudeFlag(id: string, outcome: ClaudeOutcome, summary: string): Promise<Flag | null> {
   const values =
     outcome === "fixed"
       ? { status: "fixed" as const, note: summary, reviewer: CLAUDE, resolvedAt: new Date(), updatedAt: new Date() }
       : { fixer: "either" as const, reviewer: "", note: `Claude handed this back: ${summary}`, updatedAt: new Date() };
-  const [flag] = await (await db()).update(flags).set(values).where(eq(flags.id, id)).returning();
+  const [flag] = await (await db())
+    .update(flags)
+    .set(values)
+    .where(and(eq(flags.id, id), eq(flags.status, "open"), eq(flags.reviewer, CLAUDE)))
+    .returning();
   if (flag) await record(CLAUDE, outcome === "fixed" ? "fixed a flag" : "handed a flag back", { businessId: flag.businessId, detail: summary.slice(0, 500) });
   return flag ?? null;
 }
 
-/** A founder hands any open flag to Claude from the review queue. */
-export async function handFlagToClaude(id: string): Promise<void> {
-  await (await db()).update(flags).set({ fixer: CLAUDE, reviewer: "", updatedAt: new Date() }).where(and(eq(flags.id, id), eq(flags.status, "open")));
+/** A founder hands any open flag to Claude from the review queue. Only this puts a flag in Claude's queue. */
+export async function handFlagToClaude(id: string, founderEmail: string): Promise<void> {
+  await (await db()).update(flags).set({ fixer: CLAUDE, reviewer: founderEmail, updatedAt: new Date() }).where(and(eq(flags.id, id), eq(flags.status, "open")));
 }

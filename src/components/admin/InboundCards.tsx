@@ -4,7 +4,7 @@ import { EnvelopeSimple, Globe, Hammer, PaperPlaneTilt, PencilSimple, X } from "
 import Link from "next/link";
 import { useActionState, type ReactNode } from "react";
 import { acceptRequestAction, closeRequestAction, declineRequestAction, type RequestActionState } from "@/app/admin/(panel)/requests/actions";
-import { ABOUT_LIMIT } from "@/lib/inbound";
+import { ABOUT_LIMIT, awaitsReplyAfterAnswer } from "@/lib/inbound";
 import type { Stage } from "@/lib/stages";
 import type { InboundRequest } from "@/server/db/schema";
 import { TextAreaField, TextField } from "./fields";
@@ -136,13 +136,14 @@ export function RequestCard({ request, lead }: { request: InboundRequest; lead: 
   );
 }
 
-/** An email Client care couldn't answer. A founder replies from hello@defect.tech, or closes it. */
+/** An email Client care couldn't answer, open until a reply goes out. A founder replies from hello@defect.tech, or closes it. */
 export function FounderEmailCard({ request }: { request: InboundRequest }) {
   const [state, action] = useActionState(closeRequestAction, IDLE);
   return (
     <CardShell id={request.id} title={request.subject || request.email}>
       <Origin request={request} />
       <TheirWords text={request.body} />
+      {awaitsReplyAfterAnswer(request) && <p className="text-ink-soft text-sm">Client care has your answer. No reply has gone out yet.</p>}
       <form action={action} className="flex flex-col gap-3">
         <input type="hidden" name="id" value={request.id} />
         <TextAreaField label="Reply from hello@" id={`reply-${request.id}`} name="reply" rows={3} />
