@@ -10,13 +10,14 @@ import { closeDatabase, database, jobsOf, lead, resetQueue, succeed } from "./qu
 const { relaunchLiveSites } = await import("./relaunch");
 const { launchedKit, requestPreview, approvedPreviewOf } = await import("./jobs");
 const { reportDone } = await import("./api");
-const { clientSites } = await import("../db/schema");
+const { businesses, clientSites } = await import("../db/schema");
 const { eq } = await import("drizzle-orm");
 
 after(closeDatabase);
 beforeEach(async () => {
   await resetQueue();
   await database.delete(clientSites);
+  await database.update(businesses).set({ launchedAt: null });
 });
 
 const LIVE_VERSION = "https://live-version.preview.defect.tech";
@@ -49,7 +50,6 @@ test("launches the safe sites again with the version that is live, and says why 
   await succeed(rebuild.job.id);
   const unpaid = await liveSite("Unpaid");
   await finishLaunch(unpaid);
-  const { businesses } = await import("../db/schema");
   await database.update(businesses).set({ paidAt: null }).where(eq(businesses.id, unpaid.id));
   await database.insert(clientSites).values({ slug: "studio", ownerEmail: "owner@studio.example", url: "https://studio.example", createdBy: "test" });
 
@@ -70,6 +70,22 @@ test("launches the safe sites again with the version that is live, and says why 
   assert.deepEqual(again.queued, []);
   assert.equal(skippedWhy(again).Safe, "A build or launch is already under way.");
   assert.equal((await jobsOf(safe.id)).length, 2);
+});
+
+test("a launched client still being set up is updated, and a former client's site is left alone", async () => {
+  const settingUp = await liveSite("Setup", { stage: "paid" });
+  await finishLaunch(settingUp);
+  const cancelled = await liveSite("Cancelled", { cancelledAt: new Date() });
+  await finishLaunch(cancelled);
+  const gone = await liveSite("Gone", { stage: "lost" });
+  await finishLaunch(gone);
+
+  const result = await relaunchLiveSites("one@example.com");
+  assert.deepEqual(result.queued, ["Setup"]);
+  assert.deepEqual(skippedWhy(result), {
+    Cancelled: "They cancelled their plan, so update it by hand.",
+    Gone: "They aren't marked as a client, so update it by hand.",
+  });
 });
 
 test("the kit shown is the one the newest launch reported", async () => {

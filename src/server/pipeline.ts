@@ -10,6 +10,7 @@ import { db } from "./db/client";
 import { businesses, designBoards, previewJobs, previewReviews, type Business, type PreviewJob } from "./db/schema";
 import { choiceBuildFailed } from "./boards/store";
 import type { ThreadSummary } from "./mail/threads";
+import { sendsByItself } from "./outreach/autoSend";
 import { flagsOnce, queueOnce, runnerSettingsOnce, threadsOnce } from "./requestCache";
 import { newestFirst } from "./runner/jobs";
 import { runnerStatus } from "./runner/status";
@@ -119,6 +120,7 @@ type Sources = {
   abandoned: Set<string>;
   blockers: Map<string, string[]>;
   checkIns: Map<Bot, Date | null>;
+  followUpsDue: Set<string>;
 };
 
 /** What the business's own row says, before its builds, boards and emails are asked. */
@@ -149,6 +151,7 @@ function factsOf(business: Business, sources: Sources): LadderFacts {
   const lastMessage = thread?.lastDirection ?? null;
   return {
     ...ownFacts(business),
+    followUpDue: sources.followUpsDue.has(business.id),
     job: jobFacts(sources.jobs.get(business.id) ?? null, sources.abandoned),
     board: boardStateOf(Boolean(boards?.waitingId), boards?.decided ?? null),
     review: sources.reviews.get(business.id) ?? null,
@@ -215,6 +218,7 @@ async function readSources(): Promise<Sources & { all: Business[]; settings: Lad
     abandoned: new Set(runner.abandoned.map((job) => job.id)),
     blockers: new Map(unsent.map((item) => [item.business.id, item.blockers])),
     checkIns,
+    followUpsDue: new Set(queue.followUps.filter((item) => !sendsByItself(item, queue.settings.autoSend)).map((item) => item.business.id)),
     settings: { designBoards: settings.designBoards, autoSend: queue.settings.autoSend },
   };
 }

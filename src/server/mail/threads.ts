@@ -1,6 +1,8 @@
 import "server-only";
 import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { FOUNDER_READS } from "@/lib/flags";
 import { STUDIO_NAME } from "@/lib/senders";
+import { PREVIEW_LENGTH } from "@/lib/inbound";
 import { isClient } from "@/lib/stages";
 import { record } from "../activity";
 import { closeFlagsOn } from "../bots/flags";
@@ -32,7 +34,7 @@ export async function threadSummaries(): Promise<ThreadSummary[]> {
       businessId: messages.businessId,
       at: messages.at,
       direction: messages.direction,
-      body: messages.body,
+      body: sql<string>`left(${messages.body}, ${sql.raw(String(PREVIEW_LENGTH))})`.as("body"),
     })
     .from(messages)
     .where(ne(messages.kind, "automatic"))
@@ -132,7 +134,7 @@ async function deliverReply(business: Business, thread: Message[], plan: Plan, b
     sentBy: founder.email,
   });
   await updateBusiness(business.id, { lastContactAt: new Date() });
-  await closeFlagsOn(business.id, ["client-waiting"], "Closed itself: the client got a reply.", founder.email);
+  await closeFlagsOn(business.id, [...FOUNDER_READS], "Closed itself: the client got a reply.", founder.email);
   await record(founder.email, "replied", { businessId: business.id, detail: delivery.email.to });
 }
 

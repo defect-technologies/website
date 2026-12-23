@@ -58,6 +58,7 @@ export default async function SiteChangesPage({ searchParams }: { searchParams: 
 
   return (
     <LiveSiteUpdate>
+      <div data-wide className="contents">
       <StepPageTop title="Site changes" step="live">
         <UpdateLiveSitesButton />
         <ButtonLink href="/admin/sites/new" size="sm" variant="soft" icon={<Plus size={16} weight="bold" aria-hidden="true" />}>
@@ -83,6 +84,7 @@ export default async function SiteChangesPage({ searchParams }: { searchParams: 
             )}
           </IntegrationPanel>
       </Card>
+      </div>
     </LiveSiteUpdate>
   );
 }

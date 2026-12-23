@@ -15,6 +15,7 @@ import { htmlFor } from "../bots/reply";
 import { businessById, updateBusiness } from "../leads/businesses";
 import { isSharedMailDomain, leadsByDomain } from "../leads/contactKeys";
 import { newLinkCode, uniqueSlug } from "../leads/import";
+import { turnedAway } from "../leads/turnedAway";
 import { SendOutcomeUnknown, type IncomingEmail } from "../mail/gmail";
 import { domainOf } from "../mail/mime";
 import { deliver } from "../mail/outbox";
@@ -243,19 +244,26 @@ async function resolveClaimedFlag(request: InboundRequest, by: string) {
   await resolveFlag(request.flagId, "closed", flag?.status === "answered" ? `${flag.note}\n\n${done}` : done, by);
 }
 
-async function makeLeadWithPreview(request: InboundRequest, fields: AcceptFields, by: string) {
+/** The lead we already have for this business. No preview is built for one that opted out, so a founder answers them. */
+async function leadToAccept(fields: AcceptFields): Promise<Business | null> {
   const found = (await leadMatcher())(fields);
+  if (found && turnedAway(found)) throw new InboundError(`${found.businessName} opted out before, so we can't build for them here. Answer them by email.`);
+  return found;
+}
+
+async function makeLeadWithPreview(request: InboundRequest, fields: AcceptFields, found: Business | null, by: string) {
   const lead = found ? await adoptLead(found, fields) : await createLead(fields, request);
   if (!lead.previewUrl) await requestPreview(lead, by);
-  return { found, lead };
+  return lead;
 }
 
 /** Makes the business a lead (or finds the one we have) and queues its preview. */
 export async function acceptRequest(id: string, fields: AcceptFields, by: string): Promise<Business> {
   const request = await openRequest(id);
   if (!fields.website && !fields.about.trim()) throw new InboundError("Add their website, or what they told us about the business, so the builder has something to work from.");
+  const found = await leadToAccept(fields);
   await claimOpenRequest(id, { ...fields, kind: "request", status: "accepted", decidedBy: by });
-  const { found, lead } = await withClaim(request, () => makeLeadWithPreview(request, fields, by));
+  const lead = await withClaim(request, () => makeLeadWithPreview(request, fields, found, by));
   await (await db()).update(inboundRequests).set({ businessId: lead.id }).where(eq(inboundRequests.id, id));
   await resolveClaimedFlag(request, by);
   await record(by, "accepted a website request", { businessId: lead.id, detail: found ? "matched a lead we already had" : "" });
@@ -285,6 +293,11 @@ export async function replyToRequest(request: InboundRequest, body: string, by: 
   await sendFromStudio(request, body);
   await (await db()).update(inboundRequests).set({ replyBody: body, repliedBy: by, repliedAt: new Date() }).where(eq(inboundRequests.id, request.id));
   await record(by, "answered an email to hello@", { detail: `${request.subject || FORM_SUBJECT} → ${request.email}` });
+}
+
+/** A founder writes back and leaves the request open, to decide on it later. */
+export async function answerRequest(id: string, reply: string, by: string) {
+  await replyToRequest(await openRequest(id), reply, by);
 }
 
 export async function declineRequest(id: string, reply: string, by: string) {

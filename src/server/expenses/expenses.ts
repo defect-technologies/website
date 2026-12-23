@@ -34,7 +34,7 @@ async function allSettlements() {
 type SettlementRow = typeof settlements.$inferSelect;
 
 function balancesOf(expenseRows: Expense[], settlementRows: SettlementRow[]) {
-  const sent = settlementRows.map((row) => ({ month: row.month, from: row.fromFounder, to: row.toFounder, amountCents: row.amountCents }));
+  const sent = settlementRows.map((row) => ({ id: row.id, month: row.month, from: row.fromFounder, to: row.toFounder, amountCents: row.amountCents }));
   return monthlyBalances([FOUNDER_EMAILS[0], FOUNDER_EMAILS[1]], expenseRows, sent);
 }
 
@@ -46,22 +46,27 @@ export async function balances() {
 }
 
 /**
- * Records the Zelle that evens out a month. Returns null when nothing is owed.
+ * Records the Zelle that evens out a month. Returns null when nothing is owed, or the amount is no longer the one shown.
  * The amount is worked out again inside a transaction that holds a lock for the month, so a second press
  * waits, finds the month even, and records nothing.
  */
-export async function settleMonth(month: string, recordedBy: string) {
+export async function settleMonth(month: string, recordedBy: string, shownCents: number) {
   await addAllDueRows();
   return (await db()).transaction(async (transaction) => {
     await transaction.execute(sql`select pg_advisory_xact_lock(hashtext(${`settle-month:${month}`}))`);
     const expenseRows = await transaction.select().from(expenses).orderBy(desc(expenses.spentOn), desc(expenses.createdAt));
     const settlementRows = await transaction.select().from(settlements).orderBy(asc(settlements.sentAt));
     const owed = balancesOf(expenseRows, settlementRows).find((balance) => balance.month === month)?.owed;
-    if (!owed) return null;
+    if (!owed || owed.amountCents !== shownCents) return null;
     const [row] = await transaction
       .insert(settlements)
       .values({ month, fromFounder: owed.from, toFounder: owed.to, amountCents: owed.amountCents, recordedBy })
       .returning();
     return row;
   });
+}
+
+export async function undoSettlement(id: string) {
+  const [row] = await (await db()).delete(settlements).where(eq(settlements.id, id)).returning();
+  return row ?? null;
 }

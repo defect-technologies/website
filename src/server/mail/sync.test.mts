@@ -214,6 +214,7 @@ describe("mail from any stage", () => {
     assert.equal((await savedLead()).stage, "replied");
     assert.deepEqual(await blockedKeys(), []);
     assert.match((await openCards())[0].headline, /asking us to stop/);
+    assert.equal((await openCards())[0].topic, "stop-request");
   });
 
   it("stops a client's monthly report when they ask to unsubscribe", async () => {
@@ -315,6 +316,18 @@ describe("an inbox that has to be reconnected", () => {
     inboxFailure = new MailboxNeedsReconnect("Google signed this inbox out.");
     await syncMail();
     assert.equal((await cards()).filter((each) => each.status === "open").length, 1);
+  });
+
+  it("closes the card after a reconnect in Settings, so the next break is announced again", async () => {
+    inboxFailure = new MailboxNeedsReconnect("Google signed this inbox out.");
+    await syncMail();
+    inboxFailure = null;
+    await database.update(mailboxes).set({ lastError: "" }).where(eq(mailboxes.id, mailboxId));
+    await syncMail();
+    assert.deepEqual((await cards()).map((card) => card.status), ["closed"]);
+    inboxFailure = new MailboxNeedsReconnect("Google signed this inbox out.");
+    await syncMail();
+    assert.deepEqual((await cards()).map((card) => card.status).sort(), ["closed", "open"]);
   });
 
   it("raises no card for a passing fault", async () => {

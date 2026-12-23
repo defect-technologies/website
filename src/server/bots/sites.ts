@@ -2,18 +2,21 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { planDate, planHasEnded } from "@/lib/cancellation";
 import { env } from "../env";
 import { db } from "../db/client";
 import { settings, type BotKey, type Business, type PreviewJob } from "../db/schema";
 import { billingPortalLink } from "../integrations/stripe";
 import { connected } from "../integrations/domainRecords";
 import { record } from "../activity";
+import { oldSiteLossesFor } from "../leads/oldSiteLosses";
 import { activeJobFor, builtPreview, lastLaunch, latestJob, launchBlocker, previewBuiltBy, requestPreview } from "../runner/jobs";
 import { clientSite } from "../sites/clientSites";
 import { signSiteToken } from "../sites/siteKeys";
 import { actorOf, BotError } from "./http";
 import { ownedLead } from "./leads";
-import { ownerOf, requireOwnerApproval, requireOwnerMail } from "./ownerApproval";
+import { previewLink } from "../outreach/compose";
+import { ownerOf, requireOwnerApproval, requireOwnerMail, type WaitingChange } from "./ownerApproval";
 
 /** Matches site-kit's editor session cookie, so the admin edits a live site exactly as an owner would. */
 const SESSION_COOKIE = "defect_editor";
@@ -27,12 +30,23 @@ function requireBot(key: BotKey, bots: string[], what: string) {
   if (!bots.includes(key.bot)) throw new BotError(403, `Only ${bots.join(" and ")} ${what}.`);
 }
 
+function requireRunningPlan(lead: Business) {
+  if (!planHasEnded(lead)) return;
+  throw new BotError(409, `Their plan ended on ${planDate(lead.planEndsAt!)}. Don't change the site. To come back, they use welcomeLink.`);
+}
+
+async function runningClient(key: BotKey, id: string): Promise<Business> {
+  const lead = await ownedLead(key, id);
+  requireRunningPlan(lead);
+  return lead;
+}
+
 export const CorrectionsBody = z.object({ request: z.string().trim().min(1).max(4000) });
 
 /** POST /leads/:id/corrections: rebuilds the preview with the client's words as the note. A launched site goes live again only through POST /leads/:id/publish. */
 export async function requestCorrections(key: BotKey, id: string, body: z.infer<typeof CorrectionsBody>) {
   requireBot(key, ["onboarding", "client_care"], "send corrections to the builder");
-  const lead = await ownedLead(key, id);
+  const lead = await runningClient(key, id);
   const note = `The owner asked for these changes, in their own words. Make exactly these and nothing else:\n\n${body.request}`;
   const { job, created, noted } = await requestPreview(lead, actorOf(key), note);
   return { ok: true, jobId: job.id, alreadyRunning: !created, status: job.status, noteSaved: created || noted };
@@ -71,10 +85,11 @@ async function launchState(lead: Business, latest: PreviewJob) {
 
 /** The lead's latest preview build and launch, as a bot needs them to know what to tell the client. */
 export async function buildAndLaunchState(lead: Business) {
-  const [build, launch] = await Promise.all([latestJob(lead.id, "preview"), latestJob(lead.id, "launch")]);
+  const [build, launch, oldSiteLosses] = await Promise.all([latestJob(lead.id, "preview"), latestJob(lead.id, "launch"), oldSiteLossesFor(lead)]);
   return {
     previewBuild: build && { ...jobState(build)!, previewUrl: build.previewUrl, held: isHeld(lead, build) },
     launch: launch && (await launchState(lead, launch)),
+    oldSiteLosses,
   };
 }
 
@@ -137,23 +152,25 @@ function editorRequest({ key, document, notes }: z.infer<typeof ContentBody>) {
 /** POST /leads/:id/content: saves one changed document for the owner's review, through the site's own editor checks. */
 export async function changeContent(key: BotKey, id: string, body: z.infer<typeof ContentBody>) {
   requireBot(key, ["client_care"], "change live sites");
-  const lead = await ownedLead(key, id);
+  const lead = await runningClient(key, id);
   const reply = await callEditor(key, lead, editorRequest(body));
   if (!reply.ok) throw new BotError(422, `${reply.message} ${JSON.stringify(reply.issues ?? [])}`);
   return { ok: true, message: `${reply.message} It isn't live yet: send the owner a review link (POST /leads/<id>/review-link).` };
 }
 
+const reviewPath = (lead: Pick<Business, "slug">) => `/review/${lead.slug}`;
+
 /** POST /leads/:id/review-link: a link, good for 14 days, where the owner sees the waiting changes on their site and can publish them. */
 export async function reviewLink(key: BotKey, id: string) {
   requireBot(key, ["client_care"], "send review links");
-  const lead = await ownedLead(key, id);
+  const lead = await runningClient(key, id);
   const owner = await ownerOf(lead);
   if (!owner) throw new BotError(409, "This client has no owner email on file, so a review link can't name who approves. Flag it for a founder.");
   if (!(await clientSite(lead.slug))) throw new BotError(409, "This client has no site on file. Flag it for a founder.");
   if (!lead.siteUrl) await launchedUrl(lead);
   const token = await signSiteToken({ slug: lead.slug, type: REVIEW_TYPE, subject: owner, lifetime: `${REVIEW_DAYS}d` });
   if (!token) throw new BotError(503, "There is no editor key for this site on the admin, so review links can't be made yet.");
-  const url = new URL(`/review/${lead.slug}`, env.siteUrl());
+  const url = new URL(reviewPath(lead), env.siteUrl());
   url.searchParams.set("token", token);
   return { url: url.toString(), expiresInDays: REVIEW_DAYS };
 }
@@ -195,11 +212,13 @@ async function designBuiltAt(lead: Business): Promise<Date> {
   return (await previewBuiltBy(lead.id, lead.previewUrl))?.finishedAt ?? lead.previewBuiltAt ?? new Date(0);
 }
 
-/** The newest thing waiting for the owner's answer, or null when nothing waits. */
-async function newestChange(lead: Business, proposals: ProposalView[], design: string | null): Promise<Date | null> {
-  const times = proposals.map((proposal) => new Date(proposal.updatedAt).getTime());
-  if (design) times.push((await designBuiltAt(lead)).getTime());
-  return times.length ? new Date(Math.max(...times)) : null;
+/** What waits for the owner's answer: the newest content change on their review page, and the new design at its preview. */
+async function waitingChanges(lead: Business, proposals: ProposalView[], design: string | null): Promise<WaitingChange[]> {
+  const waiting: WaitingChange[] = [];
+  const newest = Math.max(...proposals.map((proposal) => new Date(proposal.updatedAt).getTime()));
+  if (proposals.length) waiting.push({ madeAt: new Date(newest), links: [`${reviewPath(lead)}?`] });
+  if (design) waiting.push({ madeAt: await designBuiltAt(lead), links: [new URL(previewLink(lead)).pathname, design] });
+  return waiting;
 }
 
 async function successfulReply(key: BotKey, lead: Business, request: unknown): Promise<EditorReply> {
@@ -214,13 +233,13 @@ async function successfulReply(key: BotKey, lead: Business, request: unknown): P
  */
 export async function publishChanges(key: BotKey, id: string, { approvedPreview }: z.infer<typeof PublishBody>) {
   requireBot(key, ["client_care"], "publish changes");
-  const lead = await ownedLead(key, id);
+  const lead = await runningClient(key, id);
   const design = await designToPublish(lead, approvedPreview);
   const hint = approvedPreview ? "" : await waitingDesignHint(lead);
   const { proposals = [] } = await successfulReply(key, lead, { action: "read" });
-  const changedAt = await newestChange(lead, proposals, design);
-  if (!changedAt) return { ok: true, message: `Nothing was waiting for review.${hint}`, relaunching: false };
-  const approval = await requireOwnerApproval(lead, changedAt);
+  const waiting = await waitingChanges(lead, proposals, design);
+  if (!waiting.length) return { ok: true, message: `Nothing was waiting for review.${hint}`, relaunching: false };
+  const approval = await requireOwnerApproval(lead, waiting);
   const reply = await successfulReply(key, lead, { action: "applyProposal" });
   await record(actorOf(key), "published changes the owner approved", { businessId: lead.id, detail: `Their reply: "${approval.body.slice(0, 200)}"` });
   if (!design) return { ok: true, message: `${reply.message}${hint}`, relaunching: false };

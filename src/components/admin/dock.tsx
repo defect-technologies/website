@@ -160,7 +160,7 @@ export function DockTypeField({ id, label, text, onChange, onKeep, keepLabel, ch
             keep();
           }}
           placeholder="What should change?"
-          className="bg-surface border-ink/15 placeholder:text-ink-faint focus-visible:border-ink min-w-0 flex-1 resize-none rounded-lg border px-3 py-2 text-base focus-visible:outline-none"
+          className="bg-surface border-ink/15 placeholder:text-ink-faint focus-visible:border-ink min-w-0 flex-1 resize-none rounded-control border px-3 py-2 text-base focus-visible:outline-none"
         />
         <button type="button" onClick={keep} disabled={!text.trim()} className="bg-ink text-paper grid size-11 shrink-0 place-items-center rounded-control disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
           <Plus size={18} weight="bold" aria-hidden="true" />
@@ -175,16 +175,16 @@ export function DockTypeField({ id, label, text, onChange, onKeep, keepLabel, ch
 
 type SpokenProps = { spoken: string; listening: boolean; working?: boolean; notice: { text: string; bad: boolean } | null };
 
-/** What the founder is saying, as the browser hears it, or the last thing the page has to tell them. */
+/** What the founder is saying, as the browser hears it, or else the last thing the page has to tell them. */
 export function DockSpoken({ spoken, listening, working = false, notice }: SpokenProps) {
-  if (notice) {
+  if (!listening && !working) {
+    if (!notice) return null;
     return (
       <p role={notice.bad ? "alert" : "status"} className={`${DOCK_CARD} text-sm font-medium ${notice.bad ? "text-bad" : "text-ink"}`}>
         {notice.text}
       </p>
     );
   }
-  if (!listening && !working) return null;
   return (
     <p className={`${DOCK_CARD} flex items-start gap-2 text-base`}>
       {working && <CircleNotch size={18} className="text-ink-soft mt-0.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />}

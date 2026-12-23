@@ -20,7 +20,7 @@ function FirstScreens({ turn, className, loading = "lazy" }: { turn: Turn; class
   return (
     <span aria-hidden="true" className={`grid grid-cols-3 ${className}`}>
       {turn.firstScreens.map((src) => (
-        <BoardPicture key={src} src={src} alt="" loading={loading} className="aspect-[16/10] rounded-md object-cover object-top" />
+        <BoardPicture key={src} src={src} alt="" loading={loading} className="aspect-[16/10] rounded-picture object-cover object-top" />
       ))}
     </span>
   );

@@ -65,3 +65,6 @@ const AUTOMATIC_SUBJECT = /^(?:\[preview\]\s*)?report domain:/i;
 export function isAutomaticMail(mail: { from: string; subject?: string }): boolean {
   return AUTOMATIC_SENDER.test(mail.from.trim()) || AUTOMATIC_SUBJECT.test((mail.subject ?? "").trim());
 }
+
+/** How much of a message the inbox list carries: more than its two lines can show. */
+export const PREVIEW_LENGTH = 200;

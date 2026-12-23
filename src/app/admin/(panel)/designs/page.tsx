@@ -9,6 +9,7 @@ import { requireFounder } from "@/server/auth/session";
 import { boardsDecided, boardsToChoose, decisionsOf, type BoardWithLead } from "@/server/boards/store";
 import { claimNames } from "@/server/designers/claims";
 import { deciders } from "@/server/designers/people";
+import { cardClasses } from "@/components/admin/ui";
 
 export const metadata: Metadata = { title: "Designs" };
 
@@ -18,7 +19,7 @@ const RECENT = 12;
 function Waiting({ board, designer }: { board: BoardWithLead; designer: string | undefined }) {
   return (
     <li>
-      <Link href={`/admin/designs/${board.id}`} className="bg-surface shadow-card hover:shadow-card focus-visible:outline-ink ease-knife flex flex-col gap-4 rounded-2xl p-4 transition-[scale] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 active:scale-[0.99]">
+      <Link href={`/admin/designs/${board.id}`} className={cardClasses("hover:shadow-card focus-visible:outline-ink ease-knife flex flex-col gap-4 p-4 transition-[scale] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 active:scale-[0.99]")}>
         <span className="flex items-baseline justify-between gap-3">
           <span className="flex min-w-0 flex-col">
             <span className="text-xl font-semibold">{board.businessName}</span>
@@ -31,8 +32,8 @@ function Waiting({ board, designer }: { board: BoardWithLead; designer: string |
         <span className="grid grid-cols-3 gap-3">
           {board.options.map((option) => (
             <span key={option.letter}>
-              <BoardPicture src={option.pictures.phone} alt={`Option ${option.letter.toUpperCase()}, ${option.name}`} className="aspect-[390/844] rounded-lg object-cover object-top lg:hidden" />
-              <BoardPicture src={option.pictures.desktop} alt={`Option ${option.letter.toUpperCase()}, ${option.name}`} className="aspect-[16/10] rounded-lg object-cover object-top max-lg:hidden" />
+              <BoardPicture src={option.pictures.phone} alt={`Option ${option.letter.toUpperCase()}, ${option.name}`} className="aspect-[390/844] rounded-picture object-cover object-top lg:hidden" />
+              <BoardPicture src={option.pictures.desktop} alt={`Option ${option.letter.toUpperCase()}, ${option.name}`} className="aspect-[16/10] rounded-picture object-cover object-top max-lg:hidden" />
             </span>
           ))}
         </span>

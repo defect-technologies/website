@@ -7,6 +7,8 @@ import type { Business, Message } from "@/server/db/schema";
 import { devShortcutsEnabled, env } from "@/server/env";
 import { launchDomainOf } from "@/server/integrations/domain";
 import { buildCommand } from "@/server/leads/buildCommand";
+import { oldSiteLossesFor } from "@/server/leads/oldSiteLosses";
+import { isClientLead } from "@/server/leads/retention";
 import { domainOf } from "@/server/mail/mime";
 import { connectedMailboxes } from "@/server/mail/outbox";
 import { replyPlan } from "@/server/mail/route";
@@ -18,6 +20,7 @@ import type { PipelineRow } from "@/server/pipeline";
 import { queueOnce } from "@/server/requestCache";
 import { launchBlocker } from "@/server/runner/jobs";
 import { siteDetail, type SiteDetail } from "@/server/sites/siteDetail";
+import OldSiteLosses from "@/components/OldSiteLosses";
 import BrandFiles from "../BrandFiles";
 import { readsLikeOptOut, Thread } from "../Conversation";
 import BuiltFrom from "../designs/BuiltFrom";
@@ -29,9 +32,10 @@ import SiteHistory from "../SiteHistory";
 import SpotCheckCard from "../SpotCheckCard";
 import SubmitButton from "../SubmitButton";
 import { OptOutButton } from "../ThreadControls";
-import { KeyValue, Notice, When } from "../ui";
+import { KeyValue, Notice, SectionHeading, When } from "../ui";
 import BotSwitch from "./BotSwitch";
 import NextStep, { type StepContext } from "./NextStep";
+import { DeletePreviewButton, EraseBusinessButton } from "./RemovalButtons";
 import ReportSwitch from "./ReportSwitch";
 import WriteBox from "./WriteBox";
 import AdminLink from "@/components/admin/shell/AdminLink";
@@ -78,24 +82,32 @@ function facts(business: Business): [string, ReactNode][] {
 
 const CAN_PASS: Business["stage"][] = ["new", "preview_built", "sent", "clicked", "replied"];
 
-/** The two ways a founder ends a business: pass on it, which can be undone, or mark it opted out, which cannot. */
-function Ending({ business }: { business: Business }) {
-  if (!CAN_PASS.includes(business.stage)) return null;
+/**
+ * The ways a founder ends a business: pass on it, which can be undone, mark it opted out, which cannot, and for one that
+ * never paid, delete its preview or everything about it.
+ */
+function Ending({ business, client }: { business: Business; client: boolean }) {
+  const canPass = CAN_PASS.includes(business.stage);
+  if (!canPass && client) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <form action={passAction}>
-        <input type="hidden" name="id" value={business.id} />
-        <SubmitButton variant="ghost" size="sm" className="text-bad hover:text-bad">
-          Pass on this business
-        </SubmitButton>
-      </form>
-      {business.email && <OptOutButton businessId={business.id} domain={domainOf(business.email)} suggested={false} />}
+      {canPass && (
+        <form action={passAction}>
+          <input type="hidden" name="id" value={business.id} />
+          <SubmitButton variant="ghost" size="sm" className="text-bad hover:text-bad">
+            Pass on this business
+          </SubmitButton>
+        </form>
+      )}
+      {canPass && !client && business.email && <OptOutButton businessId={business.id} domain={domainOf(business.email)} suggested={false} />}
+      {!client && business.previewUrl && <DeletePreviewButton businessId={business.id} />}
+      {!client && <EraseBusinessButton businessId={business.id} />}
     </div>
   );
 }
 
 async function Details({ business, detail }: { business: Business; detail: SiteDetail }) {
-  const design = business.previewUrl ? await builtDesignFor(business.id) : null;
+  const [design, client] = await Promise.all([business.previewUrl ? builtDesignFor(business.id) : null, isClientLead(business.id)]);
   return (
     <Fold title="Details">
       <KeyValue rows={facts(business)} />
@@ -115,7 +127,7 @@ async function Details({ business, detail }: { business: Business; detail: SiteD
       </Fold>
       <BrandFiles leadId={business.id} files={detail.brand} canUpload={Boolean(env.brandFilesToken())} />
       <InspoPhotos leadId={business.id} photos={detail.inspo.map(({ id, url, note }) => ({ id, url, note }))} heading="h3" />
-      <Ending business={business} />
+      <Ending business={business} client={client} />
     </Fold>
   );
 }
@@ -133,6 +145,9 @@ function Events({ detail }: { detail: SiteDetail }) {
     </div>
   );
 }
+
+/** The step card sends the founder to this box to answer them. */
+const awaitsOurAnswer = (row: PipelineRow) => ["yours_to_answer", "talking_ours"].includes(row.place.cause);
 
 function queueItemFor(queue: Awaited<ReturnType<typeof outreachQueue>>, businessId: string): QueueItem | null {
   return [...queue.requested, ...queue.firstEmails, ...queue.followUps].find((item) => item.business.id === businessId) ?? null;
@@ -183,6 +198,7 @@ export default async function BusinessPanel({ row, emailsOpen = false }: { row: 
   const { detail } = context;
   if (emailsOpen) await markThreadRead(business.id);
   const { emailTo, emailFrom, mailboxes } = await emailRoute(business, detail.thread);
+  const losses = await oldSiteLossesFor(business);
   const emails = detail.thread.length;
   // A bot writes to a business only once it has had its first email, so the switch starts there.
   const bot = business.firstSentAt || business.paidAt ? ownerOfStage(business.stage) : null;
@@ -191,6 +207,7 @@ export default async function BusinessPanel({ row, emailsOpen = false }: { row: 
     <div className="flex flex-col gap-5">
       {isUnconfirmedSend(business) && <UnconfirmedSend businessId={business.id} />}
       <NextStep context={context} />
+      <OldSiteLosses sentences={losses} heading={<SectionHeading>Not on their new website</SectionHeading>} note="Their welcome page lists these before they pay." />
       {detail.spotChecks.map((check) => (
         <Fold key={check.check.id} title="Rate this site: it was picked for a spot check">
           <SpotCheckCard row={check} />
@@ -203,7 +220,7 @@ export default async function BusinessPanel({ row, emailsOpen = false }: { row: 
         </Fold>
       )}
       <Events detail={detail} />
-      <WriteBox businessId={business.id} emailTo={emailTo} emailFrom={emailFrom} />
+      <WriteBox key={business.id} businessId={business.id} emailTo={emailTo} emailFrom={emailFrom} startAs={awaitsOurAnswer(row) ? "email" : "note"} />
       {bot && <BotSwitch businessId={business.id} botName={BOT_LABEL[bot]} founderAnswers={business.founderAnswers} />}
       {business.paidAt && <ReportSwitch businessId={business.id} stopped={Boolean(business.reportStoppedAt)} />}
       <Details business={business} detail={detail} />

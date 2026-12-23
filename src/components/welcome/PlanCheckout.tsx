@@ -26,10 +26,10 @@ async function openCheckout(code: string, publishableKey: string): Promise<Start
   return stripe ? { state: "ready", stripe, clientSecret } : { state: "failed" };
 }
 
-type Props = { code: string; publishableKey: string; suggestedEmail: string; monthlyPrice: number };
+type Props = { code: string; publishableKey: string; suggestedEmail: string; emailHint?: string; monthlyPrice: number };
 
 /** The page's own checkout form around Stripe's card fields, and the renewal terms under it. Stripe loads when the owner asks to pay. */
-export default function PlanCheckout({ code, publishableKey, suggestedEmail, monthlyPrice }: Props) {
+export default function PlanCheckout({ code, publishableKey, suggestedEmail, emailHint, monthlyPrice }: Props) {
   const [start, setStart] = useState<Start>({ state: "idle" });
   const region = useRef<HTMLDivElement>(null);
   const router = useRouter();
@@ -62,7 +62,7 @@ export default function PlanCheckout({ code, publishableKey, suggestedEmail, mon
           stripe={start.stripe}
           options={{ clientSecret: start.clientSecret, defaultValues: { email: suggestedEmail }, elementsOptions: { appearance: CHECKOUT_APPEARANCE, fonts: CHECKOUT_FONTS, loader: "never" } }}
         >
-          <CheckoutForm code={code} suggestedEmail={suggestedEmail} onAlreadyPaid={showSignedUp} />
+          <CheckoutForm code={code} suggestedEmail={suggestedEmail} emailHint={emailHint} onAlreadyPaid={showSignedUp} />
         </CheckoutElementsProvider>
       )}
       {(start.state === "idle" || start.state === "ready") && <RenewalTerms monthlyPrice={monthlyPrice} />}

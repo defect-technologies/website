@@ -42,7 +42,8 @@ mock.module("../mail/outbox", {
 const closeDatabase = await startEmptyTestDatabase();
 after(closeDatabase);
 const { db } = await import("../db/client");
-const { businesses, doNotContact, mailboxes, messages } = await import("../db/schema");
+const { eq } = await import("drizzle-orm");
+const { businesses, doNotContact, flags, mailboxes, messages } = await import("../db/schema");
 const { replyToLead } = await import("./reply");
 const { replyToInbound } = await import("./inbound");
 const { checkLinks } = await import("./replyLinks");
@@ -178,6 +179,27 @@ test("an email to someone who is no business yet may link only our own pages", a
   await assert.rejects(replyToInbound(key("client_care", "live"), request.id, { body: "See https://acme.example" }), { status: 422 });
   await assert.rejects(replyToInbound(key("client_care", "live"), request.id, { body: "https://defect.tech/welcome/code-1" }), { status: 422 });
   await linked(null, "See https://defect.tech/portal");
+});
+
+const askStop = (shop: { id: string }) =>
+  database.insert(flags).values({ bot: "overseer", businessId: shop.id, headline: "Is Acme asking us to stop?", needs: "fix", topic: "stop-request", priority: "urgent", details: "" } as never).returning();
+
+test("a prospect who may have asked us to stop hears nothing until a founder settles the card", async () => {
+  const shop = await prospect();
+  const [card] = await askStop(shop);
+  await assert.rejects(pitch(shop, "Good to hear from you."), { status: 409, message: /asked us to stop/ });
+  assert.equal(sent.length, 0);
+  await database.update(flags).set({ status: "closed" }).where(eq(flags.id, card.id));
+  await pitch(shop, "Good to hear from you.");
+  assert.equal(sent.length, 1);
+});
+
+test("a bot's answer to a client leaves the card about what they want stopped open", async () => {
+  const shop = await client();
+  await askStop(shop);
+  await answer(shop, "Your hours are updated.");
+  const cards = await database.query.flags.findMany({ where: (flag, { eq }) => eq(flag.businessId, shop.id) });
+  assert.deepEqual(cards.map((card) => card.status), ["open"]);
 });
 
 test("a prospect is quoted their own price, and a client's prices are left alone", async () => {

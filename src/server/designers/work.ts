@@ -6,10 +6,11 @@ import { ACTIVE_JOB_STATUSES, isSkipped } from "@/lib/previewJobs";
 import type { Turn, TurnPaths } from "@/lib/turn";
 import { boardsWaiting, type BoardWithLead } from "../boards/store";
 import { db } from "../db/client";
-import { businesses, designBoards, designerClaims, previewJobs, type DesignBoard, type PreviewJob } from "../db/schema";
-import { reviewQueue, type ReviewItem } from "../review/queue";
+import { businesses, designBoards, designerClaims, previewJobs, previewReviews, type Business, type DesignBoard, type PreviewJob } from "../db/schema";
+import { isReviewable, reviewQueue, type ReviewItem } from "../review/queue";
 import { outreachSettings } from "../settings";
 import { turnsOf } from "../turn";
+import { designerById } from "./people";
 
 export const DESIGNER_TURN_PATHS: TurnPaths = { design: (id) => `/designer/designs/${id}`, review: (id) => `/designer/review?id=${id}` };
 
@@ -38,7 +39,7 @@ const SAFE_COLUMNS = {
 
 export type DesignerBusiness = Omit<ClaimedRow, "plan" | "priceArm"> & {
   status: WorkStatus;
-  /** One month of the client's fee, in cents, once the business signed up for the design. Zero until then. */
+  /** One month of the client's fee, in cents, once the business signed up and the designer chose its design or reviewed it. Zero until then. */
   earnedCents: number;
   /** The newest board, for a link to it. */
   boardId: string | null;
@@ -90,15 +91,28 @@ function factsOf(row: ClaimedRow, known: Known): WorkFacts {
   };
 }
 
+/** Of these businesses, the ones whose design the designer chose or whose preview they reviewed. A claim alone is not work. */
+async function workedOn(designerId: string, ids: string[]): Promise<Set<string>> {
+  const email = (await designerById(designerId))?.email;
+  if (!email || !ids.length) return new Set();
+  const database = await db();
+  const [decided, reviewed] = await Promise.all([
+    database.select({ businessId: designBoards.businessId, chosenLetter: designBoards.chosenLetter }).from(designBoards).where(and(inArray(designBoards.businessId, ids), eq(designBoards.chosenBy, email))),
+    database.select({ businessId: previewReviews.businessId }).from(previewReviews).where(and(inArray(previewReviews.businessId, ids), eq(previewReviews.reviewedBy, email))),
+  ]);
+  const chosen = decided.filter((board) => verdictOf(board.chosenLetter)?.verdict === "chose");
+  return new Set([...chosen, ...reviewed].map((row) => row.businessId));
+}
+
 /** Every business the designer took, the newest first, with where it stands and what it earned them. */
 export async function designerBusinesses(designerId: string, now = Date.now()): Promise<DesignerBusiness[]> {
   const rows = await claimedRows(designerId);
   const ids = rows.map((row) => row.id);
-  const [boards, jobs, reviewing, { followUpAfterDays }] = await Promise.all([newestBoards(ids), jobsOf(ids), reviewQueue(ids.length, ids), outreachSettings()]);
+  const [boards, jobs, reviewing, { followUpAfterDays }, worked] = await Promise.all([newestBoards(ids), jobsOf(ids), reviewQueue(ids.length, ids), outreachSettings(), workedOn(designerId, ids)]);
   const known: Known = { boards, jobs, reviewing: new Set(reviewing.map((item) => item.id)) };
   return rows.map(({ plan, priceArm, ...row }) => {
     const status = workStatus(factsOf({ plan, priceArm, ...row }, known), followUpAfterDays, now);
-    return { ...row, status, earnedCents: SIGNED_UP.includes(status) ? monthlyFeeCents(plan, priceArm) : 0, boardId: boards.get(row.id)?.id ?? null };
+    return { ...row, status, earnedCents: SIGNED_UP.includes(status) && worked.has(row.id) ? monthlyFeeCents(plan, priceArm) : 0, boardId: boards.get(row.id)?.id ?? null };
   });
 }
 
@@ -134,10 +148,29 @@ export async function placesOf(ids: string[]): Promise<Map<string, string>> {
   return new Map(rows.map((row) => [row.id, place(row.niche, row.area).replace(/^./, (first) => first.toUpperCase())]));
 }
 
-/** Gives back to the pool every design of a leaving designer they had not finished. Returns how many went back. */
-export async function releaseUnfinished(designerId: string): Promise<number> {
-  const unfinished = (await designerBusinesses(designerId)).filter((business) => UNFINISHED.includes(business.status)).map((business) => business.id);
-  if (!unfinished.length) return 0;
-  await (await db()).delete(designerClaims).where(and(eq(designerClaims.designerId, designerId), inArray(designerClaims.businessId, unfinished)));
-  return unfinished.length;
+/** A founder has a business once its preview was approved or sent on, so a designer's old tab changes nothing there. */
+export async function closedToDesigner(lead: Business): Promise<boolean> {
+  if (!isReviewable(lead.stage)) return true;
+  const [approved] = await (await db())
+    .select({ id: previewReviews.id })
+    .from(previewReviews)
+    .where(and(eq(previewReviews.businessId, lead.id), eq(previewReviews.previewUrl, lead.previewUrl), eq(previewReviews.verdict, "approved")))
+    .limit(1);
+  return Boolean(approved);
+}
+
+/** Statuses with no design chosen yet: the business's next designs wait in the pool for another designer. */
+const BACK_TO_POOL: readonly WorkStatus[] = ["your_choice", "designing"];
+
+/**
+ * Ends a leaving designer's claim on everything they had not finished. Returns how many wait in the pool for another
+ * designer, and how many are now the founders' to review.
+ */
+export async function releaseUnfinished(designerId: string): Promise<{ toPool: number; toFounders: number }> {
+  const unfinished = (await designerBusinesses(designerId)).filter((business) => UNFINISHED.includes(business.status));
+  const toPool = unfinished.filter((business) => BACK_TO_POOL.includes(business.status)).length;
+  if (unfinished.length) {
+    await (await db()).delete(designerClaims).where(and(eq(designerClaims.designerId, designerId), inArray(designerClaims.businessId, unfinished.map((business) => business.id))));
+  }
+  return { toPool, toFounders: unfinished.length - toPool };
 }

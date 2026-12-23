@@ -7,7 +7,7 @@ import { FREQUENCIES, FREQUENCY_LABEL } from "@/lib/recurrence";
 import { formatCents, monthName, todayInPacific } from "@/lib/settleUp";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
-import { addExpense, deleteExpense, settleMonth, updateExpense } from "@/server/expenses/expenses";
+import { addExpense, deleteExpense, settleMonth, undoSettlement, updateExpense } from "@/server/expenses/expenses";
 import { addRecurring, stopRecurring, updateRecurring } from "@/server/expenses/recurring";
 import { syncPayments } from "@/server/integrations/stripe";
 
@@ -110,13 +110,28 @@ export async function deleteExpenseAction(form: FormData) {
   refresh();
 }
 
+const Settle = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/), cents: z.coerce.number().int().positive() });
+
+const whoSent = ({ fromFounder, toFounder }: { fromFounder: string; toFounder: string }) => `${founderName(fromFounder)} sent ${founderName(toFounder)}`;
+
 export async function settleMonthAction(form: FormData) {
   const founder = await requireFounder();
-  const month = String(form.get("month") ?? "");
-  const settlement = await settleMonth(month, founder.email);
-  if (!settlement) return;
-  const who = `${founderName(settlement.fromFounder)} sent ${founderName(settlement.toFounder)}`;
-  await record(founder.email, "settled expenses by Zelle", { detail: `${who} ${formatCents(settlement.amountCents)} for ${monthName(month)}` });
+  const parsed = Settle.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return;
+  const { month, cents } = parsed.data;
+  const settlement = await settleMonth(month, founder.email, cents);
+  if (settlement) await record(founder.email, "settled expenses by Zelle", { detail: `${whoSent(settlement)} ${formatCents(settlement.amountCents)} for ${monthName(month)}` });
+  // A stale amount records nothing, and the refresh shows the new one.
+  refresh();
+}
+
+export async function undoSettlementAction(form: FormData) {
+  const founder = await requireFounder();
+  const id = z.uuid().safeParse(form.get("id"));
+  if (!id.success) return;
+  const removed = await undoSettlement(id.data);
+  if (!removed) return;
+  await record(founder.email, "undid a Zelle mark", { detail: `${whoSent(removed)} ${formatCents(removed.amountCents)} for ${monthName(removed.month)}` });
   refresh();
 }
 

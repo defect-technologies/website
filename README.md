@@ -1,39 +1,38 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# defect.tech
 
-## Getting Started
+The website of Defect Technologies, which rebuilds small-business websites. This one Next.js app holds the public pages, the founders' admin at `/admin`, the student designers' area at `/designer`, the client portal and the routes the build runner and the scheduled jobs call.
 
-First, run the development server:
+## Run it
 
 ```bash
+npm ci
+cp .env.example .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The app opens at [http://localhost:3000](http://localhost:3000). `.env.example` explains every setting. Set `SITE_URL=http://localhost:3000` in `.env.local`, so that local email links and redirects do not use the live address. With `DATABASE_URL` empty, the app uses a local database in `.data/`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+To get into the admin without Google, set `AUTH_SECRET`, `ADMIN_EMAILS` and `ADMIN_DEV_SIGN_IN=1`, then choose "Sign in without Google". Mail then goes to a fake outbox.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Test it
 
-## Learn More
+```bash
+npm test
+npm run lint
+npx tsc --noEmit
+```
 
-To learn more about Next.js, take a look at the following resources:
+The tests make their own throwaway database, so they need no settings.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Change the database
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Edit `src/server/db/schema.ts`, then write the migration with `npm run db:generate` and commit it with the change.
 
-## Deploy on Vercel
+## Deploy
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Apply new migrations to the production database first: `DATABASE_URL=... npm run db:migrate`. A production build stops when the database lacks a migration that the code has.
+2. Push to `main`.
+3. Deploy to production by hand with `vercel deploy --prod`. Vercel does not deploy on a push by itself. One GitHub workflow deploys the pushes of a team member who cannot do this.
 
 Undo a bad deploy: `vercel rollback`. New deploys then stay off the domain until you run `vercel promote <deployment url>` on the fixed one.
 

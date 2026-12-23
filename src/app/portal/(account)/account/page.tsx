@@ -59,7 +59,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const passwordSet = await hasPassword(context.user.email);
   return (
     <PortalShell context={context} path="/portal/account">
-      <h1 className="text-3xl font-semibold sm:text-4xl">Account</h1>
+      <h1 className="heading-page">Account</h1>
       <div className="flex max-w-2xl flex-col gap-6">
         <Card className="flex flex-wrap items-center justify-between gap-4 p-6">
           <dl className="flex min-w-0 flex-col gap-1">

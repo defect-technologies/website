@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Card } from "@/components/admin/ui";
 import { ACTIONS, RANGES, totalActions, type Action, type Compared, type Insight, type RangeDays, type Ranked, type SiteAnalytics, type WeekGrid } from "@/lib/siteAnalytics";
 import VisitorsChart from "./VisitorsChart";
+import { SEGMENT, SEGMENT_TRACK, segmentState } from "@/components/admin/segment";
 
 const ACTION_COPY: Record<Action, { label: string; icon: Icon }> = {
   Call: { label: "Calls", icon: Phone },
@@ -68,7 +69,7 @@ export function ButtonTaps({ analytics, days }: { analytics: SiteAnalytics; days
   return (
     <section aria-labelledby="button-taps" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h2 id="button-taps" className="text-lg font-semibold">
+        <h2 id="button-taps" className="heading-section">
           Taps on your buttons
         </h2>
         <ComparedWith days={days} />
@@ -122,7 +123,7 @@ export function RankedList({ title, rows, unit, empty = "No data yet" }: { title
   const top = Math.max(1, ...rows.map((row) => row.count));
   return (
     <Card className="flex flex-col gap-4 p-5 sm:p-6">
-      <h2 className="text-lg font-semibold">{title}</h2>
+      <h2 className="heading-section">{title}</h2>
       {rows.length === 0 ? (
         <p className="text-ink-faint">{empty}</p>
       ) : (
@@ -165,7 +166,7 @@ export function BusiestTimes({ week }: { week: WeekGrid }) {
   return (
     <Card className="flex flex-col gap-4 p-5 sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h2 className="text-lg font-semibold">Busiest times</h2>
+        <h2 className="heading-section">Busiest times</h2>
         <p className="text-ink-soft text-sm">{summary ? `Most visits: ${summary}` : "No data yet"}</p>
       </div>
       <div role="img" aria-label={summary ? `Visitors by day and hour. Busiest: ${summary}.` : "No visits yet."} className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-2 gap-y-1">
@@ -197,7 +198,7 @@ export function BusiestTimes({ week }: { week: WeekGrid }) {
 /** Last 7, 30 or 90 days, as links so the page stays a plain server render. */
 export function RangePicker({ days, site }: { days: RangeDays; site?: string }) {
   return (
-    <nav aria-label="Time period" className="bg-paper-shade flex rounded-control p-1">
+    <nav aria-label="Time period" className={SEGMENT_TRACK}>
       {RANGES.map((range) => {
         const current = range === days;
         const query = new URLSearchParams({ ...(site ? { site } : {}), days: String(range) });
@@ -206,7 +207,7 @@ export function RangePicker({ days, site }: { days: RangeDays; site?: string }) 
             key={range}
             href={`/portal?${query}`}
             aria-current={current ? "page" : undefined}
-            className={`flex min-h-9 items-center rounded-control-inset px-4 text-sm font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ink ${current ? "bg-surface text-ink shadow-card" : "text-ink-soft hover:text-ink"}`}
+            className={`${SEGMENT} flex min-h-9 px-4 ${segmentState(current)}`}
           >
             {range} days
           </Link>

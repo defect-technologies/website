@@ -7,6 +7,7 @@ import { ACTIVE_JOB_STATUSES, asksAnewForNewDesign, BOARDS_STEP, founderNote } f
 import { db } from "../db/client";
 import { businesses, designBoards, designerClaims, previewJobs, type DesignBoard } from "../db/schema";
 import { type Decider, deciders } from "../designers/people";
+import { isTurnedAway } from "../leads/turnedAway";
 
 /** How many decided boards the next draw and the next option writer learn from. */
 const DECISIONS_KEPT = 200;
@@ -37,7 +38,7 @@ export async function boardById(id: string): Promise<BoardWithLead | null> {
 
 /** Boards no founder has chosen from yet, the one that has waited longest first. */
 async function readBoardsWaiting(): Promise<BoardWithLead[]> {
-  const rows = await (await db()).select(WITH_LEAD).from(designBoards).innerJoin(businesses, eq(businesses.id, designBoards.businessId)).where(isNull(designBoards.chosenAt)).orderBy(asc(designBoards.createdAt));
+  const rows = await (await db()).select(WITH_LEAD).from(designBoards).innerJoin(businesses, eq(businesses.id, designBoards.businessId)).where(and(isNull(designBoards.chosenAt), sql`not ${isTurnedAway}`)).orderBy(asc(designBoards.createdAt));
   return rows.map(withLead);
 }
 
@@ -66,7 +67,11 @@ export async function boardsToChoose(): Promise<BoardWithLead[]> {
 
 /** How many businesses have designs that wait for a choice. The runner stops drawing new ones at the limit a founder set. */
 export async function countBoardsWaiting(): Promise<number> {
-  const [row] = await (await db()).select({ total: countDistinct(designBoards.businessId) }).from(designBoards).where(isNull(designBoards.chosenAt));
+  const [row] = await (await db())
+    .select({ total: countDistinct(designBoards.businessId) })
+    .from(designBoards)
+    .innerJoin(businesses, eq(businesses.id, designBoards.businessId))
+    .where(and(isNull(designBoards.chosenAt), sql`not ${isTurnedAway}`));
   return row?.total ?? 0;
 }
 

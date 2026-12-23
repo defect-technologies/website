@@ -4,9 +4,16 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ABOUT_LIMIT } from "@/lib/inbound";
 import { requireFounder } from "@/server/auth/session";
-import { acceptRequest, closeRequest, declineRequest, InboundError, resortRequest } from "@/server/inbound/requests";
+import { acceptRequest, answerRequest, closeRequest, declineRequest, InboundError, resortRequest } from "@/server/inbound/requests";
 
-export type RequestActionState = { ok: boolean; message: string };
+export type RequestActionState = {
+  ok: boolean;
+  message: string;
+  /** When it worked, so a box can empty itself. */
+  doneAt?: number;
+  /** What was typed into a form that did not go through. */
+  values?: Record<string, string>;
+};
 
 const IDLE: RequestActionState = { ok: false, message: "" };
 
@@ -37,15 +44,17 @@ async function decide(run: () => Promise<unknown>, done: string): Promise<Reques
     return { ok: false, message: `Nothing changed. ${(error as Error).message}` };
   }
   revalidatePath("/admin", "layout");
-  return { ok: true, message: done };
+  return { ok: true, message: done, doneAt: Date.now() };
 }
 
 export async function acceptRequestAction(_previous: RequestActionState, form: FormData): Promise<RequestActionState> {
   const founder = await requireFounder();
-  const parsed = AcceptForm.safeParse(Object.fromEntries(form));
-  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the fields and try again." };
+  const values = Object.fromEntries(form) as Record<string, string>;
+  const parsed = AcceptForm.safeParse(values);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the fields and try again.", values };
   const { id, ...fields } = parsed.data;
-  return decide(() => acceptRequest(id, fields, founder.email), "Queued. The preview lands in Outreach once it's built.");
+  const state = await decide(() => acceptRequest(id, fields, founder.email), "Queued. The preview lands in Outreach once it's built.");
+  return state.ok ? state : { ...state, values };
 }
 
 export async function declineRequestAction(_previous: RequestActionState, form: FormData): Promise<RequestActionState> {
@@ -53,6 +62,14 @@ export async function declineRequestAction(_previous: RequestActionState, form: 
   const parsed = ReplyForm.safeParse(Object.fromEntries(form));
   if (!parsed.success) return IDLE;
   return decide(() => declineRequest(parsed.data.id, parsed.data.reply, founder.email), "Turned down.");
+}
+
+export async function replyRequestAction(_previous: RequestActionState, form: FormData): Promise<RequestActionState> {
+  const founder = await requireFounder();
+  const parsed = ReplyForm.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return IDLE;
+  if (!parsed.data.reply) return { ok: false, message: "Write a reply first." };
+  return decide(() => answerRequest(parsed.data.id, parsed.data.reply, founder.email), "Sent.");
 }
 
 export async function closeRequestAction(_previous: RequestActionState, form: FormData): Promise<RequestActionState> {

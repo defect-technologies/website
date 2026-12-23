@@ -1,10 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { FOUNDER_READS } from "@/lib/flags";
+import { isClient } from "@/lib/stages";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
 import { closeFlagsOn } from "@/server/bots/flags";
-import { businessById, optOut } from "@/server/leads/businesses";
+import { businessById, optOut, updateBusiness } from "@/server/leads/businesses";
 import { syncMail } from "@/server/mail/sync";
 import { sendReply } from "@/server/mail/threads";
 
@@ -30,8 +32,9 @@ export async function optOutAction(businessId: string) {
   const founder = await requireFounder();
   const business = await businessById(businessId);
   if (!business) return;
-  await optOut(business, `Opted out by reply, marked by ${founder.email}`);
-  await closeFlagsOn(businessId, ["client-waiting"], "Closed itself: marked opted out.", founder.email);
-  await record(founder.email, "opted out", { businessId, detail: business.email });
+  if (isClient(business)) await updateBusiness(businessId, { reportStoppedAt: business.reportStoppedAt ?? new Date() });
+  else await optOut(business, `Opted out by reply, marked by ${founder.email}`);
+  await closeFlagsOn(businessId, [...FOUNDER_READS], "Closed itself: marked opted out.", founder.email);
+  await record(founder.email, isClient(business) ? "stopped the monthly report" : "opted out", { businessId, detail: business.email });
   revalidatePath("/admin", "layout");
 }

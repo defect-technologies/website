@@ -1,7 +1,8 @@
 import "server-only";
+import { FOUNDER_READS } from "@/lib/flags";
 import type { Step } from "@/lib/ladder";
 import type { InboundRequest } from "./db/schema";
-import { awaitsReplyAfterAnswer } from "@/lib/inbound";
+import { awaitsReplyAfterAnswer, PREVIEW_LENGTH } from "@/lib/inbound";
 import { openForFounders, openFromPeople, pastRequests } from "./inbound/requests";
 import { pipeline, type PipelineRow } from "./pipeline";
 import { threadsOnce } from "./requestCache";
@@ -12,12 +13,12 @@ export type InboxItem =
   | { kind: "request"; id: string; name: string; preview: string; at: Date; unread: number; waits: boolean; ours: boolean; request: InboundRequest };
 
 /** Someone waits for a founder: a founder answers them themselves, or a card says their mail needs one. */
-export const waitsForFounder = (row: PipelineRow) => row.place.cause === "yours_to_answer" || row.flags.some(({ flag }) => flag.topic === "client-waiting");
+export const waitsForFounder = (row: PipelineRow) => row.place.cause === "yours_to_answer" || row.flags.some(({ flag }) => FOUNDER_READS.includes(flag.topic));
 
 const requestName = (request: InboundRequest) => request.businessName || request.name || request.email;
 
 /** A form shows what they told us; an email shows its subject, or its first words when it has none. */
-const requestPreview = (request: InboundRequest) => (request.source === "email" ? request.subject || request.body : request.about || request.subject);
+const requestPreview = (request: InboundRequest) => (request.source === "email" ? request.subject || request.body : request.about || request.subject).slice(0, PREVIEW_LENGTH);
 
 function requestItem(request: InboundRequest, waits: boolean): InboxItem {
   return { kind: "request", id: request.id, name: requestName(request), preview: requestPreview(request), at: request.at, unread: 0, waits, ours: false, request };

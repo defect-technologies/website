@@ -13,6 +13,7 @@ const { eq } = await import("drizzle-orm");
 const { activity, previewJobs } = await import("../db/schema");
 const { claimJob, failuresInARow, requestPreview, spentToday, updateJob } = await import("./jobs");
 const { reportDone } = await import("./api");
+const { raiseFlag } = await import("../bots/flags");
 const { closeRunnerStopFlags, STOP_HEADLINE } = await import("./faults");
 const { runnerSettings, updateRunnerSettings } = await import("./settings");
 const { BoardsBody, reportBoards } = await import("./boards");
@@ -54,8 +55,10 @@ test("three machine faults stop Claude builds with one urgent email, launches st
   await updateJob(launch.job.id, { status: "done", finishedAt: new Date() });
 
   await updateRunnerSettings({ stopped: null, failureStreak: NO_FAILURES }, "one@example.com");
+  const cleanup = "Delete a removed business's files from the build computer";
+  await raiseFlag("runner", null, { headline: cleanup, needs: "fix", ask: "Run the erase command.", options: [], fixer: "boris", topic: "other", urgent: false, details: "" });
   await closeRunnerStopFlags("one@example.com");
-  assert.deepEqual(await openFlags(), []);
+  assert.deepEqual((await openFlags()).map((flag) => flag.headline), [cleanup]);
   assert.equal((await claim()).job.kind, "preview");
 });
 

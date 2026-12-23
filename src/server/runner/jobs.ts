@@ -1,12 +1,14 @@
 import "server-only";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { planHasEnded } from "@/lib/cancellation";
 import type { LaunchRecord } from "@/lib/launchRecords";
 import { REDRAWN, REDRAWN_PREFIX, REPLACED, REVISE_PREFIX } from "@/lib/boards";
-import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, FAULT_STEP, founderNote, type JobKind, joinNotes, type PreviewJobStatus, RETRY_NOTE, SKIPPED_STEP } from "@/lib/previewJobs";
+import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, FAULT_STEP, founderNote, type JobKind, joinNotes, NOT_BUILT_STEPS, type PreviewJobStatus, RETRY_NOTE } from "@/lib/previewJobs";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, designBoards, previewJobs, type Business, type PreviewJob } from "../db/schema";
 import { businessById, updateBusiness } from "../leads/businesses";
+import { jobOfTurnedAway } from "../leads/turnedAway";
 import { PACIFIC_MIDNIGHT as LA_MIDNIGHT } from "../outreach/pacificDay";
 
 /** `noted`: a job was already active, and it or the build after it carries the note. */
@@ -84,6 +86,7 @@ export async function retryBuild(lead: Business, requestedBy: string): Promise<v
 export function launchBlocker(lead: Business): string | null {
   if (!lead.paidAt) return "This lead hasn't paid, so its site can't launch.";
   if (!lead.previewUrl) return "This lead has no built preview to launch yet.";
+  if (planHasEnded(lead)) return "Their plan has ended, so the site can't launch.";
   if (lead.cancelledAt && !lead.launchedAt) return "They cancelled their plan. Resume it in Stripe to launch their site.";
   return null;
 }
@@ -169,7 +172,7 @@ export async function failuresInARow(businessId: string): Promise<number> {
     .select({ status: previewJobs.status })
     .from(previewJobs)
     // A skipped build isn't a failure: the runner chose not to build. A job that only made boards isn't a success either.
-    .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.kind, "preview"), inArray(previewJobs.status, ["done", "failed"]), notInArray(previewJobs.step, [SKIPPED_STEP, BOARDS_STEP, FAULT_STEP])))
+    .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.kind, "preview"), inArray(previewJobs.status, ["done", "failed"]), notInArray(previewJobs.step, [...NOT_BUILT_STEPS, BOARDS_STEP, FAULT_STEP])))
     .orderBy(...newestFirst)
     .limit(10);
   const firstSuccess = jobs.findIndex((job) => job.status === "done");
@@ -216,7 +219,7 @@ export async function buildsToday(): Promise<number> {
     .from(previewJobs)
     // A skip takes a minute and builds nothing, so it doesn't use up a build. Neither does a job that only made boards,
     // nor a repair of a built site, which makes the notes' changes and builds nothing new.
-    .where(and(eq(previewJobs.kind, "preview"), eq(previewJobs.repair, false), notInArray(previewJobs.step, [SKIPPED_STEP, BOARDS_STEP]), gte(sql`coalesce(${previewJobs.startedAt}, ${previewJobs.claimedAt})`, LA_MIDNIGHT)));
+    .where(and(eq(previewJobs.kind, "preview"), eq(previewJobs.repair, false), notInArray(previewJobs.step, [...NOT_BUILT_STEPS, BOARDS_STEP]), gte(sql`coalesce(${previewJobs.startedAt}, ${previewJobs.claimedAt})`, LA_MIDNIGHT)));
   return row?.count ?? 0;
 }
 
@@ -267,7 +270,7 @@ const notCancelledBeforeLaunch = sql`not (${previewJobs.kind} = 'launch' and exi
  */
 export async function claimNextJob(runnerName: string, kinds: JobKind[] = ["preview"], work: QueuedWork = "asked"): Promise<PreviewJob | null> {
   const kindList = sql.join(kinds.map((kind) => sql`${kind}`), sql`, `);
-  const firstQueued = sql`(select ${previewJobs.id} from ${previewJobs} where ${previewJobs.status} = 'queued' and ${previewJobs.kind} in (${kindList}) and ${queuedWorkIs(work)} and ${notCancelledBeforeLaunch} order by ${sql.join(queueOrder, sql`, `)} limit 1 for update skip locked)`;
+  const firstQueued = sql`(select ${previewJobs.id} from ${previewJobs} where ${previewJobs.status} = 'queued' and ${previewJobs.kind} in (${kindList}) and ${queuedWorkIs(work)} and ${notCancelledBeforeLaunch} and not ${jobOfTurnedAway} order by ${sql.join(queueOrder, sql`, `)} limit 1 for update skip locked)`;
   const [job] = await (await db())
     .update(previewJobs)
     .set(claimedBy(runnerName))
@@ -281,7 +284,7 @@ export async function queuedPreviewJobs(limit = 50): Promise<PreviewJob[]> {
   return (await db())
     .select()
     .from(previewJobs)
-    .where(and(eq(previewJobs.status, "queued"), eq(previewJobs.kind, "preview")))
+    .where(and(eq(previewJobs.status, "queued"), eq(previewJobs.kind, "preview"), sql`not ${jobOfTurnedAway}`))
     .orderBy(asc(previewJobs.createdAt))
     .limit(limit);
 }

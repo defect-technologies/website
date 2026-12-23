@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { actorLabel, type Bot, type FlagStatus } from "@/lib/bots";
 import { FIXERS, FLAG_NEEDS, FLAG_TOPICS, headlineProblem, type FlagTopic } from "@/lib/flags";
@@ -144,9 +144,19 @@ async function flaggableLead(key: BotKey, id: string): Promise<Business> {
 
 export async function createFlag(key: BotKey, body: NewFlag) {
   if (body.topic === "preview-review") throw new BotError(403, "Only the preview runner raises preview-review flags. Pick another topic.");
+  if (body.topic === "stop-request") throw new BotError(403, "Only the mail sync raises stop-request flags. Use client-waiting.");
   const lead = body.leadId ? await flaggableLead(key, body.leadId) : null;
   const { flag, merged } = await raiseFlag(key.bot as Bot, lead?.id ?? null, body);
   return { ok: true, flagId: flag.id, merged, ...(merged ? { note: "Added to your open flag on this lead." } : {}) };
+}
+
+export async function hasOpenFlagOn(businessId: string, topic: FlagTopic): Promise<boolean> {
+  const [flag] = await (await db())
+    .select({ id: flags.id })
+    .from(flags)
+    .where(and(eq(flags.businessId, businessId), eq(flags.topic, topic), eq(flags.status, "open")))
+    .limit(1);
+  return Boolean(flag);
 }
 
 /** Closes the lead's open flags on these topics because what they were about has cleared. */
@@ -160,12 +170,21 @@ export async function closeFlagsOn(businessId: string, topics: FlagTopic[], reas
   if (closed.length) await record(by, "closed a flag", { businessId, detail: reason });
 }
 
-/** Closes the open cards with this headline, about a lead or about none, because what they were about has cleared. */
-export async function closeFlagsHeadlined(headline: string, reason: string, by: string) {
+/**
+ * A card about no lead is found by its whole headline. A lead's card is found by the lead and the headline's ending,
+ * so a business renamed since then still matches and another business with the same name does not.
+ */
+export type HeadlinedCards = { businessId: null; headline: string } | { businessId: string; headlineEnding: string };
+
+const thoseCards = (cards: HeadlinedCards) =>
+  cards.businessId === null ? and(isNull(flags.businessId), eq(flags.headline, cards.headline)) : and(eq(flags.businessId, cards.businessId), like(flags.headline, `%${cards.headlineEnding}`));
+
+/** Closes these open cards because what they were about has cleared. */
+export async function closeFlagsHeadlined(cards: HeadlinedCards, reason: string, by: string) {
   const closed = await (await db())
     .update(flags)
     .set({ status: "closed", note: reason, reviewer: by, resolvedAt: new Date() })
-    .where(and(eq(flags.headline, headline), eq(flags.status, "open")))
+    .where(and(thoseCards(cards), eq(flags.status, "open")))
     .returning({ businessId: flags.businessId });
   for (const { businessId } of closed) await record(by, "closed a flag", { businessId, detail: reason });
 }

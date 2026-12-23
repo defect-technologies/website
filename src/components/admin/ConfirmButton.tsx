@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type ComponentProps, type ReactNode } from "react";
+import { attempt } from "@/lib/attempt";
 import { Button } from "../Button";
 import { Notice } from "./ui";
 
@@ -22,7 +23,8 @@ export default function ConfirmButton({ label, icon, variant = "ghost", warning,
   const [pending, startTransition] = useTransition();
   const confirm = () =>
     startTransition(async () => {
-      const failure = (await onConfirm())?.error ?? "";
+      const lost = { error: "That didn't finish. Check your connection and try again." };
+      const failure = (await attempt(onConfirm, lost))?.error ?? "";
       setError(failure);
       if (failure) setConfirming(false);
     });

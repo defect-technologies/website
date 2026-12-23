@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ne, or, sql } from "drizzle-orm";
 import { isAutoReply } from "@/lib/autoReply";
 import { isAutomaticMail } from "@/lib/inbound";
 import { db } from "../db/client";
@@ -21,11 +21,16 @@ export async function ownerOf(lead: Pick<Business, "slug" | "ownerEmail" | "emai
 /** Matches the address as a whole in a To header, which can hold more than one. */
 const addressedTo = (address: string) => sql`lower(${messages.toAddress}) ~ ${`(^|[ ,<])${address.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[ ,>])`}`;
 
-async function firstEmailAfter(businessId: string, owner: string, after: Date): Promise<Message | null> {
+/** Something that waits for the owner's yes: when it was made, and the links that show it. */
+export type WaitingChange = { madeAt: Date; links: string[] };
+
+const holdsOneOf = (links: string[]) => or(...links.map((link) => sql`strpos(${messages.body}, ${link}) > 0`));
+
+async function firstEmailShowing({ madeAt, links }: WaitingChange, businessId: string, owner: string): Promise<Message | null> {
   const [row] = await (await db())
     .select()
     .from(messages)
-    .where(and(eq(messages.businessId, businessId), eq(messages.direction, "out"), addressedTo(owner), gt(messages.at, after)))
+    .where(and(eq(messages.businessId, businessId), eq(messages.direction, "out"), addressedTo(owner), gt(messages.at, madeAt), holdsOneOf(links)))
     .orderBy(asc(messages.at))
     .limit(1);
   return row ?? null;
@@ -42,11 +47,18 @@ async function latestReplyAfter(businessId: string, owner: string, after: Date):
   return rows.find(writtenByAPerson) ?? null;
 }
 
-async function ownerReplyAfter(lead: Business, changedAt: Date): Promise<Message | null> {
+/** When the owner had been sent every waiting change, or null while one of them was never sent. */
+async function shownAt(lead: Business, owner: string, changes: WaitingChange[]): Promise<Date | null> {
+  const emails = await Promise.all(changes.map((change) => firstEmailShowing(change, lead.id, owner)));
+  const times = emails.flatMap((email) => (email ? [email.at.getTime()] : []));
+  return times.length === changes.length ? new Date(Math.max(...times)) : null;
+}
+
+async function ownerReplyTo(lead: Business, changes: WaitingChange[]): Promise<Message | null> {
   const owner = (await ownerOf(lead)).trim().toLowerCase();
   if (!owner) return null;
-  const sent = await firstEmailAfter(lead.id, owner, changedAt);
-  return sent && latestReplyAfter(lead.id, owner, sent.at);
+  const shown = await shownAt(lead, owner, changes);
+  return shown && latestReplyAfter(lead.id, owner, shown);
 }
 
 const isFrom = (message: Message, address: string) => message.fromAddress.toLowerCase() === address && message.senderCheck !== "unverified";
@@ -72,13 +84,13 @@ export async function requireOwnerMail(lead: Business): Promise<void> {
 }
 
 /**
- * Refuses unless we emailed the owner after the newest change and they wrote back after that email. This shows they
- * saw something and answered; what they answered is the bot's to read. A later email that isn't verifiably the owner's
+ * Refuses unless we emailed the owner a link to every waiting change and they wrote back after that. This shows they
+ * could see the changes and answered; what they answered is the bot's to read. A later email that isn't verifiably the owner's
  * refuses too, since it may be the answer the bot read. Returns the owner's reply.
  */
-export async function requireOwnerApproval(lead: Business, changedAt: Date): Promise<Message> {
+export async function requireOwnerApproval(lead: Business, changes: WaitingChange[]): Promise<Message> {
   await syncMailIfStale(0);
-  const reply = await ownerReplyAfter(lead, changedAt);
+  const reply = await ownerReplyTo(lead, changes);
   if (!reply) {
     throw new BotError(
       409,

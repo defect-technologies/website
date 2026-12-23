@@ -1,4 +1,5 @@
 import "server-only";
+import { shouldBeOnline } from "@/lib/cancellation";
 import { raiseFlag } from "../bots/flags";
 import { emailFounders } from "../flags/notify";
 import { billableEvents } from "../integrations/webAnalytics";
@@ -79,7 +80,8 @@ export type SpendCheck = { month: string; events: number; estimate: number; aler
  */
 export async function checkAnalyticsSpend(now = new Date()): Promise<SpendCheck> {
   const month = now.toISOString().slice(0, 7);
-  const { counts, failed } = await countSites(await sitesWithProjects(), `${month}-01`, now.toISOString().slice(0, 10));
+  const hosted = (await sitesWithProjects()).filter((site) => shouldBeOnline(site, now));
+  const { counts, failed } = await countSites(hosted, `${month}-01`, now.toISOString().slice(0, 10));
   await flagSitesWithAnalyticsOff(counts);
   const events = counts.reduce((total, count) => total + count.events, 0);
   const estimate = dollars(events);

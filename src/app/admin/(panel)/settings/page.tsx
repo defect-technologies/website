@@ -1,6 +1,7 @@
 import { SignOut } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import { FreshOnArrival } from "@/components/admin/overview/LiveRefresh";
+import { pageFrom } from "@/components/admin/Pager";
 import Activity from "@/components/admin/settings/Activity";
 import Automation from "@/components/admin/settings/Automation";
 import Connections from "@/components/admin/settings/Connections";
@@ -15,7 +16,7 @@ import { requireFounder, type Founder } from "@/server/auth/session";
 import { readStarted } from "@/server/requestCache";
 import { founderSignOut } from "../sessionActions";
 
-type Query = { s?: string; q?: string; mailbox?: string };
+type Query = { s?: string; q?: string; p?: string; mailbox?: string };
 
 const sectionIn = (value: string | undefined): SettingsSection => SETTINGS_SECTIONS.find((section) => section === value) ?? "automation";
 
@@ -28,7 +29,7 @@ function Section({ section, founder, query }: { section: SettingsSection; founde
   if (section === "money") return <Money signedIn={founder.email} />;
   if (section === "team") return <Team signedIn={founder.email} />;
   if (section === "connections") return <Connections mailbox={query.mailbox} />;
-  if (section === "activity") return <Activity query={(query.q ?? "").trim().slice(0, 100)} />;
+  if (section === "activity") return <Activity query={(query.q ?? "").trim().slice(0, 100)} page={pageFrom(query.p)} />;
   return <Automation />;
 }
 
@@ -41,7 +42,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const query = await searchParams;
   const section = sectionIn(query.s);
   return (
-    <>
+    <div className={`flex flex-col gap-6 ${section === "activity" ? "max-w-5xl" : "max-w-3xl"}`}>
       <PageTop title="Settings" settings={false}>
         <FreshOnArrival renderedAt={readStarted()} />
         <form action={founderSignOut} className="flex items-center gap-2">
@@ -52,9 +53,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </form>
       </PageTop>
       <SectionTabs current={section} />
-      <div className={section === "activity" ? "" : "max-w-3xl"}>
-        <Section section={section} founder={founder} query={query} />
-      </div>
-    </>
+      <Section section={section} founder={founder} query={query} />
+    </div>
   );
 }

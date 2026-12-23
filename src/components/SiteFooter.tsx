@@ -2,7 +2,7 @@ import Link from "next/link";
 import { LEGAL_NAME } from "@/lib/seo";
 import PortalLink from "./PortalLink";
 
-const LINK = "text-ink-soft hover:text-ink inline-flex min-h-11 items-center rounded-md px-2 focus-visible:outline-2 focus-visible:outline-ink sm:min-h-0 sm:py-1";
+const LINK = "text-ink-soft hover:text-ink inline-flex min-h-11 items-center rounded-control px-2 focus-visible:outline-2 focus-visible:outline-ink sm:min-h-0 sm:py-1";
 
 const BEFORE_PORTAL = [{ href: "/team", label: "Team" }];
 const AFTER_PORTAL = [

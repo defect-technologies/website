@@ -27,6 +27,8 @@ export type GoingLive = {
   oldRecords: OldRecord[];
   /** Some of our settings are in already, so what remains of the old ones is why the step isn't done. */
   partlyMoved: boolean;
+  /** What the old website does that the new one doesn't yet, as sentences. */
+  oldSiteLosses: string[];
   /** The launch waits for the job the runner is on. */
   launchQueuedBehind: boolean;
   /** The DNS provider where the owner can approve the records in one step, or null when they add them by hand. */
@@ -66,10 +68,10 @@ async function launchOf(site: PortalSite) {
   const lead = site.businessId ? await businessById(site.businessId) : null;
   if (!lead) return null;
   const domain = launchDomainOf(lead);
-  const [{ previewBuild, launch }, facts] = await Promise.all([buildAndLaunchState(lead), domainFacts(lead.website).catch(() => null)]);
+  const [{ previewBuild, launch, oldSiteLosses }, facts] = await Promise.all([buildAndLaunchState(lead), domainFacts(lead.website).catch(() => null)]);
   const move = await domainMove(lead, domain, launch);
   const oneClick = move.emailCheck === "safe" ? await pendingOneClick(domain, facts?.dnsHost ?? null, launch) : null;
-  return { lead, domain, previewBuild, launch, facts, move, oneClick };
+  return { lead, domain, previewBuild, launch, oldSiteLosses, facts, move, oneClick };
 }
 
 /** Where the owner approves their domain's records in one step, if their DNS provider offers it. */
@@ -94,10 +96,11 @@ async function launchProgress(launch: LaunchState, emailCheck: EmailCheck) {
 export async function goingLiveFor(site: PortalSite): Promise<GoingLive | null> {
   const state = await launchOf(site);
   if (!state || cancelledBeforeLaunch(state.lead)) return null;
-  const { lead, domain, previewBuild, launch, facts, move, oneClick } = state;
+  const { lead, domain, previewBuild, launch, oldSiteLosses, facts, move, oneClick } = state;
   const steps = stepsFor(launch, domain, lead.launchedAt);
   return {
     previewUrl: lead.previewUrl,
+    oldSiteLosses,
     domain,
     dnsHost: facts?.dnsHost ?? null,
     makingChanges: isActive(previewBuild?.status),

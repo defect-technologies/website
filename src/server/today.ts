@@ -63,9 +63,9 @@ async function builds(): Promise<LaneItem[]> {
  */
 async function emails(): Promise<LaneItem[]> {
   const [{ rows }, queue] = await Promise.all([pipeline(), queueOnce()]);
-  const waiting = new Set(rows.filter((row) => ["send_blocked", "send_manual"].includes(row.place.cause)).map((row) => row.business.id));
+  const waiting = new Set(rows.filter((row) => ["send_blocked", "send_manual", "emailed_follow_up_due"].includes(row.place.cause)).map((row) => row.business.id));
   const firsts = [...queue.requested, ...queue.firstEmails].filter((item) => waiting.has(item.business.id));
-  const followUps = queue.settings.autoSend ? [] : queue.followUps;
+  const followUps = queue.followUps.filter((item) => waiting.has(item.business.id));
   const coldLimitReached = queue.sentToday >= queue.settings.dailyLimit;
   return [...firsts, ...followUps].map((email) => ({ kind: "email", id: `${email.kind}-${email.business.id}`, title: email.business.businessName, email, limitReached: coldLimitReached && email.kind !== "requested" }));
 }

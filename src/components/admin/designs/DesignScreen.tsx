@@ -42,16 +42,13 @@ function ScreenHeader({ title, website, claimedBy, close, pager }: HeaderProps) 
 async function DecidedScreen({ board, missed, header }: { board: BoardWithLead; missed: boolean; header: ReactNode }) {
   const decider = (await deciders())(board.chosenBy ?? "").name;
   return (
-    <>
+    <div data-wide className="contents">
       {header}
       {missed && <MissedNotice by={decider} />}
       <Decided board={board} by={decider} />
-    </>
+    </div>
   );
 }
-
-/** Where these designs are among all that wait, such as "3/20". */
-const placeIn = (pager: PagerLinks | null) => (pager && pager.of > 1 ? `${pager.at}/${pager.of}` : undefined);
 
 /** The designer a waiting business belongs to, when one took it. */
 async function claimantOf(board: BoardWithLead): Promise<string | undefined> {
@@ -71,8 +68,9 @@ export default async function DesignScreen({ board, actions, close, pager = null
   const inspo = (heading: "h2" | "h3") => <InspoPhotos leadId={board.businessId} photos={photos.map(({ id, url, note }) => ({ id, url, note }))} heading={heading} />;
   // A phone gets the chooser made for a thumb; a wide screen gets the three options side by side.
   return (
-    <>
+    <div data-wide className="contents">
       <PhoneChooser
+        key={board.id}
         boardId={board.id}
         businessName={board.businessName}
         website={website}
@@ -81,7 +79,7 @@ export default async function DesignScreen({ board, actions, close, pager = null
         actions={actions}
         close={close}
         inspo={inspo("h3")}
-        place={placeIn(pager)}
+        pager={pager}
         claimedBy={claimedBy}
       />
       <div className="flex flex-col gap-8 max-lg:hidden">
@@ -90,6 +88,6 @@ export default async function DesignScreen({ board, actions, close, pager = null
         <BoardChooser boardId={board.id} options={board.options} actions={actions} />
         {inspo("h2")}
       </div>
-    </>
+    </div>
   );
 }

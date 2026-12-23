@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import SiteFooter from "../SiteFooter";
 import SiteNav from "../SiteNav";
+import { cardClasses } from "@/components/admin/ui";
 
 export type LegalClause = { title: string; body: ReactNode };
 
@@ -54,7 +55,7 @@ function Contents({ sections, className }: { sections: LegalSection[]; className
       <ol className="flex flex-col gap-1 text-sm">
         {sections.map((section, index) => (
           <li key={section.id}>
-            <a href={`#${section.id}`} className="text-ink-soft hover:text-ink hover:bg-paper-shade block rounded-md px-2 py-1 tabular-nums focus-visible:outline-2 focus-visible:outline-ink">
+            <a href={`#${section.id}`} className="text-ink-soft hover:text-ink hover:bg-paper-shade block rounded-control px-2 py-1 tabular-nums focus-visible:outline-2 focus-visible:outline-ink">
               {sectionLabel(section, index)}
             </a>
           </li>
@@ -96,7 +97,7 @@ export default function LegalPage({ title, effective, preamble, sections }: Lega
             <p className="text-ink-soft">Effective date: {effective}</p>
           </header>
           {preamble && <div className={PROSE}>{preamble}</div>}
-          <Contents sections={sections} className="bg-surface shadow-card max-w-[68ch] rounded-2xl p-3 lg:hidden" />
+          <Contents sections={sections} className={cardClasses("max-w-[68ch] p-3 lg:hidden")} />
           {sections.map((section, index) => (
             <Section key={section.id} section={section} index={index} />
           ))}

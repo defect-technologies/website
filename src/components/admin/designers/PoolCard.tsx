@@ -4,6 +4,7 @@ import { buttonClasses } from "@/components/Button";
 import { BoardPicture } from "@/components/admin/designs/parts";
 import { When } from "@/components/admin/ui";
 import type { BoardWithLead } from "@/server/boards/store";
+import { cardClasses } from "../ui";
 
 /** A business whose designs no designer has decided on yet: their three first screens beside who it is. */
 export default function PoolCard({ board, place }: { board: BoardWithLead; place: string }) {
@@ -11,13 +12,13 @@ export default function PoolCard({ board, place }: { board: BoardWithLead; place
     <li>
       <Link
         href={`/designer/designs/${board.id}`}
-        className="group bg-surface shadow-card hover:shadow-lifted focus-visible:outline-ink grid gap-4 rounded-2xl p-3 transition-shadow duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] md:items-center md:gap-6"
+        className={cardClasses("group hover:shadow-lifted focus-visible:outline-ink grid gap-4 p-3 transition-shadow duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] md:items-center md:gap-6")}
       >
         <span className="grid grid-cols-3 gap-2" aria-hidden="true">
           {board.options.map((option) => (
             <span key={option.letter}>
-              <BoardPicture src={option.pictures.phone} alt="" className="aspect-[390/844] rounded-md object-cover object-top md:hidden" />
-              <BoardPicture src={option.pictures.desktop} alt="" className="aspect-[16/10] rounded-md object-cover object-top max-md:hidden" />
+              <BoardPicture src={option.pictures.phone} alt="" className="aspect-[390/844] rounded-picture object-cover object-top md:hidden" />
+              <BoardPicture src={option.pictures.desktop} alt="" className="aspect-[16/10] rounded-picture object-cover object-top max-md:hidden" />
             </span>
           ))}
         </span>

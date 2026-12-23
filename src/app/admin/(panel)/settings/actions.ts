@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { buildersPhrase, fillTemplate, type TemplateValues } from "@/lib/emailTemplate";
+import { buildersPhrase, fillTemplate, templateProblems, type TemplateValues } from "@/lib/emailTemplate";
 import { listFromLines, MOST_SEARCHES_PER_NIGHT } from "@/lib/research";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
@@ -84,6 +84,8 @@ const Emails = z.object({
   requestEmail: z.string().trim().min(1, "Write the email to a business that asked us.").max(2000),
   senderName: z.string().trim().min(1, "Write the sender's name.").max(80),
   mailingAddress: z.string().trim().max(200),
+}).superRefine((emails, context) => {
+  for (const message of templateProblems(emails)) context.addIssue({ code: "custom", message });
 });
 
 /** The three emails the admin writes from a template, and who they come from. */

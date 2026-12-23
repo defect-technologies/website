@@ -1,6 +1,7 @@
 import "server-only";
 import { FAULT_STEP, founderNote, joinNotes, RETRY_NOTE } from "@/lib/previewJobs";
 import type { Business, PreviewJob } from "../db/schema";
+import { turnedAway } from "../leads/turnedAway";
 import { activeJobFor, jobById, leadForJob, requestPreview } from "./jobs";
 
 /** A job stopped for its faults keeps its note in the row, and retryBuild carries it: a new job now would fault too. */
@@ -20,6 +21,7 @@ export async function buildSavedNotes(jobId: string) {
   const job = await jobById(jobId);
   if (!job || !leftNotes(job)) return;
   const lead = await leadForJob(job);
+  if (turnedAway(lead)) return;
   const earlier = (await activeJobFor(lead.id)) ? "" : wordsNotOnTheirLink(job, lead);
   // The retry's words mark the failed build's own notes as old, apart from what was written since.
   const retried = earlier && job.status === "failed" ? RETRY_NOTE : "";

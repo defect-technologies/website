@@ -35,3 +35,12 @@ export function previewWaitsEmail({ business, build, wait, link, list }: { busin
   const lines = [WHAT_HAPPENED[build](business), ...(wait ? [WHY_IT_WAITS[wait]] : []), `Review it: ${link}`, ...(list ? [quietUntilCleared(list)] : [])];
   return { subject: `Review the site for ${business}`, body: lines.join("\n\n") };
 }
+
+/** To the designer who took the business: the designs or the site below wait for them, not for a founder. */
+export function designerDesignsWaitEmail(business: string, link: string): TurnEmail {
+  return { subject: `Choose a design for ${business}`, body: [`Three designs for ${business} are ready for you.`, `Choose one: ${link}`, "The build starts when you have chosen."].join("\n\n") };
+}
+
+export function designerSiteWaitsEmail(business: string, link: string): TurnEmail {
+  return { subject: `Check the site for ${business}`, body: [`The site for ${business} is ready for you to check.`, `Check it: ${link}`].join("\n\n") };
+}

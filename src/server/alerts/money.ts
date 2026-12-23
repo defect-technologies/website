@@ -1,6 +1,8 @@
 import "server-only";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { businessDaysSince } from "@/lib/businessDays";
+import { planDate } from "@/lib/cancellation";
+import { FILES_BUYOUT_FEE } from "@/content/welcome";
 import type { FlagTopic } from "@/lib/flags";
 import { raiseFlag, type NewFlag } from "../bots/flags";
 import { db } from "../db/client";
@@ -11,6 +13,11 @@ import { emailFounders } from "../flags/notify";
 /** A paid client still not live after this many business days is a founder's to chase. */
 export const LAUNCH_WITHIN_BUSINESS_DAYS = 2;
 const PAST_DUE_KEY = "alert.past-due";
+const PAST_DUE_SINCE_KEY = "alert.past-due-since";
+const PAST_DUE_14_KEY = "alert.past-due-14";
+/** How long the notice we send a client with a failed payment gives them. */
+const PAST_DUE_NOTICE_DAYS = 14;
+const TAKEDOWN_KEY = "alert.takedown";
 const UNLAUNCHED_KEY = "alert.unlaunched";
 const SECOND_PLAN_KEY = "alert.second-plan";
 const UNPAID_KEY = "alert.payment-unpaid";
@@ -61,21 +68,68 @@ const STEP_FIX: Record<string, string> = {
 };
 
 /** The sync retries a failing step every half hour, so the founders hear of each client's step once. */
-export function flagPaidStepFailed(client: Client, step: string, error: Error) {
-  return onceEach(STEP_FAILED_KEY, [`${client.id}:${step}`], String, () =>
+export function flagPaidStepFailed(client: Client, step: string, error: Error, returningPlan = "") {
+  const retry = returningPlan ? "This is a returning client, so the sync does not try it again." : "The sync tries it again every half hour.";
+  return onceEach(STEP_FAILED_KEY, [[client.id, step, returningPlan].filter(Boolean).join(":")], String, () =>
     tellFounders(client, {
       headline: `${nameOf(client)} paid, but their ${step} didn't go through`,
       needs: "fix",
-      ask: STEP_FIX[step] ?? "Finish this step by hand.",
+      ask: (!returningPlan && STEP_FIX[step]) || "Finish this step by hand.",
       topic: "launch",
-      details: `After the payment, the ${step} step failed: ${error.message}. The sync tries it again every half hour.`,
+      details: `After the payment, the ${step} step failed: ${error.message}. ${retry}`,
     }),
   );
 }
 
-export function flagCancellation(client: Client) {
-  return safely("a cancellation", () =>
-    tellFounders(client, { headline: `${nameOf(client)} cancelled their plan`, needs: "nothing", topic: "billing", details: `${client.businessName} cancelled at Stripe. Their site stays up for at least 30 days after the plan ends.` }),
+function cancellationCard(client: Client, { onlineUntil, unpaid }: { onlineUntil: Date; unpaid: boolean }): MoneyFlag {
+  if (unpaid) {
+    return {
+      headline: `${nameOf(client)}'s plan ended because payment failed`,
+      needs: "fix",
+      ask: "Email them, and decide when to take the site offline.",
+      topic: "billing",
+      details: `Stripe ended ${client.businessName}'s plan after the payment kept failing.`,
+    };
+  }
+  return {
+    headline: `${nameOf(client)} cancelled their plan`,
+    needs: "nothing",
+    topic: "billing",
+    details: `Their site stays online until ${planDate(onlineUntil)}: at least 30 days after they cancelled, or to the end of the paid period if later. We'll remind you then.`,
+  };
+}
+
+export function flagCancellation(client: Client, ending: { onlineUntil: Date; unpaid: boolean }) {
+  return safely("a cancellation", () => tellFounders(client, cancellationCard(client, ending)));
+}
+
+export const takedownHeadline = (client: Client) => `Time to take ${nameOf(client)}'s site offline`;
+
+/** Once for each client and plan, so a client who came back and left again is flagged again. */
+export function flagTakedowns(clients: (Client & { stripeSubscriptionId: string | null })[]) {
+  return onceEach(TAKEDOWN_KEY, clients, (client) => `${client.id}:${client.stripeSubscriptionId}`, (client) =>
+    tellFounders(client, {
+      headline: takedownHeadline(client),
+      needs: "fix",
+      ask: "Follow Offboarding in site-workflow.md.",
+      topic: "other",
+      details: `Offer them their content. Give them the site's files if their plan ran for 12 months or they paid the $${FILES_BUYOUT_FEE} fee. Move their domain, remove the Vercel project, remove their editors under Sites, then delete their content and photos.`,
+    }),
+  );
+}
+
+/** A client who signed up again. A payer who isn't the owner on file is named, for a founder to decide who owns the site. */
+export function flagReturn(client: Client, plan: string, { payer, owner }: { payer: string; owner: string }) {
+  const otherPayer =
+    payer && payer !== owner ? ` They paid with ${payer}, and the sign-in address is still ${owner}. If ${payer} should own the site, change the owner under Sites.` : "";
+  return safely("a returning client", () =>
+    tellFounders(client, {
+      headline: `${nameOf(client)} signed up again`,
+      needs: "fix",
+      ask: "Check their site is still online, and launch it again if you took it down.",
+      topic: "billing",
+      details: `${client.businessName} started a new plan (${plan}).${otherPayer}`,
+    }),
   );
 }
 
@@ -175,23 +229,55 @@ export function flagUnrecordedPayment(sessionId: string, error: Error) {
   );
 }
 
+function missedPaymentCard(client: Client): MoneyFlag {
+  const billing = new URL("/portal/billing", env.siteUrl()).toString();
+  return {
+    headline: `${nameOf(client)}'s payment didn't go through`,
+    needs: "fix",
+    ask: `Today, email them: "Your last payment didn't go through. Please update your card from Billing at ${billing} within ${PAST_DUE_NOTICE_DAYS} days, or we may pause your site."`,
+    topic: "billing",
+    details: "Their Stripe plan is past due: the last charge failed.",
+  };
+}
+
 /** Flags each client once when they go past due, and again only if they recover and fall behind again. */
-export async function flagPastDueClients(pastDue: Client[], current: string[]) {
+async function flagNewlyPastDue(pastDue: Client[], current: string[]) {
   const flagged = await readIds(PAST_DUE_KEY);
   for (const id of current) flagged.delete(id);
   for (const client of pastDue.filter((candidate) => !flagged.has(candidate.id))) {
-    await safely("a missed payment", () =>
-      tellFounders(client, {
-        headline: `${nameOf(client)}'s payment didn't go through`,
-        needs: "fix",
-        ask: "Email them to update their card from Billing in their portal. Stripe tries the card again meanwhile.",
-        topic: "billing",
-        details: "Their Stripe plan is past due: the last charge failed.",
-      }),
-    );
+    await safely("a missed payment", () => tellFounders(client, missedPaymentCard(client)));
     flagged.add(client.id);
   }
   await saveIds(PAST_DUE_KEY, flagged);
+}
+
+/** When each client now past due was first seen so, by business ID. */
+async function pastDueSince(pastDue: Client[], now: Date): Promise<Record<string, string>> {
+  const database = await db();
+  const [row] = await database.select().from(settings).where(eq(settings.key, PAST_DUE_SINCE_KEY));
+  const before = (row?.value ?? {}) as Record<string, string>;
+  const value = Object.fromEntries(pastDue.map((client) => [client.id, before[client.id] ?? now.toISOString()]));
+  await database.insert(settings).values({ key: PAST_DUE_SINCE_KEY, value }).onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: now } });
+  return value;
+}
+
+async function flagStillPastDue(pastDue: Client[], now: Date) {
+  const since = await pastDueSince(pastDue, now);
+  const overdue = pastDue.filter((client) => now.getTime() - new Date(since[client.id]).getTime() >= PAST_DUE_NOTICE_DAYS * 24 * 60 * 60 * 1000);
+  await onceEach(PAST_DUE_14_KEY, overdue, (client) => `${client.id}:${since[client.id]}`, (client) =>
+    tellFounders(client, {
+      headline: `${nameOf(client)} still hasn't paid after ${PAST_DUE_NOTICE_DAYS} days`,
+      needs: "fix",
+      ask: `If they had our notice ${PAST_DUE_NOTICE_DAYS} days ago, you may pause the site until they pay.`,
+      topic: "other",
+      details: "Their Stripe plan is still past due.",
+    }),
+  );
+}
+
+export async function flagPastDueClients(pastDue: Client[], current: string[], now = new Date()) {
+  await flagNewlyPastDue(pastDue, current);
+  await flagStillPastDue(pastDue, now);
 }
 
 async function paidNotLaunched() {

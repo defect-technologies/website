@@ -113,6 +113,32 @@ describe("the business's name", () => {
   });
 });
 
+describe("an email that lost its link or has a variable we can't fill", () => {
+  const settings = { ...DEFAULT_SETTINGS, mailingAddress: "1 Main St, Los Angeles, CA", senderName: "Boris", dailyLimit: 50 };
+  after(() => saveOutreachSettings(settings, "test"));
+
+  const refusedWith = async (change: Partial<typeof settings>) => {
+    let sent = 0;
+    deliverImpl = async () => {
+      sent += 1;
+      return delivered("never");
+    };
+    await saveOutreachSettings({ ...settings, ...change }, "test");
+    const result = await sendOutreach("first", businessId, founder);
+    assert.equal(sent, 0);
+    assert.equal((await savedBusiness()).firstSentAt, null);
+    return result.ok ? "" : result.error;
+  };
+
+  it("sends nothing when the template has no preview link", async () => {
+    assert.match(await refusedWith({ firstEmail: settings.firstEmail.replace("{link}", "our site") }), /preview link/);
+  });
+
+  it("sends nothing when the subject has a misspelt variable", async () => {
+    assert.match(await refusedWith({ subject: "A new website for {busines}" }), /unfilled variable: \{busines\}/);
+  });
+});
+
 describe("the inbox a cold email goes from", () => {
   it("refuses a first email while only the studio inbox is marked as the sender, and sends nothing", async () => {
     coldInboxes = [{ id: "studio", email: "hello@defect.tech", isSender: true }];

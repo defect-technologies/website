@@ -49,3 +49,9 @@ export async function findJson<T>(url: string, headers: Record<string, string>):
   const response = await read(url, headers);
   return response.status === 404 ? null : jsonFrom<T>(url, response);
 }
+
+/** Deletes what the address names. Something already gone counts as deleted. */
+export async function deleteIfThere(url: string, headers: Record<string, string>): Promise<void> {
+  const response = await fetch(url, { method: "DELETE", headers, cache: "no-store", signal: AbortSignal.timeout(OUTSIDE_CALL_TIMEOUT_MS) });
+  if (!response.ok && response.status !== 404) await jsonFrom(url, response);
+}

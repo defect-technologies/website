@@ -7,7 +7,7 @@ import type { Appearance, CssFontSource } from "@stripe/stripe-js";
  */
 const INK = "#17161a";
 const INK_SOFT = "#4b4852";
-const INK_FAINT = "#6b6771";
+const INK_FAINT = "#65616b";
 const SURFACE = "#fbfaf6";
 const BAD = "#b42318";
 const HAIRLINE = "rgba(23, 22, 26, 0.15)";
@@ -30,7 +30,8 @@ export const CHECKOUT_APPEARANCE: Appearance = {
     colorTextSecondary: INK_SOFT,
     colorTextPlaceholder: INK_FAINT,
     colorDanger: BAD,
-    borderRadius: "8px",
+    // --radius-control
+    borderRadius: "6px",
     spacingUnit: "4px",
     gridRowSpacing: "20px",
     gridColumnSpacing: "12px",

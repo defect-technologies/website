@@ -18,6 +18,7 @@ const { default: GoingLiveSteps } = await import("./GoingLive");
 const { stepsFor } = await import("@/server/portal/goingLive");
 
 const going: GoingLive = {
+  oldSiteLosses: [],
   previewUrl: "https://acme.vercel.app",
   domain: "acme.com",
   dnsHost: "GoDaddy",
@@ -67,4 +68,11 @@ test("a failed relaunch leaves a launched site live", () => {
   const failed = { status: "failed" as const, liveUrl: "https://acme.vercel.app", domainConnected: false };
   assert.deepEqual(stepsFor(failed, "acme.com", new Date()), { changes: "done", live: "done", domain: "current" });
   assert.deepEqual(stepsFor(null, "acme.com", new Date()), { changes: "done", live: "done", domain: "done" });
+});
+
+test("what the old website did is listed before the domain settings, and hidden when there is nothing", () => {
+  const html = render({ oldSiteLosses: ["Calendly isn't linked on your new website yet."] });
+  assert.match(html, /Not on your new website[\s\S]*Calendly[\s\S]*76\.76\.21\.21/);
+  assert.match(render({ oldSiteLosses: ["The message form."], emailCheck: "at-risk", records: [] }), /The message form\./);
+  assert.doesNotMatch(render({}), /Not on your new website/);
 });

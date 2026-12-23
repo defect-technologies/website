@@ -6,6 +6,7 @@ import SubmitButton from "@/components/admin/SubmitButton";
 import KnifeStroke from "@/components/admin/KnifeStroke";
 import { Card } from "@/components/admin/ui";
 import type { ConnectResult } from "@/lib/domainConnectResult";
+import { previewWithoutBanner } from "@/lib/previewAddress";
 import type { GoingLive, StepState } from "@/server/portal/goingLive";
 import DomainStep from "./DomainStep";
 
@@ -39,7 +40,7 @@ function ChangesStep({ going, slug, name }: { going: GoingLive; slug: string; na
     <>
       <p className="text-ink-soft text-pretty">Look over your new website. When it&apos;s ready, we&apos;ll put it live. If you&apos;d like anything changed first, email us.</p>
       <div className="flex flex-wrap gap-3">
-        <a href={going.previewUrl} target="_blank" rel="noopener" className={buttonClasses("soft")}>
+        <a href={previewWithoutBanner(going.previewUrl)} target="_blank" rel="noopener" className={buttonClasses("soft")}>
           Open my new website
           <ArrowUpRight size={18} weight="bold" aria-hidden="true" />
         </a>
@@ -72,7 +73,7 @@ function LiveStep({ going }: { going: GoingLive }) {
 export default function GoingLiveSteps({ going, slug, name, connect = null }: { going: GoingLive; slug: string; name: string; connect?: ConnectResult | null }) {
   return (
     <Card className="flex flex-col gap-6 p-6 sm:p-8">
-      <h2 className="text-2xl font-semibold">Getting your website live</h2>
+      <h2 className="heading-card">Getting your website live</h2>
       <ol className="flex flex-col gap-7">
         <Step number={1} title="Tell us what to change" state={going.steps.changes}>
           <ChangesStep going={going} slug={slug} name={name} />

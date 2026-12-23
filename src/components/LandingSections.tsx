@@ -12,7 +12,7 @@ export function WebsitesSection() {
   return (
     <section className={`${SECTION} grid items-center gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]`}>
       <div className="flex flex-col gap-8">
-        <PaintedHeadline as="h2" headline={WEBSITES} style={{ fontSize: "clamp(3rem, 9vw, 7rem)" }} />
+        <PaintedHeadline as="h2" headline={WEBSITES} className="text-painted-large" />
         <p className={BODY}>
           We design beautiful, interactive websites for small businesses, for a fraction of what an agency charges. When your hours or prices change, email us. We&rsquo;ll usually have
           the update up the same business day.
@@ -103,7 +103,7 @@ function PriceStack() {
 export function SavingsSection() {
   return (
     <section className={`${SECTION} flex flex-col gap-12`}>
-      <PaintedHeadline as="h2" headline={SAVINGS} style={{ fontSize: "clamp(2.25rem, 7.5vw, 6rem)" }} />
+      <PaintedHeadline as="h2" headline={SAVINGS} className="text-painted-savings" />
       <div>
         <PriceTable />
         <PriceStack />
@@ -123,7 +123,7 @@ export function SavingsSection() {
 export function Closing() {
   return (
     <section className={`${SECTION} flex flex-col items-center gap-12 pb-[20vh] text-center`}>
-      <PaintedHeadline as="h2" headline={CLOSING} style={{ fontSize: "clamp(1.75rem, 6vw, 5rem)" }} />
+      <PaintedHeadline as="h2" headline={CLOSING} className="text-painted-closing" />
       <div className="flex flex-wrap justify-center gap-3">
         <RequestWebsiteLink />
         <ButtonLink href="/team" variant="soft">
