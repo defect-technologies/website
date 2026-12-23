@@ -1,19 +1,61 @@
+import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { ButtonLink } from "@/components/Button";
 import PaintedHeadline from "@/components/PaintedHeadline";
 import SiteFooter from "@/components/SiteFooter";
 import SiteNav from "@/components/SiteNav";
+import ConfirmingPayment from "@/components/welcome/ConfirmingPayment";
 import SectionHeading from "@/components/welcome/SectionHeading";
 import SignUpSteps from "@/components/welcome/SignUpSteps";
 import { SIGNED_UP } from "@/content/headlines";
 import { afterSignUp } from "@/content/welcome";
 import { freeLaunchAddress, launchDomainOf } from "@/server/integrations/domain";
 import { finishWelcomeCheckout } from "@/server/integrations/stripe";
+import type { Business } from "@/server/db/schema";
 import { businessByLinkCode } from "@/server/leads/businesses";
 
-export const metadata: Metadata = { title: "You're signed up", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Your sign-up", robots: { index: false, follow: false } };
 
 type Props = { params: Promise<{ code: string }>; searchParams: Promise<{ session_id?: string }> };
+
+/** The address the portal knows them by, shown only to the browser that came back from their own checkout. */
+function PortalAccess({ business, verified }: { business: Business; verified: boolean }) {
+  return (
+    <div className="flex flex-col items-start gap-3">
+      {verified && business.ownerEmail && (
+        <p className="text-ink-soft text-lg text-pretty wrap-break-word">
+          Your portal signs you in with <span className="text-ink font-semibold">{business.ownerEmail}</span>.{" "}
+          <a href="mailto:hello@defect.tech?subject=Wrong%20sign-in%20address" className="text-ink decoration-ink/30 hover:decoration-ink underline underline-offset-4">
+            Wrong address? Email us
+          </a>
+        </p>
+      )}
+      <ButtonLink href={`/portal/sign-in?site=${business.slug}`} icon={<ArrowRight size={20} weight="bold" aria-hidden="true" />}>
+        Open my portal
+      </ButtonLink>
+    </div>
+  );
+}
+
+function SignedUp({ business, verified }: { business: Business; verified: boolean }) {
+  return (
+    <>
+      <div className="flex flex-col gap-6">
+        <PaintedHeadline as="h1" headline={SIGNED_UP} style={{ fontSize: "clamp(3.5rem, 10vw, 8rem)" }} />
+        <p className="text-ink-soft max-w-[40ch] text-xl leading-relaxed text-pretty">
+          Thank you for choosing us for <span className="text-ink font-semibold">{business.businessName}</span>. A welcome email is on its way. We&rsquo;ll follow up within a business day
+          about anything you&rsquo;d like changed.
+        </p>
+        <PortalAccess business={business} verified={verified} />
+      </div>
+      <section className="flex flex-col gap-10" aria-labelledby="next">
+        <SectionHeading id="next">What happens next</SectionHeading>
+        <SignUpSteps steps={afterSignUp({ domain: launchDomainOf(business), freeAddress: freeLaunchAddress(business) })} current={0} />
+      </section>
+    </>
+  );
+}
 
 /** Stripe sends the owner here after checkout. The payment is recorded now rather than at the next half-hourly sync. */
 export default async function SignedUpPage({ params, searchParams }: Props) {
@@ -21,22 +63,16 @@ export default async function SignedUpPage({ params, searchParams }: Props) {
   const business = await businessByLinkCode(code);
   if (!business) notFound();
   const status = await finishWelcomeCheckout(sessionId, business);
-  if (status !== "complete" && !business.paidAt) redirect(`/welcome/${code}#checkout`);
+  const verified = status === "complete";
+  const signedUp = verified || Boolean(business.paidAt);
+  if (!signedUp && status !== "unknown") redirect(`/welcome/${code}#checkout`);
+  // Read again after a verified checkout: recording it is what saves the email they paid with.
+  const current = verified ? ((await businessByLinkCode(code)) ?? business) : business;
   return (
     <>
       <SiteNav page="welcome" />
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-16 px-4 pt-32 pb-[16vh] sm:px-8">
-        <div className="flex flex-col gap-6">
-          <PaintedHeadline as="h1" headline={SIGNED_UP} style={{ fontSize: "clamp(3.5rem, 10vw, 8rem)" }} />
-          <p className="text-ink-soft max-w-[40ch] text-xl leading-relaxed text-pretty">
-            Thank you for choosing us for <span className="text-ink font-semibold">{business.businessName}</span>. A welcome email is on its way. We&rsquo;ll follow up within a business
-            day about anything you&rsquo;d like changed.
-          </p>
-        </div>
-        <section className="flex flex-col gap-10" aria-labelledby="next">
-          <SectionHeading id="next">What happens next</SectionHeading>
-          <SignUpSteps steps={afterSignUp({ domain: launchDomainOf(business), freeAddress: freeLaunchAddress(business) })} current={0} />
-        </section>
+        {signedUp ? <SignedUp business={current} verified={verified} /> : <ConfirmingPayment checkAgainHref={`/welcome/${code}/done?session_id=${encodeURIComponent(sessionId)}`} />}
       </main>
       <SiteFooter />
     </>

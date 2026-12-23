@@ -17,7 +17,7 @@ function goingLive({ domain, freeAddress }: LaunchAddress): string {
 /** In the order onboarding runs: the portal opens at payment, then changes, then the launch at their domain. */
 export function afterSignUp(address: LaunchAddress): Step[] {
   return [
-    { title: "Sign in to your portal", detail: "We'll email you a link right away. Your portal shows each step to putting your website live and what we need from you." },
+    { title: "Sign in to your portal", detail: "We'll email you a welcome note with a link to your portal. Sign in with the email you paid with." },
     { title: "Tell us what to change", detail: "Let us know anything you'd like changed on the website. We'll get right to work on it!" },
     { title: "Your website goes live", detail: goingLive(address) },
   ];

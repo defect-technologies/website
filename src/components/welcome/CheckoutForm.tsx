@@ -3,7 +3,7 @@
 import { CircleNotch, Lock } from "@phosphor-icons/react";
 import { PaymentElement, useCheckoutElements, type StripeCheckoutElementsValue } from "@stripe/react-stripe-js/checkout";
 import { useState, type FormEvent } from "react";
-import { acceptTermsAction } from "@/app/welcome/[code]/actions";
+import { acceptTermsAction, recordEarlierPaymentAction } from "@/app/welcome/[code]/actions";
 import { Button } from "../Button";
 import { TextField } from "../admin/fields";
 import { Card, Notice } from "../admin/ui";
@@ -36,11 +36,13 @@ export function CheckoutLoading() {
   );
 }
 
-export default function CheckoutForm({ code, suggestedEmail }: { code: string; suggestedEmail: string }) {
+type FormProps = { code: string; suggestedEmail: string; onAlreadyPaid: () => void };
+
+export default function CheckoutForm(props: FormProps) {
   const result = useCheckoutElements();
   if (result.type === "loading") return <CheckoutLoading />;
   if (result.type === "error") return <CheckoutFailed />;
-  return <PaymentForm checkout={result.checkout} code={code} suggestedEmail={suggestedEmail} />;
+  return <PaymentForm checkout={result.checkout} {...props} />;
 }
 
 type Checkout = StripeCheckoutElementsValue;
@@ -63,7 +65,7 @@ async function pay(checkout: Checkout, code: string, email: string): Promise<str
   return paid.error.code === "paymentFailed" ? "" : paid.error.message;
 }
 
-function PaymentForm({ checkout, code, suggestedEmail }: { checkout: Checkout; code: string; suggestedEmail: string }) {
+function PaymentForm({ checkout, code, suggestedEmail, onAlreadyPaid }: FormProps & { checkout: Checkout }) {
   const [email, setEmail] = useState(suggestedEmail);
   const [paying, setPaying] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -75,7 +77,12 @@ function PaymentForm({ checkout, code, suggestedEmail }: { checkout: Checkout; c
     if (!event.currentTarget.reportValidity()) return;
     setPaying(true);
     setProblem(null);
-    const failure = await pay(checkout, code, email.trim()).catch(() => "The payment didn't go through. Check your connection and try again.");
+    const attempt = async () => {
+      if (!(await recordEarlierPaymentAction(code))) return pay(checkout, code, email.trim());
+      onAlreadyPaid();
+      return null;
+    };
+    const failure = await attempt().catch(() => "The payment didn't go through. Check your connection and try again.");
     if (failure !== null) {
       setProblem(failure || null);
       setPaying(false);

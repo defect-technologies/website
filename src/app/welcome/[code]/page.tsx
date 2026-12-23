@@ -5,14 +5,16 @@ import { notFound } from "next/navigation";
 import { buttonClasses, ButtonLink } from "@/components/Button";
 import PaintedHeadline from "@/components/PaintedHeadline";
 import SiteFooter from "@/components/SiteFooter";
+import SellerDetails from "@/components/SellerDetails";
 import SiteNav from "@/components/SiteNav";
-import { Card, Notice } from "@/components/admin/ui";
+import { Notice } from "@/components/admin/ui";
 import { IncludedList, QuestionList } from "@/components/welcome/PlanDetails";
 import PlanCheckout from "@/components/welcome/PlanCheckout";
 import SectionHeading from "@/components/welcome/SectionHeading";
 import SignUpSteps from "@/components/welcome/SignUpSteps";
 import SitePreviewFrame from "@/components/welcome/SitePreviewFrame";
 import PreviewRebuilding from "@/components/welcome/PreviewRebuilding";
+import SignedUpCard from "@/components/welcome/SignedUpCard";
 import WelcomeVideo from "@/components/welcome/WelcomeVideo";
 import { WELCOME } from "@/content/headlines";
 import { afterSignUp, WELCOME_VIDEO } from "@/content/welcome";
@@ -76,14 +78,7 @@ function PriceSummary({ price }: { price: number }) {
 
 function CheckoutArea({ business, code }: { business: Business; code: string }) {
   const publishableKey = env.stripePublishableKey();
-  if (business.paidAt) {
-    return (
-      <Card className="flex flex-col gap-3 p-6 sm:p-8">
-        <p className="text-ink text-xl font-semibold">You&rsquo;ve signed up.</p>
-        <p className="text-ink-soft text-lg text-pretty">We&rsquo;ll email you within a business day about anything you&rsquo;d like changed. If you have questions before then, write to hello@defect.tech.</p>
-      </Card>
-    );
-  }
+  if (business.paidAt) return <SignedUpCard />;
   if (!publishableKey) {
     return (
       <Notice tone="warn">
@@ -128,6 +123,7 @@ export default async function WelcomePage({ params }: Props) {
             <div className="flex flex-col gap-8 lg:sticky lg:top-24">
               <SectionHeading id="start">Start your plan</SectionHeading>
               <PriceSummary price={price} />
+              <SellerDetails />
               <p className="text-ink-soft text-lg text-pretty">
                 Have a question first? Reply to our email or write to{" "}
                 <a href="mailto:hello@defect.tech" className="text-ink decoration-ink/30 hover:decoration-ink underline underline-offset-4">

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { pageAddress } from "@/lib/seo";
 import Link from "next/link";
+import SellerDetails from "@/components/SellerDetails";
 import LegalPage, { Conspicuous, Items, Term, type LegalSection } from "@/components/legal/LegalPage";
 
 export const metadata: Metadata = {
@@ -807,7 +808,12 @@ const SECTIONS: LegalSection[] = [
   {
     id: "contact",
     title: "Contact",
-    body: <p>Questions about these Terms may be sent to Defect Technologies at {EMAIL}.</p>,
+    body: (
+      <>
+        <p>Questions about these Terms may be sent to Defect Technologies at {EMAIL}.</p>
+        <SellerDetails />
+      </>
+    ),
   },
 ];
 
