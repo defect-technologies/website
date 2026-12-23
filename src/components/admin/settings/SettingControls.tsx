@@ -106,11 +106,18 @@ type TextProps = { name: SettingName; label: ReactNode; value: string; rows?: nu
 export function SettingText({ name, label, value, rows = 1, placeholder, inputMode = "text" }: TextProps) {
   const id = useId();
   const { pending, result, save } = useSetting(name);
-  const [text, setText] = useKeptDraft(`setting:${name}`, value);
+  const { value: text, setValue: setText, markSent } = useKeptDraft(`setting:${name}`, value);
   // The server may tidy a text into what was already stored, so what was last sent counts as saved too.
   const [sent, setSent] = useState<string | null>(null);
   const changed = text.trim() !== value.trim() && text !== sent;
-  const commit = () => save(text, { saved: () => setSent(text) });
+  const commit = () => {
+    markSent();
+    save(text, { saved: () => setSent(text) });
+  };
+  const edit = (next: string) => {
+    setSent(null);
+    setText(next);
+  };
   const shared = { id, value: text, placeholder, className: `${controlClass} ${rows > 1 ? "resize-y leading-relaxed" : ""}` };
   return (
     <div className="flex flex-col gap-1.5 py-2">
@@ -121,9 +128,9 @@ export function SettingText({ name, label, value, rows = 1, placeholder, inputMo
         <Saved pending={pending} result={result} />
       </div>
       {rows > 1 ? (
-        <textarea {...shared} rows={rows} onChange={(event) => setText(event.target.value)} />
+        <textarea {...shared} rows={rows} onChange={(event) => edit(event.target.value)} />
       ) : (
-        <input {...shared} type="text" inputMode={inputMode} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => event.key === "Enter" && changed && (event.preventDefault(), commit())} />
+        <input {...shared} type="text" inputMode={inputMode} onChange={(event) => edit(event.target.value)} onKeyDown={(event) => event.key === "Enter" && changed && (event.preventDefault(), commit())} />
       )}
       {changed && (
         <Button size="sm" variant="solid" className="w-fit" onClick={commit} disabled={pending}>

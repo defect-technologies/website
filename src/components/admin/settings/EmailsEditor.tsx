@@ -124,10 +124,10 @@ type Field = keyof ReturnType<typeof storedEmails>;
 /** The form's values, kept until they are saved. Spaces at either end are not a change, because saving drops them. */
 function useEmailDraft(settings: OutreachSettings) {
   const stored = storedEmails(settings);
-  const [draft, setDraft, , discard] = useKeptDraft("emails", stored);
+  const { value: draft, setValue: setDraft, markSent, discard } = useKeptDraft("emails", stored);
   const set = (field: Field) => (next: string) => setDraft({ ...draft, [field]: next });
   const changed = (Object.keys(stored) as Field[]).some((field) => draft[field].trim() !== stored[field].trim());
-  return { draft, set, changed, discard };
+  return { draft, set, changed, markSent, discard };
 }
 
 function Unsaved({ onDiscard }: { onDiscard: () => void }) {
@@ -150,7 +150,7 @@ type Props = { settings: OutreachSettings; sample: TemplateValues; sampleName: s
 export default function EmailsEditor({ settings, sample, sampleName }: Props) {
   const [state, action] = useFormAction(saveEmailsAction, { ok: false, message: "" } as SettingResult, () => ({ ok: false, message: NOTHING_SAVED }));
   const [which, setWhich] = useState<Which>("first");
-  const { draft, set, changed, discard } = useEmailDraft(settings);
+  const { draft, set, changed, markSent, discard } = useEmailDraft(settings);
   const { subject, firstEmail, followUp, requestSubject, requestEmail, senderName, mailingAddress: address } = draft;
   const values = { ...sample, sender: senderName, address: address || "{address}" };
 
@@ -161,7 +161,7 @@ export default function EmailsEditor({ settings, sample, sampleName }: Props) {
   }[which];
 
   return (
-    <form action={action} className="flex max-w-2xl flex-col gap-5">
+    <form action={action} onSubmit={markSent} className="flex max-w-2xl flex-col gap-5">
       {/* Every email is saved together, so the two that don't show still go with the form. */}
       <input type="hidden" name="subject" value={subject} />
       <input type="hidden" name="firstEmail" value={firstEmail} />
