@@ -9,8 +9,8 @@ import { describe, it, mock } from "node:test";
 mock.module("server-only", {});
 const { replyPlan } = await import("./route");
 
-const cold = { id: "cold", email: "boris@send.example" };
-const hello = { id: "hello", email: "hello@defect.tech" };
+const cold = { id: "cold", email: "boris@send.example", isSender: true };
+const hello = { id: "hello", email: "hello@defect.tech", isSender: false };
 const mailboxes = [cold, hello];
 const prospect = { stage: "replied" as const, paidAt: null, source: "search", email: "owner@shop.example", mailboxId: "cold", threadId: "first-thread" };
 const inbound = (mailboxId: string, toAddress: string) => ({
@@ -46,6 +46,13 @@ describe("replyPlan", () => {
 
   it("never picks another inbox when the lead's is gone", () => {
     assert.equal(replyPlan({ ...prospect, mailboxId: "gone" }, [], mailboxes).mailbox, null);
+  });
+
+  it("writes to a prospect we never emailed from the cold sender", () => {
+    const plan = replyPlan({ ...prospect, stage: "new", mailboxId: null, threadId: null }, [], mailboxes);
+    assert.equal(plan.mailbox, cold);
+    assert.equal(plan.threadId, null);
+    assert.equal(plan.to, "owner@shop.example");
   });
 
   it("answers the person, not the auto-reply that came after", () => {

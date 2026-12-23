@@ -1,4 +1,5 @@
 import "server-only";
+import { coldSenderFor } from "@/lib/coldSender";
 import { STUDIO_INBOX } from "@/lib/senders";
 import { isClient, type Stage } from "@/lib/stages";
 import { theirLatest } from "@/lib/theirLatest";
@@ -6,7 +7,7 @@ import type { Mailbox, Message } from "../db/schema";
 
 export type RoutedLead = { stage: Stage; paidAt: Date | null; source: string; email: string; mailboxId: string | null; threadId: string | null };
 type Answered = Pick<Message, "direction" | "kind" | "fromAddress" | "toAddress" | "mailboxId" | "threadId" | "headerMessageId">;
-type Inbox = Pick<Mailbox, "id" | "email">;
+type Inbox = Pick<Mailbox, "id" | "email" | "isSender">;
 
 /** The message a reply answers: the last one they wrote, or else our own last one. */
 export function answeredMessage<M extends Answered>(thread: M[]): M | null {
@@ -30,6 +31,7 @@ function receivingInbox<M extends Inbox>(message: Answered, mailboxes: M[]): M |
 function answeringInbox<M extends Inbox>(lead: RoutedLead, message: Answered | null, mailboxes: M[]): M | null {
   if (answersAsStudio(lead)) return mailboxes.find((mailbox) => mailbox.email.toLowerCase() === STUDIO_INBOX) ?? null;
   const byId = (id: string | null | undefined) => mailboxes.find((mailbox) => mailbox.id === id);
+  if (!message && !lead.mailboxId) return coldSenderFor(mailboxes).mailbox ?? null;
   const received = message ? (receivingInbox(message, mailboxes) ?? byId(message.mailboxId)) : undefined;
   return received ?? byId(lead.mailboxId) ?? null;
 }
@@ -40,7 +42,7 @@ function threadIn(mailbox: Inbox | null, lead: RoutedLead, message: Answered | n
   return holder.mailboxId === (mailbox?.id ?? null) ? holder.threadId : null;
 }
 
-/** Which inbox a reply goes from, and how it joins their thread. It never falls back to some other inbox. */
+/** Which inbox a reply goes from, and how it joins their thread. A conversation never moves to some other inbox. */
 export function answerRoute<M extends Inbox>(lead: RoutedLead, message: Answered | null, mailboxes: M[]) {
   const mailbox = answeringInbox(lead, message, mailboxes);
   return {

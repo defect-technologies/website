@@ -111,7 +111,7 @@ export function buildRawMessage(email: OutgoingEmail): string {
 
 /** The address inside `"Name" <a@b.com>`, lowercased. */
 export function addressOf(header: string): string {
-  const bracketed = header.match(/<([^>]+)>/);
+  const bracketed = header.match(/<([^<>]+)>/);
   return (bracketed ? bracketed[1] : header).trim().toLowerCase();
 }
 

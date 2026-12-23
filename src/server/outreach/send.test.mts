@@ -45,6 +45,7 @@ const database = drizzle(pglite, { schema });
 const { releaseUnsent, sendOutreach, skipLead, unskipLead } = await import("./send");
 const { sentToday } = await import("./queue");
 const { SendOutcomeUnknown } = await import("../mail/gmail");
+const { askFounder } = await import("../mail/founderCards");
 const { saveOutreachSettings } = await import("../settings");
 const { DEFAULT_SETTINGS } = await import("@/lib/emailTemplate");
 
@@ -277,6 +278,20 @@ describe("a send Gmail never confirmed", () => {
     await database.update(businesses).set({ firstSentAt: new Date(Date.now() - 10 * 60_000) });
     await releaseUnsent(businessId, founder);
     assert.equal((await savedBusiness()).firstSentAt, null);
+  });
+});
+
+describe("releasing an unconfirmed send", () => {
+  it("leaves another email problem's card open", async () => {
+    deliverImpl = async () => {
+      throw new SendOutcomeUnknown("Gmail did not answer.");
+    };
+    await sendOutreach("first", businessId, founder);
+    await askFounder({ id: businessId, businessName: "Sunrise Bakery" }, { headline: "An email to Sunrise Bakery bounced", ask: "Fix it.", details: "x", topic: "email-quality", urgent: false });
+    await database.update(businesses).set({ firstSentAt: new Date(Date.now() - 10 * 60_000) });
+    await releaseUnsent(businessId, founder);
+    const open = (await database.select().from(schema.flags)).filter((card) => card.status === "open");
+    assert.deepEqual(open.map((card) => card.headline), ["An email to Sunrise Bakery bounced"]);
   });
 });
 

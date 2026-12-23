@@ -18,15 +18,48 @@ function entity(match: string, name: string): string {
   return code <= 0x10ffff ? String.fromCodePoint(code) : match;
 }
 
+/** Far more than a written message needs. */
+const LONGEST_HTML = 1_000_000;
+
+/**
+ * Removes each stretch from an opening mark to the first closing mark after it. A mark that never closes is searched
+ * for only once, so broken HTML takes no longer to read than good HTML.
+ */
+function withoutSections(html: string, opening: RegExp, closingOf: (name: string) => RegExp): string {
+  const unclosed = new Set<string>();
+  let kept = "";
+  let from = 0;
+  for (const { 0: mark, 1: name = "", index } of html.matchAll(opening)) {
+    if (index < from || unclosed.has(name.toLowerCase())) continue;
+    const closing = closingOf(name);
+    closing.lastIndex = index + mark.length;
+    if (!closing.test(html)) {
+      unclosed.add(name.toLowerCase());
+      continue;
+    }
+    kept += html.slice(from, index);
+    from = closing.lastIndex;
+  }
+  return kept + html.slice(from);
+}
+
+function withoutHiddenParts(html: string): string {
+  const uncommented = withoutSections(html, /<!--/g, () => /-->/g);
+  return withoutSections(uncommented, /<(style|script|head)\b/gi, (name) => new RegExp(`</${name}>`, "gi"));
+}
+
+/** Three or more line breaks, with only space between them, become one empty line. */
+function oneEmptyLineAtMost(run: string): string {
+  return run.split("\n").length > 3 ? `\n\n${run.slice(run.lastIndexOf("\n") + 1)}` : run;
+}
+
 function htmlToText(html: string): string {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, "")
+  return withoutHiddenParts(html.slice(0, LONGEST_HTML))
     .replace(/<br\s*\/?>|<\/(p|div|li|tr|h[1-6])>/gi, "\n")
     .replace(/<\/td>/gi, " ")
-    .replace(/<[^>]+>/g, "")
+    .replace(/<[^<>]+>/g, "")
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, entity)
-    .replace(/\n\s*\n(\s*\n)+/g, "\n\n")
+    .replace(/\n\s*/g, oneEmptyLineAtMost)
     .trim();
 }
 

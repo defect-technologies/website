@@ -101,7 +101,7 @@ async function refusal(business: Business, plan: Plan): Promise<string | null> {
   if (business.stage === "opted_out") return "They opted out. Nothing more can be sent to them.";
   if (!isClient(business) && isBlocked(await blockedContacts(), { email: plan.to })) return `${plan.to} opted out, so it can't be emailed.`;
   if (business.bouncedEmail && plan.to.toLowerCase() === business.bouncedEmail) return "That address bounced. Change the email address first.";
-  if (!plan.mailbox && !devShortcutsEnabled) return "The inbox that holds this conversation isn't connected. Connect it in Settings > Connections.";
+  if (!plan.mailbox && !devShortcutsEnabled) return "The inbox this email has to go from isn't connected. Check Settings > Connections.";
   return null;
 }
 

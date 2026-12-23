@@ -55,12 +55,6 @@ async function alreadyWelcomed(business: Business) {
   return Boolean(sent);
 }
 
-/**
- * Sent once, right after Stripe reports the checkout, and never again for a business that has the email on record.
- * It always comes from the studio inbox, where the Onboarding bot follows up. A failure is thrown to the payment's
- * follow-ups, which flag it for the founders, and the next sync tries again.
- */
-
 type Welcome = { to: string; body: string; gmailId: string | null; threadId: string | null; headerMessageId: string; fromAddress: string; mailboxId: string | null; sentBy: string };
 
 async function saveWelcome(business: Business, { to, ...sent }: Welcome) {

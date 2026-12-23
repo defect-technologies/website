@@ -196,7 +196,31 @@ export type MailBatch = {
   emails: IncomingEmail[];
   /** Set when older mail is still unread: the next run starts here instead of at the time of this run. */
   resumeFrom: Date | null;
+  /** A message Gmail would not hand over. The next run starts before it. */
+  problem?: string;
 };
+
+type Read = { email: IncomingEmail; problem?: never } | { email?: never; problem: string };
+
+/** One message that can't be read doesn't hold up the others. A refused sign-in fails them all, so it is not caught. */
+async function readMessage(mailbox: Mailbox, id: string): Promise<Read> {
+  try {
+    const message = await fillLargeBodies(mailbox, await gmail<GmailMessage>(mailbox, `/messages/${id}?format=full`));
+    return { email: toIncoming(message) };
+  } catch (error) {
+    if (error instanceof MailboxNeedsReconnect) throw error;
+    console.error("[mail] reading a message", error);
+    return { problem: `Could not read an email: ${(error as Error).message}` };
+  }
+}
+
+/** Where the next run reads from: before the first unread message, or after this batch when more is waiting. */
+function resumePoint(read: Read[], since: Date, hasMore: boolean): Date | null {
+  const failedAt = read.findIndex((result) => result.problem !== undefined);
+  if (failedAt === -1 && !hasMore) return null;
+  const lastRead = read.slice(0, failedAt === -1 ? read.length : failedAt).at(-1)?.email;
+  return lastRead ? new Date(lastRead.at.getTime() - 1000) : since;
+}
 
 /** Mail in one folder dated after `since`, oldest first, at most one run's worth. */
 export async function mailSince(mailbox: Mailbox, folder: Folder, since: Date): Promise<MailBatch> {
@@ -204,9 +228,8 @@ export async function mailSince(mailbox: Mailbox, folder: Folder, since: Date): 
   const search = `${encodeURIComponent(`${query} after:${Math.floor(since.getTime() / 1000)}`)}${parameters}`;
   const oldestFirst = (await listMessageIds(mailbox, search)).reverse();
   const batch = oldestFirst.slice(0, MESSAGES_READ_PER_RUN);
-  const full = await mapWithLimit(batch, READ_CONCURRENCY, async (id) => fillLargeBodies(mailbox, await gmail<GmailMessage>(mailbox, `/messages/${id}?format=full`)));
-  const emails = full.map(toIncoming).sort((a, b) => a.at.getTime() - b.at.getTime());
-  const newest = emails[emails.length - 1];
-  const resumeFrom = oldestFirst.length > batch.length && newest ? new Date(newest.at.getTime() - 1000) : null;
-  return { emails, resumeFrom };
+  const read = await mapWithLimit(batch, READ_CONCURRENCY, (id) => readMessage(mailbox, id));
+  const emails = read.flatMap((result) => result.email ?? []).sort((a, b) => a.at.getTime() - b.at.getTime());
+  const resumeFrom = resumePoint(read, since, oldestFirst.length > batch.length);
+  return { emails, resumeFrom, problem: read.find((result) => result.problem)?.problem };
 }

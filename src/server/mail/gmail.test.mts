@@ -104,6 +104,18 @@ describe("mailSince", () => {
     assert.ok(resumeFrom.getTime() > emails[0].at.getTime());
   });
 
+  it("reads the others when one message cannot be read, and starts again before that one", async () => {
+    stubGmail((url) => {
+      if (url.pathname.endsWith("/messages")) return json({ messages: [{ id: "c" }, { id: "b" }, { id: "a" }] });
+      const id = url.pathname.split("/").pop() as string;
+      return id === "b" ? json({}, 400) : json(fullMessage(id, { a: 30, c: 10 }[id] ?? 0));
+    });
+    const { emails, resumeFrom, problem } = await mailSince(mailbox, "received", new Date(0));
+    assert.deepEqual(emails.map((email) => email.gmailId), ["a", "c"]);
+    assert.equal(resumeFrom?.getTime(), emails[0].at.getTime() - 1000);
+    assert.match(problem ?? "", /Could not read an email/);
+  });
+
   it("gives every read a timeout", async () => {
     stubGmail(() => json({ messages: [] }));
     await mailSince(mailbox, "received", new Date(0));

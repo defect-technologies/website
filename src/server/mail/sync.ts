@@ -10,6 +10,7 @@ import { businesses, mailboxes, messages, settings, type Mailbox, type Message }
 import { recordUnmatchedEmail } from "../inbound/requests";
 import { advanceStage, updateBusiness } from "../leads/businesses";
 import { leadsByDomain } from "../leads/contactKeys";
+import { unconfirmedSendHeadline } from "./founderCards";
 import { mailSince, MailboxNeedsReconnect, type IncomingEmail } from "./gmail";
 import { domainOf } from "./mime";
 import { connectedMailboxes } from "./outbox";
@@ -124,7 +125,7 @@ const confirmsSend = (business: Lead, email: IncomingEmail) => business.stage ==
 async function completeSend(mailbox: Mailbox, email: IncomingEmail, business: Lead) {
   await updateBusiness(business.id, { threadId: email.threadId, firstMessageHeaderId: email.headerMessageId, mailboxId: mailbox.id });
   await advanceStage(business.id, "sent");
-  await closeFlagsOn(business.id, ["email-quality"], "Closed itself: the email is in Sent.", "mail sync");
+  await closeFlagsOn(business.id, ["email-quality"], "Closed itself: the email is in Sent.", "mail sync", unconfirmedSendHeadline(business));
 }
 
 async function noteSent(business: Lead, email: IncomingEmail) {
@@ -175,7 +176,8 @@ async function syncFolder(folder: "received" | "sent", reading: Reading): Promis
   const startedAt = new Date();
   const cursor = mailbox[column] ?? new Date(startedAt.getTime() - FIRST_SYNC_WINDOW);
   const batch = await mailSince(mailbox, folder, new Date(cursor.getTime() - OVERLAP_MS));
-  const { stored, problems, resumeAt } = await handleAll(batch.emails, (email) => handle(reading, email));
+  const { stored, problems: unsaved, resumeAt } = await handleAll(batch.emails, (email) => handle(reading, email));
+  const problems = [...(batch.problem ? [batch.problem] : []), ...unsaved];
   const lastError = problems[0] ?? "";
   const clearsError = folder === "received" || lastError;
   await (await db())

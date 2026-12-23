@@ -8,7 +8,7 @@ import { businesses, messages, type Business, type Mailbox } from "../db/schema"
 import { advanceStage, blockedContacts, businessById, updateBusiness } from "../leads/businesses";
 import { isBlocked } from "../leads/contactKeys";
 import { checkLeadPreview, PREVIEW_CHECKER } from "../leads/previewLiveness";
-import { askFounder, cardName } from "../mail/founderCards";
+import { askFounder, unconfirmedSendHeadline } from "../mail/founderCards";
 import { SendOutcomeUnknown } from "../mail/gmail";
 import { coldMailboxes, deliver, deliverCold } from "../mail/outbox";
 import type { OutgoingEmail } from "../mail/mime";
@@ -187,7 +187,7 @@ const CHECK_SENT: Record<EmailKind, string> = {
 
 /** Tells the founders, and never hides the send's own error behind a card that could not be raised. */
 async function askWhetherItWentOut(kind: EmailKind, { business }: Prepared, error: Error) {
-  await askFounder(business, { headline: `Did the email to ${cardName(business)} go out?`, ask: CHECK_SENT[kind], details: error.message, topic: "email-quality" }).catch((flagError) =>
+  await askFounder(business, { headline: unconfirmedSendHeadline(business), ask: CHECK_SENT[kind], details: error.message, topic: "email-quality" }).catch((flagError) =>
     console.error("[send] card after an unconfirmed send", flagError),
   );
 }
@@ -264,6 +264,6 @@ export async function releaseUnsent(id: string, founder: Founder) {
   const business = await businessById(id);
   if (!business || !isUnconfirmedSend(business)) return;
   await release("first", id);
-  await closeFlagsOn(id, ["email-quality"], "Closed itself: the email was not sent, so it can go again.", founder.email);
+  await closeFlagsOn(id, ["email-quality"], "Closed itself: the email was not sent, so it can go again.", founder.email, unconfirmedSendHeadline(business));
   await record(founder.email, "said an unconfirmed email was not sent", { businessId: id });
 }

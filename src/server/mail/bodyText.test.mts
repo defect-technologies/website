@@ -24,6 +24,19 @@ describe("bodyText", () => {
     assert.equal(bodyText({ mimeType: "text/html", body: encoded(html) }), "Fish & chips\nWe're open");
   });
 
+  it("reads a large broken HTML message quickly", () => {
+    const broken = ["<", "<!--", "<style>", "<br ", "\n \t", "<a <b "].map((piece) => piece.repeat(200_000));
+    const started = performance.now();
+    for (const html of broken) bodyText({ mimeType: "text/html", body: encoded(`<p>Hello</p>${html}`) });
+    assert.ok(performance.now() - started < 3000);
+    assert.match(bodyText({ mimeType: "text/html", body: encoded(`<p>Hello</p>${broken[1]}`) }), /^Hello/);
+  });
+
+  it("leaves out what HTML hides and keeps one empty line between paragraphs", () => {
+    const html = "<!-- <p>no</p> --><SCRIPT>no()</script><div>One</div>\n\n\n\n<div>Two</div><!-- open";
+    assert.equal(bodyText({ mimeType: "text/html", body: encoded(html) }), "One\n\nTwo\n<!-- open");
+  });
+
   it("takes the plain alternative and leaves attached messages out", () => {
     const payload = {
       mimeType: "multipart/mixed",
