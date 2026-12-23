@@ -1,5 +1,4 @@
 import "server-only";
-import { SignJWT } from "jose";
 import { z } from "zod";
 import { env } from "../env";
 import type { BotKey, Business, PreviewJob } from "../db/schema";
@@ -8,6 +7,7 @@ import { connected } from "../integrations/domainRecords";
 import { record } from "../activity";
 import { activeJobFor, builtPreview, lastLaunch, latestJob, launchBlocker, previewBuiltBy, requestPreview } from "../runner/jobs";
 import { clientSite } from "../sites/clientSites";
+import { signSiteToken } from "../sites/siteKeys";
 import { actorOf, BotError } from "./http";
 import { ownedLead } from "./leads";
 import { ownerOf, requireOwnerApproval } from "./ownerApproval";
@@ -75,14 +75,8 @@ export async function buildAndLaunchState(lead: Business) {
 }
 
 async function editorCookie(lead: Business, actor: string): Promise<string> {
-  const secret = env.editorSecret();
-  if (!secret) throw new BotError(503, "EDITOR_SECRET isn't set on the admin, so live sites can't be edited yet.");
-  const token = await new SignJWT({ site: lead.slug, typ: SESSION_TYPE })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(actor)
-    .setIssuedAt()
-    .setExpirationTime(`${SESSION_SECONDS}s`)
-    .sign(new TextEncoder().encode(secret));
+  const token = await signSiteToken({ slug: lead.slug, type: SESSION_TYPE, subject: actor, lifetime: `${SESSION_SECONDS}s` });
+  if (!token) throw new BotError(503, "There is no editor key for this site on the admin, so it can't be edited yet.");
   return `${SESSION_COOKIE}=${token}`;
 }
 
@@ -149,18 +143,12 @@ export async function changeContent(key: BotKey, id: string, body: z.infer<typeo
 export async function reviewLink(key: BotKey, id: string) {
   requireBot(key, ["client_care"], "send review links");
   const lead = await ownedLead(key, id);
-  const secret = env.editorSecret();
-  if (!secret) throw new BotError(503, "EDITOR_SECRET isn't set on the admin, so review links can't be made yet.");
   const owner = await ownerOf(lead);
   if (!owner) throw new BotError(409, "This client has no owner email on file, so a review link can't name who approves. Flag it for a founder.");
   if (!(await clientSite(lead.slug))) throw new BotError(409, "This client has no site on file. Flag it for a founder.");
   if (!lead.siteUrl) await launchedUrl(lead);
-  const token = await new SignJWT({ site: lead.slug, typ: REVIEW_TYPE })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(owner)
-    .setIssuedAt()
-    .setExpirationTime(`${REVIEW_DAYS}d`)
-    .sign(new TextEncoder().encode(secret));
+  const token = await signSiteToken({ slug: lead.slug, type: REVIEW_TYPE, subject: owner, lifetime: `${REVIEW_DAYS}d` });
+  if (!token) throw new BotError(503, "There is no editor key for this site on the admin, so review links can't be made yet.");
   const url = new URL(`/review/${lead.slug}`, env.siteUrl());
   url.searchParams.set("token", token);
   return { url: url.toString(), expiresInDays: REVIEW_DAYS };

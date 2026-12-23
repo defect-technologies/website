@@ -12,6 +12,7 @@ import type { BotKey, BrandFile, Business, PreviewJob } from "../db/schema";
 import { env } from "../env";
 import { launchHostOf } from "../integrations/domain";
 import { saveLaunchedSite } from "../sites/clientSites";
+import { siteSecret } from "../sites/siteKeys";
 import { prepareDomain } from "../sites/domainCare";
 import { closeFlagsOn, raiseFlag } from "../bots/flags";
 import { BotError } from "../bots/http";
@@ -83,13 +84,13 @@ function kindsAllowed(search: URLSearchParams, noBuilds: string | null): JobKind
 type Asker = { runnerName: string; kit: string; search: URLSearchParams };
 
 /**
- * A launch carries the editor secret the live site signs owner sessions with, so the runner
+ * A launch carries this one site's editor key, which the live site signs owner sessions with, so the runner
  * needn't store it. It stays in the runner's memory for that one launch.
  */
 function launchPayload(job: PreviewJob, lead: Business) {
   if (job.kind !== "launch") return {};
-  const editorSecret = env.editorSecret();
-  if (!editorSecret) throw new BotError(503, "EDITOR_SECRET isn't set on the admin, so a site can't be launched yet.");
+  const editorSecret = siteSecret(lead.slug);
+  if (!editorSecret) throw new BotError(503, "There is no editor key for this site on the admin, so it can't be launched yet.");
   return { launch: { domain: launchHostOf(lead), editorSecret, previewUrl: approvedPreviewOf(job) || lead.previewUrl } };
 }
 

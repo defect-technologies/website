@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { PhotoRequest, describePhoto, photoWriterSession } from "@/server/sites/photoWriter";
 
-/** A client site's editor asks here, signed with EDITOR_SECRET, for text written from one photo. */
+/** A client site's editor asks here, signed with its own key, for text written from one photo. */
 export async function POST(request: NextRequest) {
   const session = await photoWriterSession(request.headers.get("authorization"));
   if (!session) return NextResponse.json({ ok: false, message: "Your sign-in has expired. Reload the editor and try again." }, { status: 401 });
