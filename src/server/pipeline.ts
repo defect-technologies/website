@@ -10,6 +10,7 @@ import { db } from "./db/client";
 import { businesses, designBoards, previewJobs, previewReviews, type Business, type PreviewJob } from "./db/schema";
 import { choiceBuildFailed } from "./boards/store";
 import type { ThreadSummary } from "./mail/threads";
+import { sendsByItself } from "./outreach/autoSend";
 import { flagsOnce, queueOnce, runnerSettingsOnce, threadsOnce } from "./requestCache";
 import { newestFirst } from "./runner/jobs";
 import { runnerStatus } from "./runner/status";
@@ -217,7 +218,7 @@ async function readSources(): Promise<Sources & { all: Business[]; settings: Lad
     abandoned: new Set(runner.abandoned.map((job) => job.id)),
     blockers: new Map(unsent.map((item) => [item.business.id, item.blockers])),
     checkIns,
-    followUpsDue: new Set(queue.settings.autoSend ? [] : queue.followUps.map((item) => item.business.id)),
+    followUpsDue: new Set(queue.followUps.filter((item) => !sendsByItself(item, queue.settings.autoSend)).map((item) => item.business.id)),
     settings: { designBoards: settings.designBoards, autoSend: queue.settings.autoSend },
   };
 }

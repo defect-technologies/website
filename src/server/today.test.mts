@@ -30,3 +30,13 @@ test("with auto-send off, a due follow-up counts the same on Today and in Pipeli
   assert.equal(inPipeline.length, 1);
   assert.equal(inPipeline[0].place.cause, "emailed_follow_up_due");
 });
+
+test("with auto-send on, a due follow-up only a founder can send still shows in both", async () => {
+  await saveOutreachSettings({ ...DEFAULT_SETTINGS, mailingAddress: "1 Main St", autoSend: true }, "test");
+  await (await db()).update(businesses).set({ founderAnswers: true });
+
+  const inLane = await laneItems("emails");
+  const inPipeline = (await pipeline()).rows.filter((row) => row.place.cause === "emailed_follow_up_due");
+  assert.equal(inLane.length, 1);
+  assert.equal(inPipeline.length, 1);
+});
