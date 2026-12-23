@@ -15,6 +15,7 @@ let cancellations: { state: string };
 let bots: { stopped: string[]; recovered: string[] } | Error;
 let previews: { checked: number; gone: string[]; unreachable: number } | Error;
 let spotChecks: { checked: number; skipped: number } | Error;
+let leads: { added: number } | Error;
 let mailRuns = 0;
 let paymentRuns = 0;
 mock.module("@/server/mail/sync", {
@@ -67,6 +68,15 @@ mock.module("@/server/spotChecks", {
   },
 });
 
+mock.module("@/server/research", {
+  namedExports: {
+    topUpLeads: async () => {
+      if (leads instanceof Error) throw leads;
+      return leads;
+    },
+  },
+});
+
 const { GET } = await import("./route");
 const call = () => GET(new Request("https://defect.tech/api/cron/sync", { headers: { Authorization: "Bearer test-cron-secret" } }));
 
@@ -77,6 +87,7 @@ beforeEach(() => {
   bots = { stopped: [], recovered: [] };
   previews = { checked: 3, gone: [], unreachable: 0 };
   spotChecks = { checked: 2, skipped: 1 };
+  leads = { added: 0 };
   mailRuns = 0;
   paymentRuns = 0;
 });
@@ -90,7 +101,7 @@ describe("the sync cron status", () => {
     payments = { state: "error" };
     const response = await call();
     assert.equal(response.status, 500);
-    assert.deepEqual(await response.json(), { mail, payments, cancellations, bots, previews, spotChecks });
+    assert.deepEqual(await response.json(), { mail, payments, cancellations, bots, previews, spotChecks, leads });
     assert.equal(mailRuns, 1);
     assert.equal(paymentRuns, 1);
   });
@@ -126,6 +137,14 @@ describe("the sync cron status", () => {
     const response = await call();
     assert.equal(response.status, 500);
     assert.deepEqual((await response.json()).spotChecks, { error: "the database is asleep" });
+    assert.equal(mailRuns, 1);
+  });
+
+  it("is 500 when moving prospects into the leads fails, and the rest still ran", async () => {
+    leads = new Error("the database is asleep");
+    const response = await call();
+    assert.equal(response.status, 500);
+    assert.deepEqual((await response.json()).leads, { error: "the database is asleep" });
     assert.equal(mailRuns, 1);
   });
 
