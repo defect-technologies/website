@@ -10,7 +10,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-The app opens at [http://localhost:3000](http://localhost:3000). `.env.example` explains every setting. With `DATABASE_URL` empty, the app uses a local database in `.data/`.
+The app opens at [http://localhost:3000](http://localhost:3000). `.env.example` explains every setting. Set `SITE_URL=http://localhost:3000` in `.env.local`, so that local email links and redirects do not use the live address. With `DATABASE_URL` empty, the app uses a local database in `.data/`.
 
 To get into the admin without Google, set `AUTH_SECRET`, `ADMIN_EMAILS` and `ADMIN_DEV_SIGN_IN=1`, then choose "Sign in without Google". Mail then goes to a fake outbox.
 
