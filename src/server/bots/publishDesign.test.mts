@@ -37,7 +37,7 @@ after(async () => {
 });
 const { eq } = await import("drizzle-orm");
 const { db } = await import("../db/client");
-const { businesses, flags, previewJobs } = await import("../db/schema");
+const { businesses, flags, messages, previewJobs } = await import("../db/schema");
 const { publishChanges, readContent, reviewLink, buildAndLaunchState, PublishBody } = await import("./sites");
 const { checkBody } = await import("./reply");
 const { claimNext, reportDone } = await import("../runner/api");
@@ -73,6 +73,15 @@ async function showOwner(id: string, previewUrl: string) {
   await database.update(businesses).set({ previewUrl }).where(eq(businesses.id, id));
 }
 
+/** We emailed the owner about what waits, and they wrote back. */
+async function ownerAgrees(businessId: string) {
+  const shared = { businessId, body: "Looks good.", subject: "Your changes" };
+  await database.insert(messages).values([
+    { ...shared, direction: "out", kind: "reply", fromAddress: "hello@defect.tech", toAddress: "owner@acme.example", at: new Date(Date.now() + 1000) },
+    { ...shared, direction: "in", kind: "inbound", fromAddress: "owner@acme.example", toAddress: "hello@defect.tech", at: new Date(Date.now() + 2000) },
+  ]);
+}
+
 beforeEach(async () => {
   editorCalls = [];
   zone = {};
@@ -92,6 +101,8 @@ test("the approved preview is relaunched when the bot names it", async () => {
   await showOwner(lead.id, REBUILT);
   const reminded = await publishChanges(key, lead.id, {});
   assert.match(reminded.message, /new design is not live/);
+  await assert.rejects(publishChanges(key, lead.id, { approvedPreview: REBUILT }), { status: 409 });
+  await ownerAgrees(lead.id);
   const answer = await publishChanges(key, lead.id, { approvedPreview: REBUILT });
   assert.equal(answer.relaunching, true);
   assert.equal((await launchJobs(lead.id)).length, 1);

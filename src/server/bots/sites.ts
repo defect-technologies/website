@@ -5,10 +5,12 @@ import { env } from "../env";
 import type { BotKey, Business, PreviewJob } from "../db/schema";
 import { billingPortalLink } from "../integrations/stripe";
 import { connected } from "../integrations/domainRecords";
-import { activeJobFor, builtPreview, lastLaunch, latestJob, launchBlocker, requestPreview } from "../runner/jobs";
+import { record } from "../activity";
+import { activeJobFor, builtPreview, lastLaunch, latestJob, launchBlocker, previewBuiltBy, requestPreview } from "../runner/jobs";
 import { clientSite } from "../sites/clientSites";
 import { actorOf, BotError } from "./http";
 import { ownedLead } from "./leads";
+import { ownerOf, requireOwnerApproval } from "./ownerApproval";
 
 /** Matches site-kit's editor session cookie, so the admin edits a live site exactly as an owner would. */
 const SESSION_COOKIE = "defect_editor";
@@ -149,7 +151,7 @@ export async function reviewLink(key: BotKey, id: string) {
   const lead = await ownedLead(key, id);
   const secret = env.editorSecret();
   if (!secret) throw new BotError(503, "EDITOR_SECRET isn't set on the admin, so review links can't be made yet.");
-  const owner = lead.ownerEmail || lead.email;
+  const owner = await ownerOf(lead);
   if (!owner) throw new BotError(409, "This client has no owner email on file, so a review link can't name who approves. Flag it for a founder.");
   if (!(await clientSite(lead.slug))) throw new BotError(409, "This client has no site on file. Flag it for a founder.");
   if (!lead.siteUrl) await launchedUrl(lead);
@@ -163,6 +165,8 @@ export async function reviewLink(key: BotKey, id: string) {
   url.searchParams.set("token", token);
   return { url: url.toString(), expiresInDays: REVIEW_DAYS };
 }
+
+export { ownerOf };
 
 export const PublishBody = z.preprocess((value) => value ?? {}, z.object({ approvedPreview: z.url().optional() }));
 
@@ -194,14 +198,40 @@ async function waitingDesignHint(lead: Business): Promise<string> {
   return (await newDesignWaits(lead)) ? " A new design is not live. If their yes was about it, call publish again with approvedPreview." : "";
 }
 
-/** POST /leads/:id/publish: once the owner approves by email, puts our waiting changes live, and the new design when the bot names the preview they approved. The owner's own unpublished edits stay theirs. */
+/** When the preview the owner is being asked about finished building. */
+async function designBuiltAt(lead: Business): Promise<Date> {
+  return (await previewBuiltBy(lead.id, lead.previewUrl))?.finishedAt ?? lead.previewBuiltAt ?? new Date(0);
+}
+
+/** The newest thing waiting for the owner's answer, or null when nothing waits. */
+async function newestChange(lead: Business, proposals: ProposalView[], design: string | null): Promise<Date | null> {
+  const times = proposals.map((proposal) => new Date(proposal.updatedAt).getTime());
+  if (design) times.push((await designBuiltAt(lead)).getTime());
+  return times.length ? new Date(Math.max(...times)) : null;
+}
+
+async function successfulReply(key: BotKey, lead: Business, request: unknown): Promise<EditorReply> {
+  const reply = await callEditor(key, lead, request);
+  if (!reply.ok) throw new BotError(502, reply.message);
+  return reply;
+}
+
+/**
+ * POST /leads/:id/publish: once the owner answers our email about them, puts our waiting changes live, and the new
+ * design when the bot names the preview they approved. The owner's own unpublished edits stay theirs.
+ */
 export async function publishChanges(key: BotKey, id: string, { approvedPreview }: z.infer<typeof PublishBody>) {
   requireBot(key, ["client_care"], "publish changes");
   const lead = await ownedLead(key, id);
   const design = await designToPublish(lead, approvedPreview);
-  const reply = await callEditor(key, lead, { action: "applyProposal" });
-  if (!reply.ok) throw new BotError(502, reply.message);
-  if (!design) return { ok: true, message: `${reply.message}${approvedPreview ? "" : await waitingDesignHint(lead)}`, relaunching: false };
+  const hint = approvedPreview ? "" : await waitingDesignHint(lead);
+  const { proposals = [] } = await successfulReply(key, lead, { action: "read" });
+  const changedAt = await newestChange(lead, proposals, design);
+  if (!changedAt) return { ok: true, message: `Nothing was waiting for review.${hint}`, relaunching: false };
+  const approval = await requireOwnerApproval(lead, changedAt);
+  const reply = await successfulReply(key, lead, { action: "applyProposal" });
+  await record(actorOf(key), "published changes the owner approved", { businessId: lead.id, detail: `Their reply: "${approval.body.slice(0, 200)}"` });
+  if (!design) return { ok: true, message: `${reply.message}${hint}`, relaunching: false };
   await requestPreview(lead, actorOf(key), "Publish the design changes the owner approved.", "launch");
   return { ok: true, message: `${reply.message} The rebuilt design is going live: check launch.status.`, relaunching: true };
 }
