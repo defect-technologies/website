@@ -256,6 +256,17 @@ test("a cancelled client's first launch waits for them to resume, and a live one
   assert.equal(launchBlocker({ ...unlaunched, launchedAt: new Date() }), null);
 });
 
+test("a launch queued before the client cancelled is not claimed until they resume", async () => {
+  const paid = await builtLead();
+  await requestPreview(paid, "brendan@g.studio", "", "launch");
+  await database.update(businesses).set({ cancelledAt: new Date() }).where(eq(businesses.id, paid.id));
+  await updateRunnerSettings({ autoQueue: false }, "one@example.com");
+  const askForLaunch = () => claimNext({ name: "runner-1" } as never, new Request(`https://defect.tech/api/runner/next?runner=runner-order&kit=${KIT}&can=launch`));
+  assert.ok((await askForLaunch()) instanceof Response);
+  await database.update(businesses).set({ cancelledAt: null }).where(eq(businesses.id, paid.id));
+  assert.equal(((await askForLaunch()) as Claim).lead.id, paid.id);
+});
+
 test("only an address a finished build of this lead reported is its preview", async () => {
   const site = await builtLead();
   const alias = `https://${site.slug}.preview.defect.tech`;

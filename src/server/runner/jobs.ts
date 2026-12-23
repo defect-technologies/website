@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gte, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import type { LaunchRecord } from "@/lib/launchRecords";
 import { REDRAWN, REDRAWN_PREFIX, REPLACED, REVISE_PREFIX } from "@/lib/boards";
 import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, type JobKind, type PreviewJobStatus, SKIPPED_STEP } from "@/lib/previewJobs";
@@ -72,13 +72,13 @@ export async function lastLaunch(businessId: string): Promise<{ finishedAt: Date
   return job?.result ? { finishedAt: job.finishedAt, result: job.result as LaunchResult } : null;
 }
 
-/** Whether this address is a preview that a finished build of this lead reported. */
-export async function builtPreview(businessId: string, url: string): Promise<boolean> {
+/** Whether this address is a preview that a finished build of this lead reported, after `since` when given. */
+export async function builtPreview(businessId: string, url: string, since?: Date): Promise<boolean> {
   if (!url) return false;
   const [job] = await (await db())
     .select({ id: previewJobs.id })
     .from(previewJobs)
-    .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.status, "done"), eq(previewJobs.previewUrl, url)))
+    .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.status, "done"), eq(previewJobs.previewUrl, url), since && gt(previewJobs.finishedAt, since)))
     .limit(1);
   return Boolean(job);
 }
@@ -201,13 +201,16 @@ export async function runningJobExists(): Promise<boolean> {
   return Boolean(job);
 }
 
+/** A launch queued before the client cancelled waits until they resume. */
+const notCancelledBeforeLaunch = sql`not (${previewJobs.kind} = 'launch' and exists (select 1 from ${businesses} where ${businesses.id} = ${previewJobs.businessId} and ${businesses.cancelledAt} is not null and ${businesses.launchedAt} is null))`;
+
 /**
  * Claims the first queued job of a kind this runner can do, in one statement. SKIP LOCKED means two runners
  * polling at once can never both get the same job.
  */
 export async function claimNextJob(runnerName: string, kinds: JobKind[] = ["preview"], work: QueuedWork = "asked"): Promise<PreviewJob | null> {
   const kindList = sql.join(kinds.map((kind) => sql`${kind}`), sql`, `);
-  const firstQueued = sql`(select ${previewJobs.id} from ${previewJobs} where ${previewJobs.status} = 'queued' and ${previewJobs.kind} in (${kindList}) and ${queuedWorkIs(work)} order by ${sql.join(queueOrder, sql`, `)} limit 1 for update skip locked)`;
+  const firstQueued = sql`(select ${previewJobs.id} from ${previewJobs} where ${previewJobs.status} = 'queued' and ${previewJobs.kind} in (${kindList}) and ${queuedWorkIs(work)} and ${notCancelledBeforeLaunch} order by ${sql.join(queueOrder, sql`, `)} limit 1 for update skip locked)`;
   const [job] = await (await db())
     .update(previewJobs)
     .set(claimedBy(runnerName))
