@@ -177,7 +177,7 @@ export default function InspoPhotos({ leadId, photos, heading: Heading = "h2", h
       className={`-m-2 flex flex-col gap-3 rounded-2xl p-2 transition-shadow duration-150 ${dragging ? "ring-ink/40 ring-2" : ""}`}
     >
       <div className="flex flex-col gap-1">
-        <Heading id={headingId} className="flex items-baseline gap-2 text-lg font-semibold">
+        <Heading id={headingId} className="heading-section flex items-baseline gap-2">
           Inspo photos
           {photos.length > 0 && <span className="text-ink-faint font-normal tabular-nums">{photos.length}</span>}
         </Heading>
