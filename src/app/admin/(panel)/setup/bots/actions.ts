@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { BOTS, BOT_LABEL } from "@/lib/bots";
+import { NO_FAILURES } from "@/lib/previewJobs";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
 import { createBotKey, revokeBotKey } from "@/server/bots/keys";
 import { CriticSettingsInput, updateCriticSettings } from "@/server/review/criticSettings";
+import { closeRunnerStopFlags } from "@/server/runner/faults";
 import { updateRunnerSettings } from "@/server/runner/settings";
 
 export type CreateKeyState = { key: string; bot: string; error: string };
@@ -30,10 +32,11 @@ export async function revokeBotKeyAction(form: FormData) {
   revalidatePath("/admin", "layout");
 }
 
-/** Lifts the pause set when Claude's usage limit was hit. */
+/** Lifts the pause set when Claude's usage limit was hit, and the stop set after repeated failures. */
 export async function resumeRunnerAction() {
   const founder = await requireFounder();
-  await updateRunnerSettings({ pausedUntil: null }, founder.email);
+  await updateRunnerSettings({ pausedUntil: null, stopped: null, failureStreak: NO_FAILURES }, founder.email);
+  await closeRunnerStopFlags(founder.email);
   await record(founder.email, "resumed preview builds");
   revalidatePath("/admin", "layout");
 }

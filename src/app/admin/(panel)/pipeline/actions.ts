@@ -2,13 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { RETRY_NOTE } from "@/lib/previewJobs";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
 import { businessById, updateBusiness } from "@/server/leads/businesses";
 import { skipLead, unskipLead } from "@/server/outreach/send";
 import { pipeline } from "@/server/pipeline";
-import { requestPreview } from "@/server/runner/jobs";
+import { retryBuild } from "@/server/runner/jobs";
 
 const MAX_NOTE = 2000;
 
@@ -39,7 +38,7 @@ export async function retryBuildAction(form: FormData) {
   const founder = await requireFounder();
   const business = await businessIn(form);
   if (!business) return;
-  await requestPreview(business, founder.email, RETRY_NOTE);
+  await retryBuild(business, founder.email);
   revalidatePath("/admin", "layout");
 }
 
@@ -47,7 +46,7 @@ export async function retryBuildAction(form: FormData) {
 export async function retryFailedBuildsAction() {
   const founder = await requireFounder();
   const failed = (await pipeline()).rows.filter((row) => row.place.cause === "build_failed");
-  for (const row of failed) await requestPreview(row.business, founder.email, RETRY_NOTE);
+  for (const row of failed) await retryBuild(row.business, founder.email);
   if (failed.length) await record(founder.email, "put every failed build back in the queue", { detail: `${failed.length} builds` });
   revalidatePath("/admin", "layout");
 }

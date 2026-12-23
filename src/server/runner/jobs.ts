@@ -1,15 +1,16 @@
 import "server-only";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import type { LaunchRecord } from "@/lib/launchRecords";
 import { REDRAWN, REDRAWN_PREFIX, REPLACED, REVISE_PREFIX } from "@/lib/boards";
-import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, type JobKind, type PreviewJobStatus, SKIPPED_STEP } from "@/lib/previewJobs";
+import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, FAULT_STEP, founderNote, type JobKind, joinNotes, type PreviewJobStatus, RETRY_NOTE, SKIPPED_STEP } from "@/lib/previewJobs";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, designBoards, previewJobs, type Business, type PreviewJob } from "../db/schema";
 import { businessById, updateBusiness } from "../leads/businesses";
 import { PACIFIC_MIDNIGHT as LA_MIDNIGHT } from "../outreach/pacificDay";
 
-export type RequestResult = { job: PreviewJob; created: boolean };
+/** `noted`: a job was already active, and it or the build after it carries the note. */
+export type RequestResult = { job: PreviewJob; created: boolean; noted: boolean };
 
 export async function activeJobFor(businessId: string): Promise<PreviewJob | null> {
   const [job] = await (await db())
@@ -24,19 +25,59 @@ const REQUEST_ACTION: Record<JobKind, (note: string) => string> = {
   launch: () => "requested a launch",
 };
 
-/** Queues a build (or a launch) for the lead, or returns the job already queued or running. */
+/** Whether a note already stands in these notes as a part of its own, as after a double tap or a bot's second try. */
+const carries = (notes: string, note: string) => `\n\n${notes}\n\n`.includes(`\n\n${note}\n\n`);
+
+const appended = (column: typeof previewJobs.note | typeof previewJobs.nextNote, note: string) => sql`concat_ws(E'\\n\\n', nullif(${column}, ''), ${note}::text)`;
+
+/**
+ * Adds a note to the lead's active job. A preview build that no runner has taken yet is built with it. Any other job
+ * keeps it apart, and it is built right after (followUp.ts).
+ */
+async function keepNote(existing: PreviewJob, lead: Business, requestedBy: string, note: string, kind: JobKind): Promise<RequestResult> {
+  const unchanged = { job: existing, created: false };
+  if (!note || kind !== "preview") return { ...unchanged, noted: false };
+  if (carries(existing.note, note) || carries(existing.nextNote, note)) return { ...unchanged, noted: true };
+  const untaken = sql`(${previewJobs.status} = 'queued' and ${previewJobs.attempts} = 0 and ${previewJobs.kind} = 'preview')`;
+  const [job] = await (await db())
+    .update(previewJobs)
+    .set({
+      note: sql`case when ${untaken} then ${appended(previewJobs.note, note)} else ${previewJobs.note} end`,
+      requestedBy: sql`case when ${untaken} then ${requestedBy} else ${previewJobs.requestedBy} end`,
+      nextNote: sql`case when ${untaken} then ${previewJobs.nextNote} else ${appended(previewJobs.nextNote, note)} end`,
+      nextNoteBy: sql`case when ${untaken} then ${previewJobs.nextNoteBy} else ${requestedBy} end`,
+    })
+    .where(and(eq(previewJobs.id, existing.id), inArray(previewJobs.status, [...ACTIVE_JOB_STATUSES])))
+    .returning();
+  if (!job) return requestPreview(lead, requestedBy, note, kind);
+  await record(requestedBy, "added a note to the build", { businessId: lead.id, detail: note });
+  return { job, created: false, noted: true };
+}
+
+/** Queues a build (or a launch) for the lead, or adds the note to the job already queued or running. */
 export async function requestPreview(lead: Business, requestedBy: string, note = "", kind: JobKind = "preview"): Promise<RequestResult> {
   const existing = await activeJobFor(lead.id);
-  if (existing) return { job: existing, created: false };
+  if (existing) return keepNote(existing, lead, requestedBy, note, kind);
   const [job] = await (await db())
     .insert(previewJobs)
     .values({ businessId: lead.id, requestedBy, note, kind, ...(kind === "launch" ? { result: { approvedPreview: lead.previewUrl } } : {}) })
     .onConflictDoNothing()
     .returning();
-  if (!job) return { job: (await activeJobFor(lead.id))!, created: false };
+  if (!job) {
+    const winner = await activeJobFor(lead.id);
+    return winner ? keepNote(winner, lead, requestedBy, note, kind) : requestPreview(lead, requestedBy, note, kind);
+  }
   if (kind === "preview") await updateBusiness(lead.id, { previewRequestedAt: new Date(), previewRequestedBy: requestedBy });
   await record(requestedBy, REQUEST_ACTION[kind](note), { businessId: lead.id, detail: note });
-  return { job, created: true };
+  return { job, created: true, noted: false };
+}
+
+/** Builds a failed site again, with the notes the failed build was given. A lead with a job already active is left alone. */
+export async function retryBuild(lead: Business, requestedBy: string): Promise<void> {
+  if (await activeJobFor(lead.id)) return;
+  const last = await latestJob(lead.id, "preview");
+  const carried = last?.status === "failed" ? joinNotes(founderNote(last.note), founderNote(last.nextNote)) : "";
+  await requestPreview(lead, requestedBy, joinNotes(carried, RETRY_NOTE));
 }
 
 /** Why the lead's site can't launch yet, or null when it can. */
@@ -123,7 +164,7 @@ export async function failuresInARow(businessId: string): Promise<number> {
     .select({ status: previewJobs.status })
     .from(previewJobs)
     // A skipped build isn't a failure: the runner chose not to build. A job that only made boards isn't a success either.
-    .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.kind, "preview"), inArray(previewJobs.status, ["done", "failed"]), notInArray(previewJobs.step, [SKIPPED_STEP, BOARDS_STEP])))
+    .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.kind, "preview"), inArray(previewJobs.status, ["done", "failed"]), notInArray(previewJobs.step, [SKIPPED_STEP, BOARDS_STEP, FAULT_STEP])))
     .orderBy(...newestFirst)
     .limit(10);
   const firstSuccess = jobs.findIndex((job) => job.status === "done");
@@ -174,12 +215,12 @@ export async function buildsToday(): Promise<number> {
   return row?.count ?? 0;
 }
 
-/** What today's finished builds would have cost at API prices, in dollars. */
+/** What today's finished builds would have cost at API prices, failed ones included, in dollars. */
 export async function spentToday(): Promise<number> {
   const [row] = await (await db())
     .select({ usd: sql<number>`coalesce(sum(${previewJobs.apiEquivalentUsd}), 0)::float` })
     .from(previewJobs)
-    .where(and(eq(previewJobs.status, "done"), gte(previewJobs.finishedAt, LA_MIDNIGHT)));
+    .where(gte(previewJobs.finishedAt, LA_MIDNIGHT));
   return row?.usd ?? 0;
 }
 
@@ -250,17 +291,32 @@ export async function claimJob(runnerName: string, jobId: string): Promise<Previ
   return job ?? null;
 }
 
+const notBeingReported = or(isNull(previewJobs.reportingAt), lt(previewJobs.reportingAt, sql`now() - interval '5 minutes'`));
+
+/** Takes the job for one report at a time. Null while another report of it is being applied, or once it has ended. */
+export async function lockReport(id: string): Promise<PreviewJob | null> {
+  const [job] = await (await db())
+    .update(previewJobs)
+    .set({ reportingAt: sql`now()` })
+    .where(and(eq(previewJobs.id, id), inArray(previewJobs.status, ["claimed", "running"]), notBeingReported))
+    .returning();
+  return job ?? null;
+}
+
+export async function releaseReport(id: string): Promise<void> {
+  await updateJob(id, { reportingAt: null });
+}
+
 /**
  * A runner builds one job at a time, so when it asks for the next one, any job still claimed or running under its
- * name was cut off (the runner was killed before it could report) and goes back in the queue. Its next claim is a
- * later attempt, which resumes it. Talin Market's build sat "running" for a day after one (13 October).
+ * name was cut off (the runner was killed before it could report). Talin Market's build sat "running" for a day after
+ * one (13 October).
  */
-export async function requeueOrphans(runnerName: string): Promise<PreviewJob[]> {
+export async function orphanedJobs(runnerName: string): Promise<PreviewJob[]> {
   return (await db())
-    .update(previewJobs)
-    .set({ status: "queued", step: "", claimedAt: null, startedAt: null })
-    .where(and(eq(previewJobs.runnerName, runnerName), inArray(previewJobs.status, ["claimed", "running"])))
-    .returning();
+    .select()
+    .from(previewJobs)
+    .where(and(eq(previewJobs.runnerName, runnerName), inArray(previewJobs.status, ["claimed", "running"]), notBeingReported));
 }
 
 export async function jobById(id: string): Promise<PreviewJob | null> {

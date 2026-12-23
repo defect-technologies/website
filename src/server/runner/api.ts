@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { Bot } from "@/lib/bots";
 import { record } from "../activity";
-import { type BuiltPreview, changesBuiltPreview, founderNote, isRepair, MAX_FAILED_BUILDS, type JobKind, type RunnerSettings, RETRY_NOTE, RUNNER_ACTOR, RUNNER_ASK_AGAIN_SECONDS, SKIPPED_STEP } from "@/lib/previewJobs";
+import { type BuiltPreview, changesBuiltPreview, founderNote, isRepair, joinNotes, LOG_TAIL_LIMIT, MAX_FAILED_BUILDS, type JobKind, type RunnerSettings, RETRY_NOTE, RUNNER_ACTOR, RUNNER_ASK_AGAIN_SECONDS, SKIPPED_STEP } from "@/lib/previewJobs";
 import { type BuildKind, previewWaitsEmail, type PreviewWait } from "@/lib/turnEmails";
 import { isNeon } from "../db/client";
 import type { BoardRedraw } from "@/lib/boards";
@@ -29,15 +29,16 @@ import { updateBusiness } from "../leads/businesses";
 import { BuildName, withBuildName } from "./naming";
 import { requireOurAddresses } from "./reportedAddresses";
 import { maybePickForSpotCheck } from "../spotChecks";
-import { approvedPreviewOf, autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, queuedPreviewJobs, requeueOrphans, requestPreview, updateJob } from "./jobs";
-import { diagnose, failureLines } from "./diagnose";
+import { approvedPreviewOf, autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, lockReport, orphanedJobs, queuedPreviewJobs, releaseReport, requestPreview, updateJob } from "./jobs";
+import { clearFailureStreak, flagFailure, recordLeadFailure, recordMachineFault } from "./faults";
+import { buildSavedNotes } from "./followUp";
 import { repairChecks, repairNotesFor, RepairsField } from "./repairs";
 import { activePause, runnerSettings, updateRunnerSettings } from "./settings";
 import { tellFounders } from "./tellFounders";
 
 const ACTOR = RUNNER_ACTOR;
 const PAUSE_WITHOUT_RESUME_MS = 60 * 60 * 1000;
-const LOG_TAIL_LIMIT = 8000;
+const STOPPED_REASON = "Builds stopped after repeated failures. Press Resume on the Builds page.";
 
 /**
  * Neon sleeps when nothing asks it and bills every minute awake, so on Neon the runner keeps to its two wake minutes
@@ -48,8 +49,8 @@ function askAgainHeader(): Record<string, string> {
 }
 
 /** No work for the runner, with the reason in a header it can log and how soon to ask again. */
-function idle(reason: string) {
-  return new NextResponse(null, { status: 204, headers: { "X-Runner-Reason": reason, ...askAgainHeader() } });
+function idle(reason: string, stopped: boolean) {
+  return new NextResponse(null, { status: 204, headers: { "X-Runner-Reason": reason, ...(stopped ? { "X-Runner-Stopped": "1" } : {}), ...askAgainHeader() } });
 }
 
 /** Why the runner may not build previews right now, or null if it may. */
@@ -58,11 +59,12 @@ type Inspo = Awaited<ReturnType<typeof inspoForRunner>>[number];
 type Limits = { settings: RunnerSettings; noBuilds: string | null; paused: boolean };
 
 /**
- * What the runner may start now. Claude's usage pause stops everything that uses Claude. The daily cap stops new sites
+ * What the runner may start now. A stop after repeated failures, or Claude's usage pause, stops everything that uses Claude. The daily cap stops new sites
  * only: a job that stops at its design boards, or repairs a built site, doesn't count against it and goes ahead past it.
  */
 async function limitsNow(): Promise<Limits> {
   const settings = await runnerSettings();
+  if (settings.stopped) return { settings, noBuilds: STOPPED_REASON, paused: true };
   const pause = activePause(settings);
   if (pause) return { settings, noBuilds: `Paused until ${pause.toISOString()} after Claude's usage limit.`, paused: true };
   const today = await buildsToday();
@@ -223,30 +225,50 @@ const CLAIMED: Record<JobKind, string> = { preview: "claimed a preview build", l
 /** The kit version a runner sends, when it looks like one: a site's kit is compared with it to tell a repair from a full build. */
 const kitOf = (search: URLSearchParams) => /^\d+\.\d+\.\d+$/.test(search.get("kit") ?? "") ? search.get("kit")! : "";
 
-/** GET /api/runner/next: claims one queued build, or 204 with why there's nothing to do. */
-export async function claimNext(key: BotKey, request: Request) {
-  const search = new URL(request.url).searchParams;
-  const runnerName = search.get("runner")?.slice(0, 60) || key.name;
-  const asker: Asker = { runnerName, kit: kitOf(search), search };
-  for (const orphan of await requeueOrphans(runnerName)) {
-    await record(ACTOR, "put a cut-off build back in the queue", { businessId: orphan.businessId, detail: `${runnerName} asked for new work while it was still marked as building this one` });
-  }
-  const limits = await limitsNow();
-  const job = await claimWork(asker, limits);
-  if (!job) return idle(await whyIdle(limits));
+async function claimPayload(job: PreviewJob, { runnerName, kit }: Asker) {
   const lead = await ensurePriceArm(await leadForJob(job));
   await record(ACTOR, CLAIMED[job.kind as JobKind], { businessId: lead.id, detail: `${runnerName}, attempt ${job.attempts}` });
-  const { boards, repair } = await designAndRepairFor(job, lead, asker.kit);
+  const { boards, repair } = await designAndRepairFor(job, lead, kit);
   // A client who has paid already has their plan, so their previews carry no "Make it live" button.
   const files = { brand: await brandFilesFor(lead.id), inspo: await inspoForRunner(lead.id) };
   return jobPayload(job, lead, lead.paidAt ? "" : welcomeLink(lead), files, boards, repair);
 }
 
+/** GET /api/runner/next: claims one queued build, or 204 with why there's nothing to do. */
+export async function claimNext(key: BotKey, request: Request) {
+  const search = new URL(request.url).searchParams;
+  const runnerName = search.get("runner")?.slice(0, 60) || key.name;
+  const asker: Asker = { runnerName, kit: kitOf(search), search };
+  for (const orphan of await orphanedJobs(runnerName)) await recordMachineFault(orphan, await leadForJob(orphan), "The runner was cut off and asked for new work.");
+  const limits = await limitsNow();
+  const job = await claimWork(asker, limits);
+  if (!job) return idle(await whyIdle(limits), Boolean(limits.settings.stopped));
+  try {
+    return await claimPayload(job, asker);
+  } catch (error) {
+    await recordMachineFault(job, await leadForJob(job), String(error));
+    throw error;
+  }
+}
+
+/** The job a runner holds now, which is the only one it may report on. */
 async function claimedJob(id: string): Promise<PreviewJob> {
   const job = await jobById(id);
   if (!job) throw new BotError(404, "No preview job has that ID.");
   if (!isActive(job.status) || job.status === "queued") throw new BotError(409, `That job is ${job.status}, not claimed. Ask GET /next for work.`);
   return job;
+}
+
+/** One report of a job is applied at a time, so the same report sent twice has one effect. */
+export async function withReportLock<Result>(id: string, apply: (job: PreviewJob) => Promise<Result>): Promise<Result> {
+  await claimedJob(id);
+  const job = await lockReport(id);
+  if (!job) throw new BotError(503, "That report is still being saved. Send it again shortly.");
+  try {
+    return await apply(job);
+  } finally {
+    await releaseReport(id);
+  }
 }
 
 export const ProgressBody = z.object({ started: z.boolean().default(false), step: z.string().trim().max(200).default("") });
@@ -279,6 +301,8 @@ export const DoneBody = z.object({
   kitVersion: z.string().trim().regex(/^\d+\.\d+\.\d+$/).optional(),
   /** With status "failed": the runner skipped this lead before building, because its current site is already good. */
   skipped: z.boolean().optional(),
+  /** With status "failed": the build computer failed, not this business's build. A runner from before this leaves it out. */
+  fault: z.literal("machine").optional(),
   resumeAt: z.iso.datetime({ offset: true }).optional(),
   launch: z
     .object({
@@ -291,6 +315,9 @@ export const DoneBody = z.object({
     .optional(),
 });
 type Done = z.infer<typeof DoneBody>;
+
+/** What the job cost so far. A field the runner left out is not written over. */
+const spendOf = ({ tokens, minutes, apiEquivalentUsd }: Done) => ({ tokens, minutes, apiEquivalentUsd });
 
 function results(body: Done) {
   return {
@@ -371,6 +398,7 @@ const ownerKeepsTheirs = (lead: Business, previewUrl: string) => OWNER_HAS_SEEN.
 /** The job is marked done last: a failure before that leaves it running, so the runner can report again and finish the lead. */
 async function finishBuilt(job: PreviewJob, lead: Business, body: Done) {
   if (!body.previewUrl) throw new BotError(400, "A finished build needs previewUrl, the deployed preview's https address.");
+  await clearFailureStreak();
   // Read before the lead's preview changes below: the notes are the ones written about the preview it has now.
   const repaired = await repairResult(lead, body);
   const ownerHasOne = ownerKeepsTheirs(lead, body.previewUrl);
@@ -438,13 +466,16 @@ function lastLines(text: string, count: number) {
   return text.trim().split("\n").slice(-count).join("\n");
 }
 
-/** A failed build tries once more by itself with a note pointing at what failed. After that, only a paying client's failure reaches a founder. */
+/** A paying client, a founder who wrote a note, or an owner who is in the middle of looking. */
+const someoneWaits = (job: PreviewJob, lead: Business) => Boolean(lead.paidAt) || Boolean(founderNote(job.note)) || ["sent", "clicked", "replied"].includes(lead.stage);
+
+/** A failed build tries once more by itself with a note pointing at what failed. After that it reaches a founder only when someone waits for it. */
 async function retryOrGiveUp(job: PreviewJob, lead: Business, body: Done) {
   if (job.kind === "preview" && (await failuresInARow(lead.id)) < MAX_FAILED_BUILDS) {
-    await requestPreview(lead, ACTOR, [job.note, RETRY_NOTE].filter(Boolean).join("\n\n"));
+    await requestPreview(lead, ACTOR, joinNotes(job.note, RETRY_NOTE));
     return;
   }
-  if (lead.paidAt) await flagFailure(job, lead, body);
+  if (someoneWaits(job, lead)) await flagFailure(job, lead, body.logTail ?? "");
   else await record(ACTOR, "gave up on a preview", { businessId: lead.id, detail: `${MAX_FAILED_BUILDS} builds in a row failed, so this lead is skipped.` });
 }
 
@@ -455,39 +486,20 @@ async function finishSkipped(job: PreviewJob, lead: Business, body: Done) {
 }
 
 async function finishFailed(job: PreviewJob, lead: Business, body: Done) {
-  if (body.skipped && job.kind === "preview") return finishSkipped(job, lead, body);
+  if (body.skipped && job.kind === "preview") {
+    await clearFailureStreak();
+    return finishSkipped(job, lead, body);
+  }
+  if (body.fault && job.kind === "preview") return recordMachineFault(job, lead, body.logTail ?? "", spendOf(body));
   await updateJob(job.id, { status: "failed", step: "Failed", ...results(body) });
   await record(ACTOR, job.kind === "launch" ? "launch failed" : "preview build failed", { businessId: lead.id, detail: lastLines(body.logTail ?? "", 3) });
+  if (job.kind === "preview") await recordLeadFailure(lead.id, body.logTail ?? "");
   await retryOrGiveUp(job, lead, body);
-}
-
-const FAILED_HEADLINE: Record<JobKind, (name: string) => string> = {
-  launch: (name) => `${name} couldn't go live`,
-  preview: (name) => `${name}'s new site didn't build`,
-};
-
-const FAILED_DETAILS: Record<JobKind, string> = {
-  preview: "Nothing was deployed, and the client still sees what they saw before.",
-  launch: "Nothing was deployed, and the client still sees what they saw before.",
-};
-
-async function flagFailure(job: PreviewJob, lead: Business, body: Done) {
-  const log = body.logTail ?? "";
-  const kind = job.kind as JobKind;
-  await raiseFlag("runner" satisfies Bot, lead.id, {
-    headline: FAILED_HEADLINE[kind](lead.businessName),
-    needs: "fix",
-    ...diagnose(log, kind),
-    topic: kind === "launch" ? "launch" : "build",
-    urgent: false,
-    details: `${FAILED_DETAILS[kind]}\n\n${failureLines(log)}`,
-    options: [],
-  });
 }
 
 async function finishWaiting(job: PreviewJob, lead: Business, body: Done) {
   const resume = body.resumeAt ? new Date(body.resumeAt) : new Date(Date.now() + PAUSE_WITHOUT_RESUME_MS);
-  await updateJob(job.id, { status: "queued", step: "", claimedAt: null, startedAt: null, logTail: (body.logTail ?? "").slice(-LOG_TAIL_LIMIT) });
+  await updateJob(job.id, { status: "queued", step: "", claimedAt: null, startedAt: null, logTail: (body.logTail ?? "").slice(-LOG_TAIL_LIMIT), ...spendOf(body) });
   await updateRunnerSettings({ pausedUntil: resume.toISOString() }, ACTOR);
   await record(ACTOR, "paused for Claude usage", { businessId: lead.id, detail: `Back in the queue; builds resume ${resume.toISOString()}` });
 }
@@ -500,11 +512,13 @@ const FINISHERS: Record<Done["status"], (job: PreviewJob, lead: Business, body: 
 
 /** POST /api/runner/:job/done */
 export async function reportDone(id: string, body: Done) {
-  const job = await claimedJob(id);
-  const lead = await leadForJob(job);
-  if (body.status === "done") await requireOurAddresses(job.kind as JobKind, lead, body);
-  await FINISHERS[body.status](job, await withBuildName(lead, body.business), body);
-  return { ok: true, status: body.status === "waiting_for_usage" ? "queued" : body.status };
+  return withReportLock(id, async (job) => {
+    const lead = await leadForJob(job);
+    if (body.status === "done") await requireOurAddresses(job.kind as JobKind, lead, body);
+    await FINISHERS[body.status](job, await withBuildName(lead, body.business), body);
+    await buildSavedNotes(job.id);
+    return { ok: true, status: body.status === "waiting_for_usage" ? "queued" : body.status };
+  });
 }
 
 export const RequestBody = z.preprocess((value) => value ?? {}, z.object({ note: z.string().trim().max(2000).default("") }));

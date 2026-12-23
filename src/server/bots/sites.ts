@@ -31,8 +31,8 @@ export async function requestCorrections(key: BotKey, id: string, body: z.infer<
   requireBot(key, ["onboarding", "client_care"], "send corrections to the builder");
   const lead = await ownedLead(key, id);
   const note = `The owner asked for these changes, in their own words. Make exactly these and nothing else:\n\n${body.request}`;
-  const { job, created } = await requestPreview(lead, actorOf(key), note);
-  return { ok: true, jobId: job.id, alreadyRunning: !created, status: job.status };
+  const { job, created, noted } = await requestPreview(lead, actorOf(key), note);
+  return { ok: true, jobId: job.id, alreadyRunning: !created, status: job.status, noteSaved: created || noted };
 }
 
 /** POST /leads/:id/launch: puts a paid client's site live on its own project, at their domain or else its free defect.tech address. */
