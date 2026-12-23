@@ -89,3 +89,14 @@ test("every portal server action checks who is signed in, unless signed-out visi
   assert.deepEqual(unguarded, []);
   assert.ok(filesUnder(PORTAL_FOLDER, (name) => name.endsWith(".ts")).flatMap(serverActions).length > 5, "the scan sees the portal actions");
 });
+
+/** A page's title is built apart from its body, so one that reads data checks the founder there too. */
+const metadataReads = (source: string) => {
+  const body = source.match(/^export async function generateMetadata[^]*?^}/m)?.[0] ?? "";
+  return /await [A-Za-z]\w*[\w.]*\(/.test(body) && !body.includes("await requireFounder()");
+};
+
+test("every admin page title that reads data checks the founder first", () => {
+  const unguarded = pagesUnder(PANEL_FOLDER).filter((path) => metadataReads(readFileSync(path, "utf8")));
+  assert.deepEqual(unguarded.map((path) => path.slice(PANEL_FOLDER.length)), []);
+});

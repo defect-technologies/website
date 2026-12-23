@@ -19,6 +19,7 @@ type Query = { added?: string; link?: string; to?: string; owner?: string; edito
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Query> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  await requireFounder();
   const site = await clientSite((await params).slug);
   return { title: site ? new URL(site.url).host : "Site" };
 }
@@ -58,10 +59,10 @@ function notices(site: ClientSiteRow, query: Query) {
   const shown: [boolean, "good" | "bad" | "warn", string][] = [
     [Boolean(query.added), "good", "Site added."],
     [query.link === "sent", "good", `Emailed ${query.to || site.ownerEmail} a link. It works once, within ${LINK_MINUTES} minutes.`],
-    [query.link === "not-ready", "bad", "Sign-in links are off. Set SIGN_IN_EMAIL_API_KEY, SIGN_IN_EMAIL_FROM and EDITOR_SECRET on this Vercel project."],
+    [query.link === "not-ready", "bad", "Sign-in links are off. Set SIGN_IN_EMAIL_API_KEY, SIGN_IN_EMAIL_FROM and EDITOR_MASTER_SECRET on this Vercel project."],
     [query.link === "failed", "bad", "Resend refused the link, so nothing was sent. Check Resend's logs, then try again."],
     [query.owner === "changed", "good", `Sign-in links for ${host} now go to ${site.ownerEmail}.`],
-    [query.editor === "not-ready", "bad", "Set EDITOR_SECRET on this Vercel project to open the editor."],
+    [query.editor === "not-ready", "bad", "Set EDITOR_MASTER_SECRET on this Vercel project to open the editor."],
     [query.owner === "invalid", "bad", "Check that email address and try again."],
     ...editorNotices(query.editors),
   ];
@@ -94,7 +95,7 @@ export default async function SitePage({ params, searchParams }: Props) {
 
       <section className="flex flex-col gap-3">
         <SectionHeading>Owner</SectionHeading>
-        {!ready && <StatusMark icon={WarningCircle} tone="warn" label="Sign-in links off" detail="Set SIGN_IN_EMAIL_API_KEY, SIGN_IN_EMAIL_FROM and EDITOR_SECRET on this Vercel project." />}
+        {!ready && <StatusMark icon={WarningCircle} tone="warn" label="Sign-in links off" detail="Set SIGN_IN_EMAIL_API_KEY, SIGN_IN_EMAIL_FROM and EDITOR_MASTER_SECRET on this Vercel project." />}
         <form action={sendLinkAction}>
           <input type="hidden" name="slug" value={site.slug} />
           <SubmitButton variant="soft" disabled={!ready} icon={<EnvelopeSimple size={18} aria-hidden="true" />}>

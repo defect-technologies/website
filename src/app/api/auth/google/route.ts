@@ -12,7 +12,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL(portalNext !== null ? "/portal/sign-in?error=google" : "/admin/sign-in?error=not-configured", env.siteUrl()));
   }
   const response = NextResponse.redirect(await authorizationUrl("sign-in", google));
-  if (portalNext !== null) {
+  if (portalNext === null) {
+    response.cookies.delete(PORTAL_NEXT_COOKIE);
+  } else {
     response.cookies.set(PORTAL_NEXT_COOKIE, safeNext(portalNext), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 600 });
   }
   return response;
