@@ -169,6 +169,8 @@ function jobPlace(job: LatestJob, facts: LadderFacts, settings: LadderSettings):
   return at("build", job.abandoned ? "build_abandoned" : "building");
 }
 
+const failedBuild = (facts: LadderFacts) => facts.job?.status === "failed" && facts.job.kind === "preview" && !isSkipped(facts.job);
+
 /** A design or a build in progress, which says more about where the business is than its stage does. */
 function workPlace(facts: LadderFacts, settings: LadderSettings): Place | null {
   if (facts.board === "waiting") return at("design", "design_choose");
@@ -176,7 +178,7 @@ function workPlace(facts: LadderFacts, settings: LadderSettings): Place | null {
   if (job) return jobPlace(job, facts, settings);
   if (facts.board === "redraw") return at("design", "design_drawing");
   if (facts.job?.status === "waiting_for_usage") return at("build", "build_paused");
-  if (facts.job?.status === "failed" && facts.job.kind === "preview" && !isSkipped(facts.job)) return at("build", "build_failed");
+  if (failedBuild(facts)) return at("build", "build_failed");
   return null;
 }
 
@@ -243,12 +245,16 @@ function lostPlace(facts: LadderFacts): Place {
   return at("closed", facts.firstSent ? "closed_lost" : "closed_by_you");
 }
 
+/** An owner who is looking waits for the build that failed, unless they wrote last: then their email comes first. */
+const unlessBuildFailed = (place: (facts: LadderFacts) => Place) => (facts: LadderFacts) =>
+  failedBuild(facts) && facts.lastMessage !== "in" ? at("build", "build_failed") : place(facts);
+
 const BY_STAGE: Record<Stage, (facts: LadderFacts, settings: LadderSettings) => Place> = {
   new: newPlace,
   preview_built: builtPlace,
-  sent: emailedPlace,
-  clicked: emailedPlace,
-  replied: talkingPlace,
+  sent: unlessBuildFailed(emailedPlace),
+  clicked: unlessBuildFailed(emailedPlace),
+  replied: unlessBuildFailed(talkingPlace),
   paid: setupPlace,
   live: livePlace,
   lost: lostPlace,

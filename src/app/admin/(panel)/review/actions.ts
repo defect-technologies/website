@@ -11,7 +11,7 @@ import { flags, type Flag } from "@/server/db/schema";
 import { handFlagToClaude } from "@/server/flags/claudeQueue";
 import { handBackToClientCare } from "@/server/inbound/requests";
 import { businessById } from "@/server/leads/businesses";
-import { requestPreview } from "@/server/runner/jobs";
+import { requestPreview, retryBuild } from "@/server/runner/jobs";
 
 const Resolution = z.object({
   id: z.uuid(),
@@ -23,9 +23,12 @@ type Resolution = z.infer<typeof Resolution>;
 async function retry(flag: Flag, founder: string): Promise<string | null> {
   const lead = flag.businessId ? await businessById(flag.businessId) : null;
   if (!lead) return null;
-  const kind = flag.topic === "launch" ? "launch" : "preview";
-  await requestPreview(lead, founder, "", kind);
-  return kind === "launch" ? "Retried the launch." : "Rebuilt the preview.";
+  if (flag.topic === "launch") {
+    await requestPreview(lead, founder, "", "launch");
+    return "Retried the launch.";
+  }
+  await retryBuild(lead, founder);
+  return "Rebuilt the preview.";
 }
 
 const RESOLVE: Record<Resolution["intent"], (flag: Flag, input: Resolution, founder: string) => Promise<[Exclude<FlagStatus, "open">, string] | null>> = {
