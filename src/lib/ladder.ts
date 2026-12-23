@@ -67,6 +67,7 @@ export const CAUSE = {
   talking_theirs: { label: "Wait for their answer", holder: "them" },
   setup_launching: { label: "The site launches now", holder: "machine" },
   setup_working: { label: "The Onboarding bot sets them up", holder: "machine" },
+  setup_cancelled: { label: "Cancelled their plan", holder: "nobody" },
   live_cancelled: { label: "Cancelled their plan", holder: "nobody" },
   live_request: { label: "A request is open", holder: "machine" },
   live_ok: { label: "No open request", holder: "nobody" },
@@ -90,7 +91,7 @@ export const STEP_CAUSES: Record<Step, Cause[]> = {
   send: ["asks_you", "send_blocked", "send_manual", "send_ready"],
   emailed: ["asks_you", "emailed_opened", "emailed_followed_up", "emailed_waiting"],
   talking: ["asks_you", "yours_to_answer", "talking_ours", "talking_theirs", "founder_handles"],
-  setting_up: ["asks_you", "yours_to_answer", "setup_launching", "setup_working", "founder_handles"],
+  setting_up: ["asks_you", "setup_cancelled", "yours_to_answer", "setup_launching", "setup_working", "founder_handles"],
   live: ["asks_you", "yours_to_answer", "live_cancelled", "live_request", "live_ok", "founder_handles"],
   closed: ["closed_passed", "closed_by_you", "closed_cancelled", "closed_lost", "closed_opted_out"],
 };
@@ -227,6 +228,7 @@ function talkingPlace(facts: LadderFacts): Place {
 
 function setupPlace(facts: LadderFacts): Place {
   if (isActiveJob(facts.job) && facts.job.kind === "launch") return at("setting_up", "setup_launching");
+  if (facts.cancelled) return at("setting_up", "setup_cancelled");
   return facts.founderAnswers ? founderPlace("setting_up", facts) : at("setting_up", "setup_working");
 }
 

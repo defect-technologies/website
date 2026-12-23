@@ -12,7 +12,7 @@ import { isUploadFor, removeBrandFile, saveBrandFile } from "@/server/leads/bran
 import { businessById, updateBusiness } from "@/server/leads/businesses";
 import { importLeads } from "@/server/leads/import";
 import { ensurePriceArm } from "@/server/leads/priceArm";
-import { isActive, jobById, launchBlocker, requestPreview, runNext, updateJob } from "@/server/runner/jobs";
+import { builtPreview, isActive, jobById, launchBlocker, requestPreview, runNext, updateJob } from "@/server/runner/jobs";
 import { closeFlagsOn } from "@/server/bots/flags";
 
 export type FormResult = { ok: boolean; message: string };
@@ -132,7 +132,7 @@ export async function approvePreviewAction(form: FormData) {
   const preview = String(form.get("preview") ?? "");
   if (!lead) return;
   if (lead.stage !== "new") {
-    if (!/^https:\/\/[a-z0-9-]+\.vercel\.app\/?$/.test(preview)) return;
+    if (!(await builtPreview(lead.id, preview))) return;
     await updateBusiness(lead.id, { previewUrl: preview });
     await record(founder.email, "showed the owner a new preview", { businessId: lead.id, detail: preview });
   } else {

@@ -304,6 +304,10 @@ function setupCard(context: StepContext): CardParts {
   };
 }
 
+function cancelledSetupCard({ row }: StepContext): CardParts {
+  return { say: "They cancelled their plan", sub: "Resume it in Stripe to launch their site.", actions: <PreviewLink business={row.business} /> };
+}
+
 function buildInWorkLaunch({ detail }: StepContext): CardParts {
   const build = detail.build;
   if (build?.kind === "current") return { say: "The site launches now", body: <BuildProgress step={build.job.step} eta={build.job.eta} now={detail.now} /> };
@@ -384,6 +388,7 @@ function founderCard({ row }: StepContext): CardParts {
 const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardParts> = {
   yours_to_answer: founderCard,
   founder_handles: founderCard,
+  setup_cancelled: cancelledSetupCard,
   found_waiting: foundCard,
   found_no_email: foundCard,
   found_idle: foundCard,
