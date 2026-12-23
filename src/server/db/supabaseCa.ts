@@ -23,3 +23,8 @@ CMTyZKG3XEu5Ghl1LEnI3QmEKsqaCLv12BnVjbkSeZsMnevJPs1Ye6TjjJwdik5P
 o/bKiIz+Fq8=
 -----END CERTIFICATE-----
 `;
+
+/** The TLS settings a Supabase address needs; other hosts keep what their own address says. */
+export function sslFor(url: string): { ca: string } | undefined {
+  return /\.supabase\.(com|co)$/.test(new URL(url).hostname) ? { ca: SUPABASE_CA } : undefined;
+}
