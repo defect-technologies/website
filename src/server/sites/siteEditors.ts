@@ -4,6 +4,7 @@ import { z } from "zod";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { clientSiteEditors, clientSites, type ClientSite, type ClientSiteEditor } from "../db/schema";
+import { emailReady, sendPlainEmail } from "../editor/linkSender";
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
@@ -81,12 +82,27 @@ const EditorEmail = z.email().max(200);
 
 export type EditorAddResult = EditorAdded | "invalid";
 
+const PORTAL_SIGN_IN_URL = "https://defect.tech/portal/sign-in";
+
+async function emailNewEditor(site: EditedSite, email: string, addedBy: string) {
+  if (!emailReady()) return;
+  const host = new URL(site.url).host;
+  const text = [`Hi,`, `${addedBy} added you as an editor of ${host}.`, `Sign in with this email address at ${PORTAL_SIGN_IN_URL}`, `Defect Technologies`].join("\n\n");
+  try {
+    await sendPlainEmail({ to: email, subject: `You can now edit ${host}`, text });
+  } catch (error) {
+    await record(addedBy, "editor email failed", { businessId: site.businessId, detail: `${email}: ${(error as Error).message}` });
+  }
+}
+
 /** Adds an editor and logs who did it. Founders and owners both come through here. */
 export async function addEditorAndRecord(site: EditedSite, rawEmail: string, actor: string): Promise<EditorAddResult> {
   const parsed = EditorEmail.safeParse(normalizeEmail(rawEmail));
   if (!parsed.success) return "invalid";
   const result = await addSiteEditor(site, parsed.data, actor);
-  if (result === "added") await record(actor, "added a site editor", { businessId: site.businessId, detail: `${parsed.data} can now edit ${site.url}` });
+  if (result !== "added") return result;
+  await record(actor, "added a site editor", { businessId: site.businessId, detail: `${parsed.data} can now edit ${site.url}` });
+  await emailNewEditor(site, parsed.data, actor);
   return result;
 }
 
