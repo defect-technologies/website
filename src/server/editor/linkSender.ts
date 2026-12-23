@@ -41,7 +41,7 @@ function signInEmailText({ siteName, editUrl, url, expiresInMinutes }: SignInEma
  * Sends through Resend (free plan: 3,000 emails a month, 100 a day). Needs
  * SIGN_IN_EMAIL_API_KEY, a sending-only key, and SIGN_IN_EMAIL_FROM, such as
  * "Defect Technologies <sign-in@send.defect.tech>". Until both are set, and
- * EDITOR_SECRET too, /edit/sign-in says email sign-in isn't switched on yet.
+ * an editor key, /edit/sign-in says email sign-in isn't switched on yet.
  */
 export type PlainEmail = { to: string; subject: string; text: string };
 

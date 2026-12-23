@@ -159,9 +159,9 @@ test("a launch whose records fail to save stays open, so the runner's retry can 
   const { reportDone } = await import("./runner/api");
   const database = await db();
   const stamp = Date.now();
-  const [lead] = await database.insert(businesses).values({ businessName: "Finish test", slug: `finish-${stamp}`, linkCode: `finish-${stamp}`, stage: "paid", previewUrl: "https://p.example.com" } as never).returning();
+  const [lead] = await database.insert(businesses).values({ businessName: "Finish test", slug: `finish-${stamp}`, linkCode: `finish-${stamp}`, stage: "paid", previewUrl: "https://p.vercel.app" } as never).returning();
   const [job] = await database.insert(previewJobs).values({ businessId: lead.id, kind: "launch", status: "running", requestedBy: "test" }).returning();
-  const launch = { projectId: "prj_1", liveUrl: "https://finish.example.com", records: [] };
+  const launch = { projectId: "prj_1", liveUrl: "https://finish.vercel.app", records: [] };
 
   await assert.rejects(reportDone(job.id, { status: "done", launch }), /database hiccup/);
   const [stranded] = await database.select().from(previewJobs).where(eq(previewJobs.id, job.id));
@@ -190,7 +190,7 @@ test("a revised preview reported through done is held for review and keeps its p
   const { flags } = await import("./db/schema");
   const { eq } = await import("drizzle-orm");
   const { lead, job, database, businesses } = await insertPreviewJob("new");
-  await reportDone(job.id, { status: "done", previewUrl: "https://held.example.com", criticVerdict: "Revise: held for review: cosmetic findings left", problem: "Your site loads slowly." });
+  await reportDone(job.id, { status: "done", previewUrl: "https://held.vercel.app", criticVerdict: "Revise: held for review: cosmetic findings left", problem: "Your site loads slowly." });
   const [after] = await database.select().from(businesses).where(eq(businesses.id, lead.id));
   assert.equal(after.stage, "new");
   assert.equal(after.emailProblem, "your site loads slowly");
@@ -202,10 +202,10 @@ test("a normal preview reported through done moves the lead on, and a done witho
   const { reportDone } = await import("./runner/api");
   const { eq } = await import("drizzle-orm");
   const { lead, job, database, businesses } = await insertPreviewJob("new");
-  await reportDone(job.id, { status: "done", previewUrl: "https://ready.example.com", criticVerdict: "Verdict: pass" });
+  await reportDone(job.id, { status: "done", previewUrl: "https://ready.vercel.app", criticVerdict: "Verdict: pass" });
   const [after] = await database.select().from(businesses).where(eq(businesses.id, lead.id));
   assert.equal(after.stage, "preview_built");
-  assert.equal(after.previewUrl, "https://ready.example.com");
+  assert.equal(after.previewUrl, "https://ready.vercel.app");
   assert.ok(!after.emailProblem);
 });
 
@@ -214,7 +214,7 @@ test("a repeated done for a revised preview stays held and raises no second flag
   const { flags } = await import("./db/schema");
   const { eq } = await import("drizzle-orm");
   const { lead, job, database } = await insertPreviewJob("new");
-  const report = { status: "done" as const, previewUrl: "https://twice.example.com", criticVerdict: "Revise: held for review: x", problem: "Your site is dated." };
+  const report = { status: "done" as const, previewUrl: "https://twice.vercel.app", criticVerdict: "Revise: held for review: x", problem: "Your site is dated." };
   await reportDone(job.id, report);
   await assert.rejects(reportDone(job.id, report), /not claimed/);
   const raised = await database.select().from(flags).where(eq(flags.businessId, lead.id));

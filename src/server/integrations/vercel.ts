@@ -1,6 +1,6 @@
 import "server-only";
 import { env } from "../env";
-import { getJson, integration } from "./result";
+import { findJson, getJson, integration } from "./result";
 
 const API = "https://api.vercel.com";
 export const PREVIEW_LIFETIME_DAYS = 30;
@@ -11,10 +11,25 @@ type Project = { id: string; name: string; updatedAt: number };
 /** `site` groups versions of one business's preview: the lead slug the builder tags deployments with, or the page title for older ones. */
 export type PreviewDeployment = { id: string; url: string; title: string; site: string; createdAt: Date; state: string };
 
-function vercel<T>(path: string) {
+function teamRequest(path: string): [string, Record<string, string>] {
   const { token, teamId } = env.vercel();
   const separator = path.includes("?") ? "&" : "?";
-  return getJson<T>(`${API}${path}${separator}teamId=${encodeURIComponent(teamId)}`, { Authorization: `Bearer ${token}` });
+  return [`${API}${path}${separator}teamId=${encodeURIComponent(teamId)}`, { Authorization: `Bearer ${token}` }];
+}
+
+const vercel = <T>(path: string) => getJson<T>(...teamRequest(path));
+const findInVercel = <T>(path: string) => findJson<T>(...teamRequest(path));
+
+/** The project behind a deployment's own hostname, or null when our team has no such deployment. */
+export async function deploymentAt(host: string): Promise<{ projectId: string; name: string } | null> {
+  const found = await findInVercel<{ projectId?: string; name: string; project?: { id: string; name: string } }>(`/v13/deployments/${encodeURIComponent(host)}`);
+  return found && { projectId: found.projectId ?? found.project?.id ?? "", name: found.project?.name ?? found.name };
+}
+
+/** A project's name and the addresses its production site answers on, or null when our team has no such project. */
+export async function productionSite(projectId: string): Promise<{ name: string; hosts: string[] } | null> {
+  const found = await findInVercel<{ name: string; targets?: { production?: { alias?: string[] } } }>(`/v9/projects/${encodeURIComponent(projectId)}`);
+  return found && { name: found.name, hosts: found.targets?.production?.alias ?? [] };
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };

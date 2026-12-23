@@ -1,50 +1,36 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
-import { SignJWT } from "jose";
 import { db } from "../db/client";
 import { businesses, clientSites, editorLinks, type ClientSite } from "../db/schema";
-import { env, isDevelopment } from "../env";
+import { env } from "../env";
 import { answeringUrl } from "../sites/siteAddress";
 import { canEditSite } from "../sites/siteEditors";
+import { canSignSiteTokens, signSiteToken } from "../sites/siteKeys";
 import { signInLinkSender } from "./linkSender";
 
 export const LINK_MINUTES = 10;
 /** How long the token handed to the client site lives. It only travels in the redirect, never in an email. */
 const ENTER_SECONDS = 60;
 
-/** site-kit's own fallback under `next dev` with EDITOR_DEV=1, so links work against a local starter. */
-const DEV_ONLY_SECRET = "local-development-only-editor-secret";
-
 const hash = (code: string) => createHash("sha256").update(code).digest("hex");
-
-function editorSecret(): Uint8Array | null {
-  const secret = env.editorSecret() || (isDevelopment ? DEV_ONLY_SECRET : "");
-  return secret ? new TextEncoder().encode(secret) : null;
-}
 
 /** Whether defect.tech can sign anyone into a client's editor. Founders need only this; emailed links also need the sender. */
 export function editorReady(): boolean {
-  return editorSecret() !== null;
+  return canSignSiteTokens();
 }
 
 export function linksReady(): boolean {
-  return signInLinkSender().ready && editorSecret() !== null;
+  return signInLinkSender().ready && canSignSiteTokens();
 }
 
 /**
- * The URL site-kit's /edit/enter route accepts: an HS256 token signed with the
- * EDITOR_SECRET every client site shares, naming who signs in (owner, editor or founder) and this one site.
+ * The URL site-kit's /edit/enter route accepts: an HS256 token signed with that
+ * site's own key, naming who signs in (owner, editor or founder) and this one site.
  */
 export async function enterUrl(site: Pick<ClientSite, "slug" | "url" | "businessId">, email: string): Promise<string> {
-  const key = editorSecret();
-  if (!key) throw new Error("EDITOR_SECRET is not set.");
-  const token = await new SignJWT({ site: site.slug, typ: "sign-in" })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(email)
-    .setIssuedAt()
-    .setExpirationTime(`${ENTER_SECONDS}s`)
-    .sign(key);
+  const token = await signSiteToken({ slug: site.slug, type: "sign-in", subject: email, lifetime: `${ENTER_SECONDS}s` });
+  if (!token) throw new Error("There is no editor key for this site. See EDITOR_MASTER_SECRET in .env.example.");
   const url = new URL("/edit/enter", await answeringUrl(site));
   url.searchParams.set("token", token);
   return url.toString();

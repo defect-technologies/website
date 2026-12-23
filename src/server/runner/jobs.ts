@@ -83,6 +83,17 @@ export async function builtPreview(businessId: string, url: string, since?: Date
   return Boolean(job);
 }
 
+/** The newest finished build that reported this preview address. */
+export async function previewBuiltBy(businessId: string, url: string): Promise<{ finishedAt: Date | null } | null> {
+  const [job] = await (await db())
+    .select({ finishedAt: previewJobs.finishedAt })
+    .from(previewJobs)
+    .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.status, "done"), eq(previewJobs.previewUrl, url)))
+    .orderBy(...newestFirst)
+    .limit(1);
+  return job ?? null;
+}
+
 /** The lead's most recent job of this kind, finished or not. */
 export async function latestJob(businessId: string, kind: JobKind): Promise<PreviewJob | null> {
   const [job] = await (await db())

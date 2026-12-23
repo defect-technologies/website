@@ -115,11 +115,15 @@ export async function saveLaunchedSite(input: { slug: string; ownerEmail: string
     .onConflictDoUpdate({ target: clientSites.slug, set: { url, businessId: input.businessId } });
 }
 
-/** A new owner who was an editor stops being one, so each address has one role on a site. */
+/**
+ * A new owner who was an editor stops being one, so each address has one role on a site. The lead takes the new
+ * owner too, so that mail from them is matched to it.
+ */
 export async function changeSiteOwner(slug: string, rawOwnerEmail: string) {
   const ownerEmail = normalizeEmail(rawOwnerEmail);
   const database = await db();
   const [row] = await database.update(clientSites).set({ ownerEmail }).where(eq(clientSites.slug, slug)).returning();
   if (row) await database.delete(clientSiteEditors).where(and(eq(clientSiteEditors.siteId, row.id), eq(clientSiteEditors.email, ownerEmail)));
+  if (row?.businessId) await database.update(businesses).set({ ownerEmail, updatedAt: new Date() }).where(eq(businesses.id, row.businessId));
   return row ?? null;
 }

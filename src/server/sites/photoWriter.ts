@@ -1,12 +1,13 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { and, count, eq, gt, sql } from "drizzle-orm";
-import { jwtVerify } from "jose";
 import { z } from "zod";
 import { db } from "../db/client";
 import { activity } from "../db/schema";
 import { env } from "../env";
+import { mayEdit } from "./access";
 import { clientSite } from "./clientSites";
+import { verifySiteToken } from "./siteKeys";
 
 /** A client site asks this on an owner's behalf. site-kit's editor/photo-writer.ts is the other half. */
 const TOKEN_TYPE = "photo-writer";
@@ -31,18 +32,7 @@ export type PhotoReply = { status: number; body: ({ ok: true } & Written) | { ok
 const refuse = (status: number, message: string): PhotoReply => ({ status, body: { ok: false, message } });
 
 /** The site and editor a token names, or null when it isn't one of ours, has expired, or isn't for this. */
-export async function photoWriterSession(authorization: string | null): Promise<{ site: string; email: string } | null> {
-  const secret = env.editorSecret();
-  const token = authorization?.replace(/^Bearer /, "");
-  if (!secret || !token) return null;
-  try {
-    const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), { algorithms: ["HS256"], requiredClaims: ["sub", "exp"] });
-    if (payload.typ !== TOKEN_TYPE || typeof payload.site !== "string" || typeof payload.sub !== "string") return null;
-    return { site: payload.site, email: payload.sub };
-  } catch {
-    return null;
-  }
-}
+export const photoWriterSession = (authorization: string | null) => verifySiteToken(authorization, TOKEN_TYPE);
 
 const actorOf = (slug: string) => `site:${slug}`;
 
@@ -132,6 +122,7 @@ export async function describePhoto(session: { site: string; email: string }, re
   if (!apiKey) return refuse(503, "Writing from photos isn't switched on yet. Write it yourself for now.");
   const site = await clientSite(session.site);
   if (!site) return refuse(403, "This site isn't one of ours, so it can't write from photos.");
+  if (!(await mayEdit(site, session.email))) return refuse(403, "You can't edit this site anymore.");
   const slotId = await reserveSlot(site, `${request.subject} for ${session.email}`);
   if (!slotId) return refuse(429, `This site has written from ${DAILY_LIMIT} photos today. Try again tomorrow, or write it yourself.`);
   const written = await askClaude(request, apiKey).catch((error: unknown) => {

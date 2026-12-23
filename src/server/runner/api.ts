@@ -12,6 +12,7 @@ import type { BotKey, BrandFile, Business, PreviewJob } from "../db/schema";
 import { env } from "../env";
 import { launchHostOf } from "../integrations/domain";
 import { saveLaunchedSite } from "../sites/clientSites";
+import { siteSecret } from "../sites/siteKeys";
 import { prepareDomain } from "../sites/domainCare";
 import { closeFlagsOn, raiseFlag } from "../bots/flags";
 import { BotError } from "../bots/http";
@@ -26,6 +27,7 @@ import { ensurePriceArm, type PricedLead } from "../leads/priceArm";
 import { welcomeLink } from "../outreach/compose";
 import { updateBusiness } from "../leads/businesses";
 import { BuildName, withBuildName } from "./naming";
+import { requireOurAddresses } from "./reportedAddresses";
 import { maybePickForSpotCheck } from "../spotChecks";
 import { approvedPreviewOf, autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, queuedPreviewJobs, requeueOrphans, requestPreview, updateJob } from "./jobs";
 import { diagnose, failureLines } from "./diagnose";
@@ -82,13 +84,13 @@ function kindsAllowed(search: URLSearchParams, noBuilds: string | null): JobKind
 type Asker = { runnerName: string; kit: string; search: URLSearchParams };
 
 /**
- * A launch carries the editor secret the live site signs owner sessions with, so the runner
+ * A launch carries this one site's editor key, which the live site signs owner sessions with, so the runner
  * needn't store it. It stays in the runner's memory for that one launch.
  */
 function launchPayload(job: PreviewJob, lead: Business) {
   if (job.kind !== "launch") return {};
-  const editorSecret = env.editorSecret();
-  if (!editorSecret) throw new BotError(503, "EDITOR_SECRET isn't set on the admin, so a site can't be launched yet.");
+  const editorSecret = siteSecret(lead.slug);
+  if (!editorSecret) throw new BotError(503, "There is no editor key for this site on the admin, so it can't be launched yet.");
   return { launch: { domain: launchHostOf(lead), editorSecret, previewUrl: approvedPreviewOf(job) || lead.previewUrl } };
 }
 
@@ -499,7 +501,9 @@ const FINISHERS: Record<Done["status"], (job: PreviewJob, lead: Business, body: 
 /** POST /api/runner/:job/done */
 export async function reportDone(id: string, body: Done) {
   const job = await claimedJob(id);
-  await FINISHERS[body.status](job, await withBuildName(await leadForJob(job), body.business), body);
+  const lead = await leadForJob(job);
+  if (body.status === "done") await requireOurAddresses(job.kind as JobKind, lead, body);
+  await FINISHERS[body.status](job, await withBuildName(lead, body.business), body);
   return { ok: true, status: body.status === "waiting_for_usage" ? "queued" : body.status };
 }
 

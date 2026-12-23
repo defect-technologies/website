@@ -27,14 +27,25 @@ const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 const pause = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-export async function getJson<T>(url: string, headers: Record<string, string>): Promise<T> {
+async function read(url: string, headers: Record<string, string>): Promise<Response> {
   for (let attempt = 0; ; attempt += 1) {
     const response = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(OUTSIDE_CALL_TIMEOUT_MS) });
-    if (response.ok) return (await response.json()) as T;
-    if (attempt < READ_RETRY_DELAYS_MS.length && RETRYABLE_STATUSES.has(response.status)) {
-      await pause(READ_RETRY_DELAYS_MS[attempt]);
-      continue;
-    }
-    throw new Error(`${new URL(url).host} answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    if (response.ok || attempt >= READ_RETRY_DELAYS_MS.length || !RETRYABLE_STATUSES.has(response.status)) return response;
+    await pause(READ_RETRY_DELAYS_MS[attempt]);
   }
+}
+
+async function jsonFrom<T>(url: string, response: Response): Promise<T> {
+  if (response.ok) return (await response.json()) as T;
+  throw new Error(`${new URL(url).host} answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
+}
+
+export async function getJson<T>(url: string, headers: Record<string, string>): Promise<T> {
+  return jsonFrom<T>(url, await read(url, headers));
+}
+
+/** Like getJson, but null when the service says there is no such thing. */
+export async function findJson<T>(url: string, headers: Record<string, string>): Promise<T | null> {
+  const response = await read(url, headers);
+  return response.status === 404 ? null : jsonFrom<T>(url, response);
 }
