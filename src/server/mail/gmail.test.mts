@@ -52,6 +52,40 @@ afterEach(() => {
 });
 
 describe("mailSince", () => {
+  it("reads all received mail, spam and trash included", async () => {
+    stubGmail(() => json({ messages: [] }));
+    await mailSince(mailbox, "received", new Date(0));
+    const url = new URL(calls[0].url);
+    assert.match(url.searchParams.get("q") ?? "", /-in:sent -in:drafts after:0/);
+    assert.equal(url.searchParams.get("includeSpamTrash"), "true");
+  });
+
+  it("fetches a long body that Gmail keeps apart", async () => {
+    stubGmail((url) => {
+      if (url.pathname.endsWith("/messages")) return json({ messages: [{ id: "a" }] });
+      if (url.pathname.endsWith("/attachments/big")) return json({ data: Buffer.from("A very long reply").toString("base64url") });
+      const message = fullMessage("a", 0);
+      return json({ ...message, labelIds: ["SPAM"], payload: { ...message.payload, mimeType: "text/plain", body: { attachmentId: "big" } } });
+    });
+    const { emails } = await mailSince(mailbox, "received", new Date(0));
+    assert.equal(emails[0].body, "A very long reply");
+    assert.equal(emails[0].folder, "spam");
+  });
+
+  it("lists the files on an email, without a signature's logo, and says whether the sender checked out", async () => {
+    const attached = (filename: string, mimeType: string, size: number, headers: { name: string; value: string }[] = []) => ({ filename, mimeType, headers, body: { attachmentId: `id-${filename}`, size } });
+    stubGmail((url) => {
+      if (url.pathname.endsWith("/messages")) return json({ messages: [{ id: "a" }] });
+      const message = fullMessage("a", 0);
+      const headers = [...message.payload.headers, { name: "Authentication-Results", value: "mx.google.com; dmarc=pass header.from=shop.example" }];
+      const parts = [attached("logo.png", "image/png", 4_000, [{ name: "Content-ID", value: "<logo>" }]), { parts: [attached("front.jpg", "IMAGE/JPEG", 900_000)] }];
+      return json({ ...message, payload: { headers, parts } });
+    });
+    const { emails } = await mailSince(mailbox, "received", new Date(0));
+    assert.deepEqual(emails[0].attachments, [{ name: "front.jpg", type: "image/jpeg", size: 900_000, attachmentId: "id-front.jpg" }]);
+    assert.equal(emails[0].senderCheck, "passed");
+  });
+
   it("follows every page of the list before reading messages", async () => {
     stubGmail((url) => {
       if (url.pathname.endsWith("/messages") && !url.searchParams.get("pageToken")) {
@@ -61,7 +95,7 @@ describe("mailSince", () => {
       const id = url.pathname.split("/").pop() as string;
       return json(fullMessage(id, { a: 30, b: 20, c: 10 }[id] ?? 0));
     });
-    const { emails, resumeFrom } = await mailSince(mailbox, "inbox", new Date(0));
+    const { emails, resumeFrom } = await mailSince(mailbox, "received", new Date(0));
     assert.deepEqual(emails.map((email) => email.gmailId), ["a", "b", "c"]);
     assert.equal(resumeFrom, null);
   });
@@ -77,23 +111,35 @@ describe("mailSince", () => {
       const id = url.pathname.split("/").pop() as string;
       return json(fullMessage(id, Number(id.slice(1))));
     });
-    const { emails, resumeFrom } = await mailSince(mailbox, "inbox", new Date(0));
+    const { emails, resumeFrom } = await mailSince(mailbox, "received", new Date(0));
     assert.equal(emails.length, 200);
     assert.equal(emails[0].gmailId, "m249");
     assert.ok(resumeFrom && resumeFrom.getTime() <= emails[emails.length - 1].at.getTime());
     assert.ok(resumeFrom.getTime() > emails[0].at.getTime());
   });
 
+  it("reads the others when one message cannot be read, and starts again before that one", async () => {
+    stubGmail((url) => {
+      if (url.pathname.endsWith("/messages")) return json({ messages: [{ id: "c" }, { id: "b" }, { id: "a" }] });
+      const id = url.pathname.split("/").pop() as string;
+      return id === "b" ? json({}, 400) : json(fullMessage(id, { a: 30, c: 10 }[id] ?? 0));
+    });
+    const { emails, resumeFrom, problem } = await mailSince(mailbox, "received", new Date(0));
+    assert.deepEqual(emails.map((email) => email.gmailId), ["a", "c"]);
+    assert.equal(resumeFrom?.getTime(), emails[0].at.getTime() - 1000);
+    assert.match(problem ?? "", /Could not read an email/);
+  });
+
   it("gives every read a timeout", async () => {
     stubGmail(() => json({ messages: [] }));
-    await mailSince(mailbox, "inbox", new Date(0));
+    await mailSince(mailbox, "received", new Date(0));
     assert.ok(calls.every((call) => call.init.signal));
   });
 
   it("tries a rate-limited read again", async () => {
     let attempts = 0;
     stubGmail(() => (++attempts === 1 ? json({}, 429) : json({ messages: [] })));
-    const { emails } = await mailSince(mailbox, "inbox", new Date(0));
+    const { emails } = await mailSince(mailbox, "received", new Date(0));
     assert.deepEqual(emails, []);
     assert.equal(attempts, 2);
   });

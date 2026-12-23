@@ -1,12 +1,13 @@
 import "server-only";
-import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or } from "drizzle-orm";
+import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { cache } from "react";
 import { BOARD_LETTERS, type BoardDecision, type BoardLetter, type BoardOption, type BoardPick, type BoardRedraw, CLEARED, isRedrawn, redrawnMark, REPLACED, revisedLetter, revisingMark, UNJUDGED, verdictOf } from "@/lib/boards";
 import type { NoteReading } from "@/lib/noteReading";
-import { founderNote } from "@/lib/previewJobs";
+import { ACTIVE_JOB_STATUSES, asksAnewForNewDesign, BOARDS_STEP, founderNote } from "@/lib/previewJobs";
 import { db } from "../db/client";
-import { businesses, designBoards, previewJobs, type DesignBoard } from "../db/schema";
+import { businesses, designBoards, designerClaims, previewJobs, type DesignBoard } from "../db/schema";
 import { type Decider, deciders } from "../designers/people";
+import { isTurnedAway } from "../leads/turnedAway";
 
 /** How many decided boards the next draw and the next option writer learn from. */
 const DECISIONS_KEPT = 200;
@@ -37,7 +38,7 @@ export async function boardById(id: string): Promise<BoardWithLead | null> {
 
 /** Boards no founder has chosen from yet, the one that has waited longest first. */
 async function readBoardsWaiting(): Promise<BoardWithLead[]> {
-  const rows = await (await db()).select(WITH_LEAD).from(designBoards).innerJoin(businesses, eq(businesses.id, designBoards.businessId)).where(isNull(designBoards.chosenAt)).orderBy(asc(designBoards.createdAt));
+  const rows = await (await db()).select(WITH_LEAD).from(designBoards).innerJoin(businesses, eq(businesses.id, designBoards.businessId)).where(and(isNull(designBoards.chosenAt), sql`not ${isTurnedAway}`)).orderBy(asc(designBoards.createdAt));
   return rows.map(withLead);
 }
 
@@ -66,19 +67,23 @@ export async function boardsToChoose(): Promise<BoardWithLead[]> {
 
 /** How many businesses have designs that wait for a choice. The runner stops drawing new ones at the limit a founder set. */
 export async function countBoardsWaiting(): Promise<number> {
-  const [row] = await (await db()).select({ total: countDistinct(designBoards.businessId) }).from(designBoards).where(isNull(designBoards.chosenAt));
+  const [row] = await (await db())
+    .select({ total: countDistinct(designBoards.businessId) })
+    .from(designBoards)
+    .innerJoin(businesses, eq(businesses.id, designBoards.businessId))
+    .where(and(isNull(designBoards.chosenAt), sql`not ${isTurnedAway}`));
   return row?.total ?? 0;
 }
 
 /**
- * Takes a business's other waiting boards away when a founder decides about one, so it is asked once. They are cleared
+ * Takes a business's older waiting boards away when a founder decides about one, so it is asked once. They are cleared
  * a moment in the past: the decision made now stays the newest one, which is the one a build is held to.
  */
-export async function clearOlderWaiting(businessId: string, decidedId: string, by: string): Promise<void> {
+async function clearOlderWaiting(decided: DesignBoard, by: string): Promise<void> {
   await (await db())
     .update(designBoards)
     .set({ chosenLetter: CLEARED, feedback: "", chosenBy: by, chosenAt: new Date(Date.now() - 1000) })
-    .where(and(eq(designBoards.businessId, businessId), isNull(designBoards.chosenAt), ne(designBoards.id, decidedId)));
+    .where(and(eq(designBoards.businessId, decided.businessId), isNull(designBoards.chosenAt), lt(designBoards.createdAt, decided.createdAt)));
 }
 
 /** The newest boards of this business that still wait, or null when none do. */
@@ -146,12 +151,12 @@ export async function decisions(limit = DECISIONS_KEPT): Promise<BoardDecision[]
 export async function chooseBoard(id: string, letter: BoardLetter, feedback: string, by: string): Promise<DesignBoard | null> {
   const board = await boardById(id);
   if (!board || !board.options.some((option) => option.letter === letter)) return null;
-  await clearOlderWaiting(board.businessId, id, by);
   const [chosen] = await (await db())
     .update(designBoards)
     .set({ chosenLetter: letter, feedback: feedback.trim(), chosenBy: by, chosenAt: new Date() })
     .where(and(eq(designBoards.id, id), isNull(designBoards.chosenAt)))
     .returning();
+  if (chosen) await clearOlderWaiting(chosen, by);
   return chosen ?? null;
 }
 
@@ -173,12 +178,12 @@ export async function redrawBoards(id: string, feedback: string, by: string, aga
   const board = await boardById(id);
   const named = again.base ?? again.selected;
   if (!board || (named && !board.options.some((option) => option.letter === named))) return null;
-  await clearOlderWaiting(board.businessId, id, by);
   const [turnedDown] = await (await db())
     .update(designBoards)
     .set({ chosenLetter: again.base ? revisingMark(again.base) : redrawnMark(again.selected ?? null), feedback: feedback.trim(), chosenBy: by, chosenAt: new Date() })
     .where(and(eq(designBoards.id, id), isNull(designBoards.chosenAt)))
     .returning();
+  if (turnedDown) await clearOlderWaiting(turnedDown, by);
   return turnedDown ?? null;
 }
 
@@ -192,18 +197,33 @@ export async function redrawWaiting(by: string): Promise<DesignBoard[]> {
 }
 
 /**
- * Takes every waiting board off the Designs page and draws nothing in its place. No founder judged these designs, so
- * nothing is learned from them. A cleared lead built later draws new boards, never the cleared ones on the runner's disk.
+ * Takes every waiting board that no designer has claimed off the Designs page. No founder judged these designs, so
+ * nothing is learned from them. A lead that has no site yet goes back to the ones the runner starts by itself, and it
+ * draws new boards, never the cleared ones on the runner's disk.
  */
 export async function clearWaiting(by: string): Promise<DesignBoard[]> {
-  return decideWaiting(CLEARED, by);
+  const claimed = (await db()).select({ businessId: designerClaims.businessId }).from(designerClaims);
+  const cleared = await decideWaiting(CLEARED, by, notInArray(designBoards.businessId, claimed));
+  await releaseForRunner(cleared.map((board) => board.businessId));
+  return cleared;
 }
 
-async function decideWaiting(mark: string, by: string): Promise<DesignBoard[]> {
+/** Lets the runner start these businesses again by itself, where nothing is built or in the queue for them. */
+async function releaseForRunner(businessIds: string[]): Promise<void> {
+  if (!businessIds.length) return;
+  const database = await db();
+  const inWork = database.select({ businessId: previewJobs.businessId }).from(previewJobs).where(inArray(previewJobs.status, [...ACTIVE_JOB_STATUSES]));
+  await database
+    .update(businesses)
+    .set({ previewRequestedAt: null, previewRequestedBy: "" })
+    .where(and(inArray(businesses.id, businessIds), eq(businesses.previewUrl, ""), eq(businesses.stage, "new"), notInArray(businesses.id, inWork)));
+}
+
+async function decideWaiting(mark: string, by: string, among?: SQL): Promise<DesignBoard[]> {
   return (await db())
     .update(designBoards)
     .set({ chosenLetter: mark, feedback: "", chosenBy: by, chosenAt: new Date() })
-    .where(isNull(designBoards.chosenAt))
+    .where(and(isNull(designBoards.chosenAt), among))
     .returning();
 }
 
@@ -254,12 +274,24 @@ export async function saveReading(id: string, reading: NoteReading | null): Prom
 
 export type BoardChoice = { letter: BoardLetter; feedback: string; by: string; reading: NoteReading | null };
 
+/**
+ * The build of this board's choice failed, and no site has been built for the business since, so the choice still
+ * waits to be built. The names are written out because Drizzle drops the table from a column in a one-table query.
+ */
+export const choiceBuildFailed = sql<boolean>`exists (select 1 from ${previewJobs} failed where failed.id = ${designBoards}.built_job_id and failed.status = 'failed'
+  and not exists (select 1 from ${previewJobs} later where later.business_id = ${designBoards}.business_id and later.status = 'done' and later.step <> ${BOARDS_STEP} and later.finished_at > failed.finished_at))`;
+
+/** Ends the wait of every choice whose build failed. The job that drew the boards is stamped, since no build ever takes it. */
+async function letGoFailedChoices(businessId: string): Promise<void> {
+  await (await db()).update(designBoards).set({ builtJobId: sql`${designBoards.jobId}` }).where(and(eq(designBoards.businessId, businessId), choiceBuildFailed));
+}
+
 /** The lead's newest decided board that no other job has built from: what a build job for it is held to. */
 async function unbuiltDecision(businessId: string, jobId: string): Promise<DesignBoard | null> {
   const [board] = await (await db())
     .select()
     .from(designBoards)
-    .where(and(eq(designBoards.businessId, businessId), isNotNull(designBoards.chosenAt), or(isNull(designBoards.builtJobId), eq(designBoards.builtJobId, jobId))))
+    .where(and(eq(designBoards.businessId, businessId), isNotNull(designBoards.chosenAt), or(isNull(designBoards.builtJobId), eq(designBoards.builtJobId, jobId), choiceBuildFailed)))
     .orderBy(desc(designBoards.chosenAt))
     .limit(1);
   return board ?? null;
@@ -273,11 +305,13 @@ export async function choiceWaitsFor(businessId: string, jobId: string): Promise
 /**
  * The choice a build job carries to the runner: the lead's newest decided board, when no other job has built from it.
  * The first job to claim it is the one that builds it, and it gets the same choice again if it is cut off and resumed.
+ * When that build fails, the next job takes the choice over, unless its note asks for a new design.
  */
-export async function choiceForJob(businessId: string, jobId: string): Promise<BoardChoice | null> {
+export async function choiceForJob(businessId: string, jobId: string, note = ""): Promise<BoardChoice | null> {
+  if (asksAnewForNewDesign(note)) await letGoFailedChoices(businessId);
   const board = await unbuiltDecision(businessId, jobId);
   if (!board || !isLetter(board.chosenLetter)) return null;
-  if (!board.builtJobId) await (await db()).update(designBoards).set({ builtJobId: jobId }).where(eq(designBoards.id, board.id));
+  if (board.builtJobId !== jobId) await (await db()).update(designBoards).set({ builtJobId: jobId }).where(eq(designBoards.id, board.id));
   return { letter: board.chosenLetter, feedback: board.feedback, by: (await deciders())(board.chosenBy ?? "").name, reading: board.reading ?? null };
 }
 

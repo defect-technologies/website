@@ -2,7 +2,7 @@ import { ArrowUpRight, Clock, EnvelopeSimple } from "@phosphor-icons/react/dist/
 import type { Metadata } from "next";
 import { buttonClasses } from "@/components/Button";
 import { Notice } from "@/components/admin/ui";
-import { BusiestTimes, InsightCards, RangePicker, RankedList, ReachedYou, VisitorsCard } from "@/components/portal/Dashboard";
+import { BusiestTimes, InsightCards, RangePicker, RankedList, ButtonTaps, VisitorsCard } from "@/components/portal/Dashboard";
 import PortalShell from "@/components/portal/PortalShell";
 import { isConnectResult, type ConnectResult } from "@/lib/domainConnectResult";
 import { hasAnyData, insights, parseRange } from "@/lib/siteAnalytics";
@@ -12,16 +12,18 @@ import GoingLiveSteps from "@/components/portal/GoingLive";
 import { analyticsProject, isOwnerOf, portalContext } from "@/server/portal/context";
 import { goingLiveFor, isFinished, type GoingLive } from "@/server/portal/goingLive";
 import { isLive, type PortalSite } from "@/server/sites/clientSites";
+import { answeringUrl } from "@/server/sites/siteAddress";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-function SiteHeading({ site, name }: { site: PortalSite; name: string }) {
+/** liveAt is the address that opens the website today, or null before it has launched. */
+function SiteHeading({ name, liveAt }: { name: string; liveAt: string | null }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <h1 className="text-3xl font-semibold text-balance sm:text-4xl">{name}</h1>
-      {isLive(site) && (
-        <a href={site.url} target="_blank" rel="noreferrer" className="text-ink-soft hover:text-ink inline-flex items-center gap-1 self-start underline decoration-ink/20 underline-offset-4">
-          {new URL(site.url).host}
+      <h1 className="heading-page text-balance">{name}</h1>
+      {liveAt && (
+        <a href={liveAt} target="_blank" rel="noreferrer" className="text-ink-soft hover:text-ink inline-flex items-center gap-1 self-start underline decoration-ink/20 underline-offset-4">
+          {new URL(liveAt).host}
           <ArrowUpRight size={14} aria-hidden="true" />
           <span className="sr-only">(opens in a new tab)</span>
         </a>
@@ -34,7 +36,7 @@ function SiteHeading({ site, name }: { site: PortalSite; name: string }) {
 function BeforeLaunch({ context, going, name, connect }: { context: Awaited<ReturnType<typeof portalContext>>; going: GoingLive | null; name: string; connect: ConnectResult | null }) {
   return (
     <PortalShell context={context} path="/portal">
-      <SiteHeading site={context.site} name={name} />
+      <SiteHeading name={name} liveAt={null} />
       {going ? (
         <GoingLiveSteps going={going} slug={context.site.slug} name={name} connect={connect} />
       ) : (
@@ -56,14 +58,14 @@ export default async function PortalDashboard({ searchParams }: { searchParams: 
   const connect = isConnectResult(query.connect) ? query.connect : null;
   if (!isLive(site)) return <BeforeLaunch context={context} going={await lookUpGoingLive()} name={name} connect={connect} />;
   const days = parseRange(query.days);
-  const [going, analytics] = await Promise.all([lookUpGoingLive(), siteAnalytics(analyticsProject(site), days)]);
+  const [going, analytics, liveAt] = await Promise.all([lookUpGoingLive(), siteAnalytics(analyticsProject(site), days), answeringUrl(site)]);
   if (analytics.state !== "ok") console.error(`[portal] Analytics for ${site.slug} unavailable`, analytics);
   const several = context.sites.length > 1;
 
   return (
     <PortalShell context={context} path="/portal">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <SiteHeading site={site} name={name} />
+        <SiteHeading name={name} liveAt={liveAt} />
         <RangePicker days={days} site={several ? site.slug : undefined} />
       </div>
       {going && !isFinished(going) && <GoingLiveSteps going={going} slug={site.slug} name={name} connect={connect} />}
@@ -77,10 +79,10 @@ export default async function PortalDashboard({ searchParams }: { searchParams: 
       {analytics.state === "ok" && (
         <>
           <InsightCards items={insights(analytics.data, days)} />
-          <ReachedYou analytics={analytics.data} days={days} />
+          <ButtonTaps analytics={analytics.data} days={days} />
           <div className="grid gap-6 lg:grid-cols-2">
-            <RankedList title="Pages people reached you from" rows={analytics.data.actionPages} unit="people" />
-            <RankedList title="Where those customers came from" rows={analytics.data.actionSources} unit="people" />
+            <RankedList title="Pages where people tapped" rows={analytics.data.actionPages} unit="taps" />
+            <RankedList title="Where those visits came from" rows={analytics.data.actionSources} unit="taps" />
           </div>
           <VisitorsCard analytics={analytics.data} days={days} />
           <div className="grid gap-6 lg:grid-cols-2">

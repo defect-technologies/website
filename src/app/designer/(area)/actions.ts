@@ -22,8 +22,9 @@ async function decideOwn(kind: keyof typeof DONE, formData: FormData) {
   if (!board || result === "taken") redirect(`${DESIGNER_HOME}?missed=taken`);
   if (result === "gone" && !(await owns(designer.id, board.businessId))) redirect(`${DESIGNER_HOME}?missed=gone`);
   if (result === "claimed") await record(designer.email, "took a design", { businessId: board.businessId });
-  await decideBoard(kind, formData, designer.email);
+  const { missed } = await decideBoard(kind, formData, designer.email);
   refresh();
+  if (missed) redirect(`${DESIGNER_HOME}?missed=gone`);
   redirect(`${DESIGNER_HOME}?done=${DONE[kind]}`);
 }
 
@@ -31,7 +32,10 @@ export async function chooseAsDesignerAction(formData: FormData) {
   await decideOwn("choose", formData);
 }
 
+/** New designs are drawn from the designer's notes, so asking without any is refused before the business becomes theirs. */
 export async function redrawAsDesignerAction(formData: FormData) {
+  await requireDesigner();
+  if (!String(formData.get("feedback") ?? "").trim()) redirect(`${DESIGNER_HOME}?missed=notes`);
   await decideOwn("redraw", formData);
 }
 

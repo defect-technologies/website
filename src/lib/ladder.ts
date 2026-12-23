@@ -60,6 +60,7 @@ export const CAUSE = {
   send_blocked: { label: "The email cannot go out", holder: "you", stuck: true },
   send_manual: { label: "Wait for you to send", holder: "you" },
   send_ready: { label: "Go out in work hours", holder: "machine" },
+  emailed_follow_up_due: { label: "Follow-up waits for you to send", holder: "you" },
   emailed_opened: { label: "Opened the preview", holder: "them" },
   emailed_followed_up: { label: "Got the follow-up", holder: "them" },
   emailed_waiting: { label: "Wait for their reply", holder: "them" },
@@ -67,6 +68,7 @@ export const CAUSE = {
   talking_theirs: { label: "Wait for their answer", holder: "them" },
   setup_launching: { label: "The site launches now", holder: "machine" },
   setup_working: { label: "The Onboarding bot sets them up", holder: "machine" },
+  setup_cancelled: { label: "Cancelled their plan", holder: "nobody" },
   live_cancelled: { label: "Cancelled their plan", holder: "nobody" },
   live_request: { label: "A request is open", holder: "machine" },
   live_ok: { label: "No open request", holder: "nobody" },
@@ -88,9 +90,9 @@ export const STEP_CAUSES: Record<Step, Cause[]> = {
   build: ["asks_you", "build_failed", "build_abandoned", "build_paused", "building", "build_queued"],
   check: ["asks_you", "check_repair", "check_held", "check_waiting"],
   send: ["asks_you", "send_blocked", "send_manual", "send_ready"],
-  emailed: ["asks_you", "emailed_opened", "emailed_followed_up", "emailed_waiting"],
+  emailed: ["asks_you", "emailed_follow_up_due", "emailed_opened", "emailed_followed_up", "emailed_waiting"],
   talking: ["asks_you", "yours_to_answer", "talking_ours", "talking_theirs", "founder_handles"],
-  setting_up: ["asks_you", "yours_to_answer", "setup_launching", "setup_working", "founder_handles"],
+  setting_up: ["asks_you", "setup_cancelled", "yours_to_answer", "setup_launching", "setup_working", "founder_handles"],
   live: ["asks_you", "yours_to_answer", "live_cancelled", "live_request", "live_ok", "founder_handles"],
   closed: ["closed_passed", "closed_by_you", "closed_cancelled", "closed_lost", "closed_opted_out"],
 };
@@ -124,6 +126,8 @@ export type LadderFacts = {
   previewRequested: boolean;
   firstSent: boolean;
   followedUp: boolean;
+  /** The follow-up is due and only a founder can send it. */
+  followUpDue: boolean;
   opened: boolean;
   paid: boolean;
   cancelled: boolean;
@@ -144,6 +148,8 @@ export type LadderFacts = {
   requestOpen: boolean;
   /** A founder answers this business themselves, so the bots send it nothing. */
   founderAnswers: boolean;
+  /** They wrote last and no bot is going to answer in time. */
+  unanswered: boolean;
 };
 
 export type LadderSettings = { designBoards: boolean; autoSend: boolean };
@@ -168,6 +174,8 @@ function jobPlace(job: LatestJob, facts: LadderFacts, settings: LadderSettings):
   return at("build", job.abandoned ? "build_abandoned" : "building");
 }
 
+const failedBuild = (facts: LadderFacts) => facts.job?.status === "failed" && facts.job.kind === "preview" && !isSkipped(facts.job);
+
 /** A design or a build in progress, which says more about where the business is than its stage does. */
 function workPlace(facts: LadderFacts, settings: LadderSettings): Place | null {
   if (facts.board === "waiting") return at("design", "design_choose");
@@ -175,7 +183,7 @@ function workPlace(facts: LadderFacts, settings: LadderSettings): Place | null {
   if (job) return jobPlace(job, facts, settings);
   if (facts.board === "redraw") return at("design", "design_drawing");
   if (facts.job?.status === "waiting_for_usage") return at("build", "build_paused");
-  if (facts.job?.status === "failed" && facts.job.kind === "preview" && !isSkipped(facts.job)) return at("build", "build_failed");
+  if (failedBuild(facts)) return at("build", "build_failed");
   return null;
 }
 
@@ -213,6 +221,7 @@ function builtPlace(facts: LadderFacts, settings: LadderSettings): Place {
 }
 
 function emailedPlace(facts: LadderFacts): Place {
+  if (facts.followUpDue) return at("emailed", "emailed_follow_up_due");
   if (facts.opened) return at("emailed", "emailed_opened");
   return at("emailed", facts.followedUp ? "emailed_followed_up" : "emailed_waiting");
 }
@@ -222,15 +231,19 @@ const founderPlace = (step: Step, facts: LadderFacts): Place => at(step, facts.l
 
 function talkingPlace(facts: LadderFacts): Place {
   if (facts.founderAnswers) return founderPlace("talking", facts);
+  if (facts.unanswered) return at("talking", "yours_to_answer");
   return at("talking", facts.lastMessage === "in" ? "talking_ours" : "talking_theirs");
 }
 
 function setupPlace(facts: LadderFacts): Place {
   if (isActiveJob(facts.job) && facts.job.kind === "launch") return at("setting_up", "setup_launching");
+  if (facts.unanswered) return at("setting_up", "yours_to_answer");
+  if (facts.cancelled) return at("setting_up", "setup_cancelled");
   return facts.founderAnswers ? founderPlace("setting_up", facts) : at("setting_up", "setup_working");
 }
 
 function livePlace(facts: LadderFacts): Place {
+  if (facts.unanswered) return at("live", "yours_to_answer");
   if (facts.cancelled) return at("live", "live_cancelled");
   if (facts.founderAnswers) return founderPlace("live", facts);
   return at("live", facts.requestOpen ? "live_request" : "live_ok");
@@ -241,12 +254,16 @@ function lostPlace(facts: LadderFacts): Place {
   return at("closed", facts.firstSent ? "closed_lost" : "closed_by_you");
 }
 
+/** An owner who is looking waits for the build that failed, unless they wrote last: then their email comes first. */
+const unlessBuildFailed = (place: (facts: LadderFacts) => Place) => (facts: LadderFacts) =>
+  failedBuild(facts) && facts.lastMessage !== "in" ? at("build", "build_failed") : place(facts);
+
 const BY_STAGE: Record<Stage, (facts: LadderFacts, settings: LadderSettings) => Place> = {
   new: newPlace,
   preview_built: builtPlace,
-  sent: emailedPlace,
-  clicked: emailedPlace,
-  replied: talkingPlace,
+  sent: unlessBuildFailed(emailedPlace),
+  clicked: unlessBuildFailed(emailedPlace),
+  replied: unlessBuildFailed(talkingPlace),
   paid: setupPlace,
   live: livePlace,
   lost: lostPlace,

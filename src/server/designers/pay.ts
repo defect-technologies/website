@@ -1,6 +1,7 @@
 import "server-only";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { owedCents, paidEarnings } from "@/lib/designerWork";
+import { todayInPacific } from "@/lib/settleUp";
 import { db } from "../db/client";
 import { designerPayments, type DesignerPayment } from "../db/schema";
 import { type DesignerBusiness, designerBusinesses } from "./work";
@@ -16,6 +17,27 @@ export async function paymentsTo(designerId: string): Promise<DesignerPayment[]>
 export async function recordPayment(payment: { designerId: string; amountCents: number; paidOn: string; note: string; recordedBy: string }): Promise<DesignerPayment> {
   const [row] = await (await db()).insert(designerPayments).values(payment).returning();
   return row;
+}
+
+/**
+ * Records that a founder sent a designer everything owed, when that is still the amount the founder was shown.
+ * A lock for the designer makes a second press wait, find nothing owed, and record nothing.
+ */
+export async function settleDesigner(designerId: string, shownCents: number, recordedBy: string): Promise<DesignerPayment | null> {
+  const businesses = await designerBusinesses(designerId);
+  return (await db()).transaction(async (transaction) => {
+    await transaction.execute(sql`select pg_advisory_xact_lock(hashtext(${`settle-designer:${designerId}`}))`);
+    const payments = await transaction.select().from(designerPayments).where(eq(designerPayments.designerId, designerId));
+    const owed = owedCents(earningsFrom(businesses, payments), payments);
+    if (owed <= 0 || owed !== shownCents) return null;
+    const [row] = await transaction.insert(designerPayments).values({ designerId, amountCents: owed, paidOn: todayInPacific(), note: "", recordedBy }).returning();
+    return row;
+  });
+}
+
+export async function undoDesignerPayment(paymentId: string): Promise<DesignerPayment | null> {
+  const [row] = await (await db()).delete(designerPayments).where(eq(designerPayments.id, paymentId)).returning();
+  return row ?? null;
 }
 
 /** One month of each client's fee, for every design of theirs a business signed up for, the newest first. */

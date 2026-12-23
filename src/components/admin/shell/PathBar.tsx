@@ -1,23 +1,22 @@
 import { CaretLeft, CaretRight } from "@phosphor-icons/react/dist/ssr";
 import { Fragment } from "react";
 import AdminLink, { LinkArrow } from "./AdminLink";
+import { buttonClasses } from "@/components/Button";
 
 export type Crumb = { label: string; href: string };
 export type PagerLinks = { at: number; of: number; previous: string | null; next: string | null };
 
-const ROUND = "focus-visible:outline-ink grid size-10 shrink-0 place-items-center rounded-control focus-visible:outline-2";
-
 function Step({ href, label, children }: { href: string | null; label: string; children: React.ReactNode }) {
   if (!href) {
     return (
-      <span aria-disabled="true" className={`${ROUND} text-ink/25`}>
+      <span aria-disabled="true" className="text-ink/25 grid size-10 shrink-0 place-items-center">
         {children}
         <span className="sr-only">{label}, none</span>
       </span>
     );
   }
   return (
-    <AdminLink href={href} scroll={false} aria-label={label} className={`${ROUND} bg-paper-shade text-ink hover:bg-paper-shade/70`}>
+    <AdminLink href={href} scroll={false} aria-label={label} className={buttonClasses("soft", "icon")}>
       <LinkArrow>{children}</LinkArrow>
     </AdminLink>
   );
@@ -48,7 +47,7 @@ export default function PathBar({ crumbs, pager, noun = "business", always = fal
   const back = crumbs[crumbs.length - 1];
   return (
     <nav aria-label="Path" className={`flex items-center gap-2 ${always ? "" : "lg:hidden"}`}>
-      <AdminLink href={back.href} aria-label={`Back to ${back.label}`} className={`${ROUND} bg-paper-shade text-ink hover:bg-paper-shade/70`}>
+      <AdminLink href={back.href} aria-label={`Back to ${back.label}`} className={buttonClasses("soft", "icon")}>
         <LinkArrow>
           <CaretLeft size={18} weight="bold" aria-hidden="true" />
         </LinkArrow>
@@ -58,7 +57,7 @@ export default function PathBar({ crumbs, pager, noun = "business", always = fal
           <Fragment key={crumb.href}>
             {index > 0 && <CaretRight size={12} className="text-ink-faint shrink-0" aria-hidden="true" />}
             <li className="min-w-0">
-              <AdminLink href={crumb.href} className="text-ink-soft hover:text-ink focus-visible:outline-ink block truncate rounded px-1 py-2 font-medium focus-visible:outline-2">
+              <AdminLink href={crumb.href} className="text-ink-soft hover:text-ink focus-visible:outline-ink block truncate rounded-control px-1 py-2 font-medium focus-visible:outline-2">
                 {crumb.label}
               </AdminLink>
             </li>

@@ -9,8 +9,9 @@ import { resolveFlag } from "@/server/bots/flags";
 import { db } from "@/server/db/client";
 import { flags, type Flag } from "@/server/db/schema";
 import { handFlagToClaude } from "@/server/flags/claudeQueue";
+import { handBackToClientCare } from "@/server/inbound/requests";
 import { businessById } from "@/server/leads/businesses";
-import { requestPreview } from "@/server/runner/jobs";
+import { requestPreview, retryBuild } from "@/server/runner/jobs";
 
 const Resolution = z.object({
   id: z.uuid(),
@@ -22,9 +23,12 @@ type Resolution = z.infer<typeof Resolution>;
 async function retry(flag: Flag, founder: string): Promise<string | null> {
   const lead = flag.businessId ? await businessById(flag.businessId) : null;
   if (!lead) return null;
-  const kind = flag.topic === "launch" ? "launch" : "preview";
-  await requestPreview(lead, founder, "", kind);
-  return kind === "launch" ? "Retried the launch." : "Rebuilt the preview.";
+  if (flag.topic === "launch") {
+    await requestPreview(lead, founder, "", "launch");
+    return "Retried the launch.";
+  }
+  await retryBuild(lead, founder);
+  return "Rebuilt the preview.";
 }
 
 const RESOLVE: Record<Resolution["intent"], (flag: Flag, input: Resolution, founder: string) => Promise<[Exclude<FlagStatus, "open">, string] | null>> = {
@@ -39,10 +43,10 @@ const RESOLVE: Record<Resolution["intent"], (flag: Flag, input: Resolution, foun
 
 /** Hands an open flag to Claude: a Claude Code session picks it up within a few minutes (engine/ops/flag_worker.py). */
 export async function handToClaudeAction(form: FormData) {
-  await requireFounder();
+  const founder = await requireFounder();
   const id = z.uuid().safeParse(form.get("id"));
   if (!id.success) return;
-  await handFlagToClaude(id.data);
+  await handFlagToClaude(id.data, founder.email);
   revalidatePath("/admin", "layout");
 }
 
@@ -56,5 +60,6 @@ export async function resolveFlagAction(form: FormData) {
   const resolution = await RESOLVE[parsed.data.intent](flag, parsed.data, founder.email);
   if (!resolution) return;
   await resolveFlag(flag.id, resolution[0], resolution[1], founder.email);
+  if (resolution[0] === "answered") await handBackToClientCare(flag.id);
   revalidatePath("/admin", "layout");
 }

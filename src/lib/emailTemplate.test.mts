@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildersPhrase, fillTemplate } from "./emailTemplate";
+import { buildersPhrase, fillTemplate, DEFAULT_SETTINGS, strayBraces, templateProblems } from "./emailTemplate";
 
 test("a business on one of the three builders hears its own first", () => {
   assert.equal(buildersPhrase("WordPress"), "WordPress, Wix and Squarespace");
@@ -29,4 +29,13 @@ test("a label describing the site is not named as a builder", () => {
 test("the placeholder fills in a sentence", () => {
   const sentence = "We're a team of designers and web developers based in California who got fed up with {builders}.";
   assert.equal(fillTemplate(sentence, { builders: buildersPhrase("Wix") }), "We're a team of designers and web developers based in California who got fed up with Wix, WordPress and Squarespace.");
+});
+
+test("a misspelt variable, a spaced one and a missing preview link are all named", () => {
+  assert.deepEqual(strayBraces("Hi {first name}, see { link } at {price}"), ["{first name}", "{ link }"]);
+  assert.deepEqual(templateProblems({ followUp: "Hi {first name}, see { link }" }), [
+    "The follow-up has a variable that we can't fill: {first name}, { link }",
+    "Put {link} in the follow-up.",
+  ]);
+  assert.deepEqual(templateProblems(DEFAULT_SETTINGS), []);
 });

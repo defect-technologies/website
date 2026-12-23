@@ -68,7 +68,7 @@ export async function siteDetail(business: Business) {
     at: message.at,
     kind: message.direction === "in" ? "in" : "out",
     text: message.direction === "in" ? message.body.slice(0, 160) : message.subject,
-    who: message.direction === "in" ? "Them" : message.sentBy,
+    who: message.kind === "automatic" ? "Automatic message" : message.direction === "in" ? "Them" : message.sentBy,
   }));
   const events: HistoryItem[] = activity.filter((entry) => !entry.action.startsWith("sent") && entry.action !== "replied").map(eventItem);
   return {

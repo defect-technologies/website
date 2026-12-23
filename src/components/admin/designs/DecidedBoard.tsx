@@ -47,9 +47,9 @@ export function Decided({ board, by }: { board: BoardWithLead; by: string }) {
       {decided && <NoteOutcome feedback={board.feedback} reading={board.reading} context={{ verdict: decided.verdict, options: board.options, letter: decided.letter ?? "" }} />}
       <ul className="grid gap-5 lg:grid-cols-3">
         {board.options.map((option: BoardOption) => (
-          <li key={option.letter} className={`bg-surface shadow-card flex flex-col gap-4 rounded-2xl p-3 ${option.letter === marked ? "ring-good ring-2" : "opacity-70"}`}>
-            <a href={option.pictures.board} target="_blank" rel="noreferrer" className="focus-visible:outline-ink rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2">
-              <BoardPicture src={option.pictures.desktop} alt={`The first screen of option ${option.letter.toUpperCase()}, ${option.name}. Opens its whole board.`} className="aspect-[16/10] rounded-lg object-cover object-top" />
+          <Card as="li" key={option.letter} className={`flex flex-col gap-4 p-3 ${option.letter === marked ? "ring-good ring-2" : "opacity-70"}`}>
+            <a href={option.pictures.board} target="_blank" rel="noreferrer" className="focus-visible:outline-ink rounded-picture focus-visible:outline-2 focus-visible:outline-offset-2">
+              <BoardPicture src={option.pictures.desktop} alt={`The first screen of option ${option.letter.toUpperCase()}, ${option.name}. Opens its whole board.`} className="aspect-[16/10] rounded-picture object-cover object-top" />
             </a>
             <div className="flex flex-col gap-3 px-2 pb-2">
               <div className="flex items-center justify-between gap-3">
@@ -61,7 +61,7 @@ export function Decided({ board, by }: { board: BoardWithLead; by: string }) {
               </div>
               <OptionFacts option={option} />
             </div>
-          </li>
+          </Card>
         ))}
       </ul>
     </div>
@@ -73,7 +73,7 @@ export function RevisionNote({ revision }: { revision: Awaited<ReturnType<typeof
   if (!revision) return null;
   return (
     <Card className="flex flex-col gap-1 p-5">
-      <h2 className="text-lg font-semibold">
+      <h2 className="heading-section">
         Revisions of {revision.option.letter.toUpperCase()}, {revision.option.name}
       </h2>
       <p className="text-ink-soft max-w-prose text-pretty whitespace-pre-line">{revision.feedback}</p>

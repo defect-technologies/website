@@ -1,9 +1,9 @@
-import { Play } from "@phosphor-icons/react/dist/ssr";
 import type { ReactNode } from "react";
-import { resumeRunnerAction } from "@/app/admin/(panel)/setup/bots/actions";
 import { LADDER, STEP_LABEL, stepSlug, type LadderStep } from "@/lib/ladder";
-import { MOST_SEARCHES_PER_NIGHT, nextSearches } from "@/lib/research";
+import { MOST_SEARCHES_PER_NIGHT, nextSearches, SEARCH_AGAIN_AFTER_DAYS } from "@/lib/research";
 import { devShortcutsEnabled } from "@/server/env";
+import { boardsToChoose } from "@/server/boards/store";
+import { claimNames } from "@/server/designers/claims";
 import { funnelByArm } from "@/server/leads/businesses";
 import { runnerDay } from "@/server/overview";
 import { businessesWithWaitingDesigns } from "@/server/pipeline";
@@ -12,14 +12,16 @@ import { outreachSettingsOnce } from "@/server/requestCache";
 import { researchSettings } from "@/server/research";
 import { kindTallies } from "@/server/review/criticProposals";
 import { criticSettings } from "@/server/review/criticSettings";
+import { runnerStatus } from "@/server/runner/status";
 import { spotCheckSettings } from "@/server/spotChecks";
 import WaitingActions from "../designs/WaitingActions";
 import Fold from "../Fold";
 import LeadTools from "../overview/LeadTools";
+import RunnerHold from "../RunnerHold";
 import CriticSettings from "../setup/CriticSettings";
-import SubmitButton from "../SubmitButton";
 import Ratings from "./Ratings";
 import { SettingNumber, SettingSwitch, SettingText } from "./SettingControls";
+import { Card } from "../ui";
 
 const STATE_TONE = { quiet: "text-ink-soft", warn: "text-warn", bad: "text-bad" };
 
@@ -29,16 +31,16 @@ const STATE_TONE = { quiet: "text-ink-soft", warn: "text-warn", bad: "text-bad" 
  */
 function Block({ step, worker, children }: { step: LadderStep; worker: Worker; children?: ReactNode }) {
   return (
-    <section id={stepSlug(step)} aria-labelledby={`${stepSlug(step)}-name`} className="bg-surface shadow-card target:ring-ink/40 scroll-mt-6 rounded-2xl p-5 target:ring-2">
+    <Card as="section" id={stepSlug(step)} aria-labelledby={`${stepSlug(step)}-name`} className="target:ring-ink/40 scroll-mt-6 p-5 target:ring-2">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pb-1">
-        <h2 id={`${stepSlug(step)}-name`} className="flex items-baseline gap-2 text-lg font-semibold">
+        <h2 id={`${stepSlug(step)}-name`} className="heading-section flex items-baseline gap-2">
           {STEP_LABEL[step]}
           <span className="text-ink-faint text-base font-normal">{worker.name}</span>
         </h2>
         <p className={`text-sm ${STATE_TONE[worker.tone]}`}>{worker.state}</p>
       </header>
       {children && <div className="divide-ink/8 divide-y">{children}</div>}
-    </section>
+    </Card>
   );
 }
 
@@ -51,11 +53,18 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** How many waiting designs Clear all takes: the ones no designer has claimed. */
+async function clearableDesigns(): Promise<number> {
+  const ids = (await boardsToChoose()).map((board) => board.businessId);
+  return ids.length - (await claimNames(ids)).size;
+}
+
 /** The machine's settings, one block for each step of Pipeline. Each value is changed where it shows and saves by itself. */
 export default async function Automation() {
-  const [all, research, day, critics, tallies, checks, outreach, waiting, arms] = await Promise.all([workers(), researchSettings(), runnerDay(), criticSettings(), kindTallies(), spotCheckSettings(), outreachSettingsOnce(), businessesWithWaitingDesigns(), funnelByArm()]);
+  const [all, research, day, critics, tallies, checks, outreach, waiting, arms, clearable, { now }] = await Promise.all([workers(), researchSettings(), runnerDay(), criticSettings(), kindTallies(), spotCheckSettings(), outreachSettingsOnce(), businessesWithWaitingDesigns(), funnelByArm(), clearableDesigns(), runnerStatus()]);
   const runner = day.settings;
   const tonight = research.enabled ? nextSearches(research) : [];
+  const allResting = research.enabled && research.niches.length > 0 && research.areas.length > 0 && tonight.length === 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -64,6 +73,7 @@ export default async function Automation() {
         <SettingNumber name="search.searchesPerNight" label="Searches each night" value={research.searchesPerNight} min={1} max={MOST_SEARCHES_PER_NIGHT} />
         <SettingText name="search.niches" label={`Niches, ${research.niches.length} in the list, one on each line`} value={research.niches.join("\n")} rows={4} placeholder={"auto repair\ntattoo studio"} />
         <SettingText name="search.areas" label={`Areas, ${research.areas.length} in the list, one on each line`} value={research.areas.join("\n")} rows={3} placeholder={"Pasadena, CA\nGlendale, CA"} />
+        {allResting && <p className="text-warn flex min-h-12 items-center text-sm text-pretty">Every niche and area was searched in the last {SEARCH_AGAIN_AFTER_DAYS} days. Add one to search tonight.</p>}
         {tonight.length > 0 && (
           <Fold title={`The next ${tonight.length} searches`}>
             <ul className="text-ink-soft flex flex-col gap-1 text-sm">
@@ -85,20 +95,13 @@ export default async function Automation() {
         <SettingNumber name="runner.mostDesignsWaiting" label="Businesses whose designs can wait" value={runner.mostDesignsWaiting} min={1} max={100} />
         {waiting > 1 && (
           <Fold title={`All ${waiting} waiting designs`}>
-            <WaitingActions count={waiting} />
+            <WaitingActions count={waiting} clearable={clearable} />
           </Fold>
         )}
       </Block>
 
       <Block step="build" worker={all.build}>
-        {day.pausedUntil && (
-          <form action={resumeRunnerAction} className="flex min-h-12 items-center justify-between gap-4">
-            <span className="text-warn text-base">The runner is paused for Claude&apos;s usage limit</span>
-            <SubmitButton size="sm" variant="soft" icon={<Play size={16} aria-hidden="true" />}>
-              Resume now
-            </SubmitButton>
-          </form>
-        )}
+        <RunnerHold stopped={day.stopped} pausedUntil={day.pausedUntil} now={now} />
         <SettingSwitch name="runner.autoQueue" label="Start new businesses without me" checked={runner.autoQueue} />
         <SettingNumber name="runner.dailyCap" label="Builds each day" value={runner.dailyCap} min={0} max={100} />
         <SettingSwitch name="critics.enabled" label="Critics on each build" checked={critics.enabled} />

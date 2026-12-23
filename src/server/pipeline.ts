@@ -2,11 +2,17 @@ import "server-only";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { cache } from "react";
 import { boardStateOf, causeSpec, placeOf, STEP_CAUSES, STEPS, type Cause, type LadderFacts, type LadderSettings, type Place, type Step } from "@/lib/ladder";
+import type { Bot } from "@/lib/bots";
+import { needsFounder } from "@/lib/botWatch";
 import type { FlagRow } from "./bots/flags";
+import { lastCheckIns } from "./bots/watch";
 import { db } from "./db/client";
 import { businesses, designBoards, previewJobs, previewReviews, type Business, type PreviewJob } from "./db/schema";
+import { choiceBuildFailed } from "./boards/store";
 import type { ThreadSummary } from "./mail/threads";
+import { sendsByItself } from "./outreach/autoSend";
 import { flagsOnce, queueOnce, runnerSettingsOnce, threadsOnce } from "./requestCache";
+import { newestFirst } from "./runner/jobs";
 import { runnerStatus } from "./runner/status";
 
 /** The build columns the pipeline reads. The log, critic notes and launch result stay in the database. */
@@ -46,7 +52,7 @@ async function latestJobs(): Promise<Map<string, PipelineJob>> {
       finishedAt: previewJobs.finishedAt,
     })
     .from(previewJobs)
-    .orderBy(previewJobs.businessId, desc(previewJobs.createdAt));
+    .orderBy(previewJobs.businessId, ...newestFirst);
   return new Map(rows.map((job) => [job.businessId, job]));
 }
 
@@ -58,7 +64,7 @@ type BoardFacts = { waitingId: string | null; waitingSince: Date | null; decided
  */
 async function readBoardFacts(): Promise<Map<string, BoardFacts>> {
   const rows = await (await db())
-    .select({ id: designBoards.id, businessId: designBoards.businessId, chosenAt: designBoards.chosenAt, chosenLetter: designBoards.chosenLetter, builtJobId: designBoards.builtJobId, createdAt: designBoards.createdAt })
+    .select({ id: designBoards.id, businessId: designBoards.businessId, chosenAt: designBoards.chosenAt, chosenLetter: designBoards.chosenLetter, builtJobId: designBoards.builtJobId, createdAt: designBoards.createdAt, buildFailed: choiceBuildFailed })
     .from(designBoards)
     .orderBy(asc(designBoards.createdAt));
   const facts = new Map<string, BoardFacts>();
@@ -69,7 +75,7 @@ async function readBoardFacts(): Promise<Map<string, BoardFacts>> {
     facts.set(board.businessId, {
       waitingId: waits ? board.id : known.waitingId,
       waitingSince: waits ? (known.waitingSince ?? board.createdAt) : known.waitingSince,
-      decided: laterDecision ? { chosenLetter: board.chosenLetter, builtJobId: board.builtJobId, at: board.chosenAt! } : known.decided,
+      decided: laterDecision ? { chosenLetter: board.chosenLetter, builtJobId: board.buildFailed ? null : board.builtJobId, at: board.chosenAt! } : known.decided,
     });
   }
   return facts;
@@ -113,6 +119,8 @@ type Sources = {
   threads: Map<string, ThreadSummary>;
   abandoned: Set<string>;
   blockers: Map<string, string[]>;
+  checkIns: Map<Bot, Date | null>;
+  followUpsDue: Set<string>;
 };
 
 /** What the business's own row says, before its builds, boards and emails are asked. */
@@ -139,9 +147,11 @@ function jobFacts(job: PipelineJob | null, abandoned: Set<string>): LadderFacts[
 function factsOf(business: Business, sources: Sources): LadderFacts {
   const boards = sources.boards.get(business.id);
   const built = sources.built.get(business.id);
-  const lastMessage = sources.threads.get(business.id)?.lastDirection ?? null;
+  const thread = sources.threads.get(business.id);
+  const lastMessage = thread?.lastDirection ?? null;
   return {
     ...ownFacts(business),
+    followUpDue: sources.followUpsDue.has(business.id),
     job: jobFacts(sources.jobs.get(business.id) ?? null, sources.abandoned),
     board: boardStateOf(Boolean(boards?.waitingId), boards?.decided ?? null),
     review: sources.reviews.get(business.id) ?? null,
@@ -151,6 +161,7 @@ function factsOf(business: Business, sources: Sources): LadderFacts {
     lastMessage,
     flagged: (sources.flags.get(business.id)?.length ?? 0) > 0,
     requestOpen: lastMessage === "in",
+    unanswered: needsFounder({ lastDirection: lastMessage, lastAt: thread?.lastAt ?? null, stage: business.stage, founderAnswers: business.founderAnswers }, sources.checkIns, new Date()),
   };
 }
 
@@ -182,7 +193,7 @@ function grouped<Key, Value>(items: Value[], keyOf: (item: Value) => Key | null)
 }
 
 async function readSources(): Promise<Sources & { all: Business[]; settings: LadderSettings }> {
-  const [all, jobs, boards, reviews, built, flags, threads, runner, queue, settings] = await Promise.all([
+  const [all, jobs, boards, reviews, built, flags, threads, runner, queue, settings, checkIns] = await Promise.all([
     (await db()).select().from(businesses).orderBy(desc(businesses.updatedAt)),
     latestJobs(),
     boardFacts(),
@@ -193,6 +204,7 @@ async function readSources(): Promise<Sources & { all: Business[]; settings: Lad
     runnerStatus(),
     queueOnce(),
     runnerSettingsOnce(),
+    lastCheckIns(),
   ]);
   const unsent = [...queue.requested, ...queue.firstEmails];
   return {
@@ -205,6 +217,8 @@ async function readSources(): Promise<Sources & { all: Business[]; settings: Lad
     threads: new Map(threads.map((thread) => [thread.business.id, thread])),
     abandoned: new Set(runner.abandoned.map((job) => job.id)),
     blockers: new Map(unsent.map((item) => [item.business.id, item.blockers])),
+    checkIns,
+    followUpsDue: new Set(queue.followUps.filter((item) => !sendsByItself(item, queue.settings.autoSend)).map((item) => item.business.id)),
     settings: { designBoards: settings.designBoards, autoSend: queue.settings.autoSend },
   };
 }

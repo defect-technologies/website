@@ -1,9 +1,13 @@
 "use client";
 
-import { CheckCircle, FloppyDisk, PaperPlaneTilt, Warning } from "@phosphor-icons/react";
-import { useActionState, useRef, useState, useTransition } from "react";
+import { ArrowCounterClockwise, CheckCircle, FloppyDisk, PaperPlaneTilt, Warning } from "@phosphor-icons/react";
+import { useRef, useState, useTransition } from "react";
+import { useFormAction } from "@/hooks/useFormAction";
+import { useKeptDraft } from "@/hooks/useKeptDraft";
+import { attempt } from "@/lib/attempt";
+import { NOTHING_SAVED } from "@/lib/failures";
 import { saveEmailsAction, sendTestEmailAction, type SettingResult } from "@/app/admin/(panel)/settings/actions";
-import { fillTemplate, PLACEHOLDERS, type OutreachSettings, type Placeholder, type TemplateValues } from "@/lib/emailTemplate";
+import { fillTemplate, PLACEHOLDERS, templateProblems, type EmailTemplates, type OutreachSettings, type Placeholder, type TemplateValues } from "@/lib/emailTemplate";
 import { Button } from "../../Button";
 import { controlClass, TextField } from "../fields";
 import Fold from "../Fold";
@@ -31,13 +35,14 @@ function missingFrom(body: string, address: string): string[] {
   return missing;
 }
 
-function LegalCheck({ body, address }: { body: string; address: string }) {
-  const missing = missingFrom(body, address);
+/** Everything that would stop the email in view: its variables, its link, and what the law asks. */
+function SendCheck({ templates, body, address }: { templates: Partial<EmailTemplates>; body: string; address: string }) {
+  const missing = [...templateProblems(templates), ...missingFrom(body, address)];
   if (missing.length === 0) {
     return (
       <p className="text-good flex items-center gap-1.5 text-sm font-medium">
         <CheckCircle size={16} weight="fill" aria-hidden="true" />
-        The opt-out line and the address are there.
+        Nothing is missing.
       </p>
     );
   }
@@ -81,7 +86,7 @@ function Body({ id, value, onChange }: { id: string; value: string; onChange: (n
             onClick={() => insert(name)}
             aria-label={`Insert {${name}}: ${PLACEHOLDERS[name]}`}
             title={PLACEHOLDERS[name]}
-            className="bg-paper-shade hover:bg-ink/10 focus-visible:outline-ink min-h-8 rounded-md px-2 font-mono text-sm focus-visible:outline-2"
+            className="bg-paper-shade hover:bg-ink/10 focus-visible:outline-ink min-h-8 rounded-control px-2 font-mono text-sm focus-visible:outline-2"
           >
             {`{${name}}`}
           </button>
@@ -94,7 +99,7 @@ function Body({ id, value, onChange }: { id: string; value: string; onChange: (n
 function TestButton({ subject, body }: { subject: string; body: string }) {
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<SettingResult | null>(null);
-  const send = () => startTransition(async () => setResult(await sendTestEmailAction({ subject, body })));
+  const send = () => startTransition(async () => setResult(await attempt(() => sendTestEmailAction({ subject, body }), { ok: false, message: "The test didn't finish. Check your connection and try again." })));
   return (
     <>
       <Button variant="soft" onClick={send} disabled={pending} aria-busy={pending} icon={<PaperPlaneTilt size={18} aria-hidden="true" />}>
@@ -109,6 +114,33 @@ function TestButton({ subject, body }: { subject: string; body: string }) {
   );
 }
 
+/** The seven values the form saves, as they are stored. */
+function storedEmails({ subject, firstEmail, followUp, requestSubject, requestEmail, senderName, mailingAddress }: OutreachSettings) {
+  return { subject, firstEmail, followUp, requestSubject, requestEmail, senderName, mailingAddress };
+}
+
+type Field = keyof ReturnType<typeof storedEmails>;
+
+/** The form's values, kept until they are saved. Spaces at either end are not a change, because saving drops them. */
+function useEmailDraft(settings: OutreachSettings) {
+  const stored = storedEmails(settings);
+  const { value: draft, setValue: setDraft, markSent, discard } = useKeptDraft("emails", stored);
+  const set = (field: Field) => (next: string) => setDraft({ ...draft, [field]: next });
+  const changed = (Object.keys(stored) as Field[]).some((field) => draft[field].trim() !== stored[field].trim());
+  return { draft, set, changed, markSent, discard };
+}
+
+function Unsaved({ onDiscard }: { onDiscard: () => void }) {
+  return (
+    <>
+      <span className="text-warn text-sm font-medium">Not saved yet</span>
+      <Button variant="ghost" onClick={onDiscard} icon={<ArrowCounterClockwise size={18} aria-hidden="true" />}>
+        Use the saved text
+      </Button>
+    </>
+  );
+}
+
 type Props = { settings: OutreachSettings; sample: TemplateValues; sampleName: string };
 
 /**
@@ -116,25 +148,20 @@ type Props = { settings: OutreachSettings; sample: TemplateValues; sampleName: s
  * asked us. One of them shows at a time, and Save keeps all three with the sender's name and address.
  */
 export default function EmailsEditor({ settings, sample, sampleName }: Props) {
-  const [state, action] = useActionState(saveEmailsAction, { ok: false, message: "" } as SettingResult);
+  const [state, action] = useFormAction(saveEmailsAction, { ok: false, message: "" } as SettingResult, () => ({ ok: false, message: NOTHING_SAVED }));
   const [which, setWhich] = useState<Which>("first");
-  const [subject, setSubject] = useState(settings.subject);
-  const [firstEmail, setFirstEmail] = useState(settings.firstEmail);
-  const [followUp, setFollowUp] = useState(settings.followUp);
-  const [requestSubject, setRequestSubject] = useState(settings.requestSubject);
-  const [requestEmail, setRequestEmail] = useState(settings.requestEmail);
-  const [senderName, setSenderName] = useState(settings.senderName);
-  const [address, setAddress] = useState(settings.mailingAddress);
+  const { draft, set, changed, markSent, discard } = useEmailDraft(settings);
+  const { subject, firstEmail, followUp, requestSubject, requestEmail, senderName, mailingAddress: address } = draft;
   const values = { ...sample, sender: senderName, address: address || "{address}" };
 
   const EMAIL = {
-    first: { when: "It goes out after a site is approved.", subject, setSubject, body: firstEmail, setBody: setFirstEmail },
-    follow: { when: `It goes out ${settings.followUpAfterDays} days after the first email, if they did not reply. Its subject is the first subject with "Re:".`, subject: `Re: ${subject}`, setSubject: null, body: followUp, setBody: setFollowUp },
-    asked: { when: "It goes out from hello@defect.tech to a business that asked us, after its site is approved.", subject: requestSubject, setSubject: setRequestSubject, body: requestEmail, setBody: setRequestEmail },
+    first: { when: "It goes out after a site is approved.", subject, setSubject: set("subject"), body: firstEmail, setBody: set("firstEmail"), templates: { subject, firstEmail } },
+    follow: { when: `It goes out ${settings.followUpAfterDays} days after the first email, if they did not reply. Its subject is the first subject with "Re:".`, subject: `Re: ${subject}`, setSubject: null, body: followUp, setBody: set("followUp"), templates: { followUp } },
+    asked: { when: "It goes out from hello@defect.tech to a business that asked us, after its site is approved.", subject: requestSubject, setSubject: set("requestSubject"), body: requestEmail, setBody: set("requestEmail"), templates: { requestSubject, requestEmail } },
   }[which];
 
   return (
-    <form action={action} className="flex max-w-2xl flex-col gap-5">
+    <form action={action} onSubmit={markSent} className="flex max-w-2xl flex-col gap-5">
       {/* Every email is saved together, so the two that don't show still go with the form. */}
       <input type="hidden" name="subject" value={subject} />
       <input type="hidden" name="firstEmail" value={firstEmail} />
@@ -148,14 +175,14 @@ export default function EmailsEditor({ settings, sample, sampleName }: Props) {
       </div>
       <TextField label="Subject" id="email-subject" value={EMAIL.subject} readOnly={!EMAIL.setSubject} onChange={(event) => EMAIL.setSubject?.(event.target.value)} className={EMAIL.setSubject ? "" : "text-ink-soft bg-paper-shade/50"} />
       <Body id="email-body" value={EMAIL.body} onChange={EMAIL.setBody} />
-      <LegalCheck body={EMAIL.body} address={address} />
+      <SendCheck templates={EMAIL.templates} body={EMAIL.body} address={address} />
       <Fold title={`Preview as ${sampleName} gets it`}>
         <Letter subject={fillTemplate(EMAIL.subject, values)} template={EMAIL.body} values={values} />
       </Fold>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="Sender name" name="senderName" value={senderName} onChange={(event) => setSenderName(event.target.value)} required />
-        <TextField label="Mailing address" name="mailingAddress" value={address} onChange={(event) => setAddress(event.target.value)} />
+        <TextField label="Sender name" name="senderName" value={senderName} onChange={(event) => set("senderName")(event.target.value)} required />
+        <TextField label="Mailing address" name="mailingAddress" value={address} onChange={(event) => set("mailingAddress")(event.target.value)} />
       </div>
       {state.message && <Notice tone={state.ok ? "good" : "bad"}>{state.message}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
@@ -163,6 +190,7 @@ export default function EmailsEditor({ settings, sample, sampleName }: Props) {
           Save
         </SubmitButton>
         <TestButton subject={EMAIL.subject} body={EMAIL.body} />
+        {changed && <Unsaved onDiscard={discard} />}
       </div>
     </form>
   );

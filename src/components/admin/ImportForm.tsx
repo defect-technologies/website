@@ -1,13 +1,13 @@
 "use client";
 
 import { UploadSimple } from "@phosphor-icons/react";
-import { useActionState } from "react";
+import { useFormAction } from "@/hooks/useFormAction";
 import { importAction, type FormResult } from "@/app/admin/(panel)/sites/actions";
 import SubmitButton from "./SubmitButton";
 import { Notice } from "./ui";
 
 export default function ImportForm() {
-  const [state, action] = useActionState(importAction, { ok: false, message: "" } as FormResult);
+  const [state, action] = useFormAction(importAction, { ok: false, message: "" } as FormResult, () => ({ ok: false, message: "The import didn't finish. Check your connection and try again." }));
   return (
     <form action={action} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">

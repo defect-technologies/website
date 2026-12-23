@@ -57,7 +57,7 @@ function OutcomeToggle({ outcome, history }: { outcome: BuildOutcome; history: H
       replace
       aria-label={`${action}, ${history.counts[outcome]}`}
       title={action}
-      className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-2.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ink ${isHidden ? "hover:bg-paper-shade" : "bg-surface shadow-card hover:bg-paper-shade"}`}
+      className={`inline-flex min-h-9 items-center gap-2 rounded-control px-2.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ink ${isHidden ? "hover:bg-paper-shade" : "bg-surface shadow-card hover:bg-paper-shade"}`}
     >
       {isHidden ? <StatusMark icon={EyeSlash} label={<span className="line-through">{label}</span>} /> : <StatusMark icon={look.icon} tone={look.tone} label={label} />}
       <span className="text-ink-faint text-sm tabular-nums">{history.counts[outcome]}</span>

@@ -3,7 +3,7 @@
 import { CircleNotch, Lock } from "@phosphor-icons/react";
 import { PaymentElement, useCheckoutElements, type StripeCheckoutElementsValue } from "@stripe/react-stripe-js/checkout";
 import { useState, type FormEvent } from "react";
-import { acceptTermsAction } from "@/app/welcome/[code]/actions";
+import { acceptTermsAction, recordEarlierPaymentAction } from "@/app/welcome/[code]/actions";
 import { Button } from "../Button";
 import { TextField } from "../admin/fields";
 import { Card, Notice } from "../admin/ui";
@@ -29,18 +29,20 @@ export function CheckoutLoading() {
       {[0, 1, 2].map((row) => (
         <div key={row} className="flex flex-col gap-2" aria-hidden="true">
           <span className="bg-paper-shade h-4 w-32 rounded-sm" />
-          <span className="bg-paper-shade h-11 rounded-lg" />
+          <span className="bg-paper-shade h-11 rounded-control" />
         </div>
       ))}
     </Card>
   );
 }
 
-export default function CheckoutForm({ code, suggestedEmail }: { code: string; suggestedEmail: string }) {
+type FormProps = { code: string; suggestedEmail: string; emailHint?: string; onAlreadyPaid: () => void };
+
+export default function CheckoutForm(props: FormProps) {
   const result = useCheckoutElements();
   if (result.type === "loading") return <CheckoutLoading />;
   if (result.type === "error") return <CheckoutFailed />;
-  return <PaymentForm checkout={result.checkout} code={code} suggestedEmail={suggestedEmail} />;
+  return <PaymentForm checkout={result.checkout} {...props} />;
 }
 
 type Checkout = StripeCheckoutElementsValue;
@@ -63,7 +65,7 @@ async function pay(checkout: Checkout, code: string, email: string): Promise<str
   return paid.error.code === "paymentFailed" ? "" : paid.error.message;
 }
 
-function PaymentForm({ checkout, code, suggestedEmail }: { checkout: Checkout; code: string; suggestedEmail: string }) {
+function PaymentForm({ checkout, code, suggestedEmail, emailHint = "You'll sign in to your portal with this email. It's also where we'll write to you.", onAlreadyPaid }: FormProps & { checkout: Checkout }) {
   const [email, setEmail] = useState(suggestedEmail);
   const [paying, setPaying] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -75,7 +77,12 @@ function PaymentForm({ checkout, code, suggestedEmail }: { checkout: Checkout; c
     if (!event.currentTarget.reportValidity()) return;
     setPaying(true);
     setProblem(null);
-    const failure = await pay(checkout, code, email.trim()).catch(() => "The payment didn't go through. Check your connection and try again.");
+    const attempt = async () => {
+      if (!(await recordEarlierPaymentAction(code))) return pay(checkout, code, email.trim());
+      onAlreadyPaid();
+      return null;
+    };
+    const failure = await attempt().catch(() => "The payment didn't go through. Check your connection and try again.");
     if (failure !== null) {
       setProblem(failure || null);
       setPaying(false);
@@ -94,7 +101,7 @@ function PaymentForm({ checkout, code, suggestedEmail }: { checkout: Checkout; c
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           onBlur={(event) => shareEmail(checkout, event.currentTarget)}
-          hint="You'll sign in to your portal with this email. It's also where we'll write to you."
+          hint={emailHint}
         />
         {needsCard && <PaymentElement options={PAYMENT_FIELDS} />}
         <PromoCode checkout={checkout} />

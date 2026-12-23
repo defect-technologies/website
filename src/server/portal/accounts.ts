@@ -1,24 +1,28 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, gte, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
+import { slotsUsed, takeSlots, type Cap } from "../attempts";
 import { db } from "../db/client";
-import { portalAccounts, portalFailedSignIns, portalLinks } from "../db/schema";
+import { portalAccounts, portalLinks } from "../db/schema";
 import { emailReady, sendPlainEmail } from "../editor/linkSender";
 import { env } from "../env";
+import { tellFoundersOncePerDay } from "../flags/founderNotice";
 import { hashPassword, passwordMatches, PASSWORD_MIN } from "./passwords";
 import { hasPortalAccess } from "../sites/clientSites";
 import { startPortalSession } from "./session";
 
 const LINK_MINUTES = 15;
-const LINKS_PER_CALLER = 3;
-const LINKS_PER_SITE = 10;
 const FAILURES_PER_CALLER = 5;
 const FAILURES_PER_SITE = 20;
 const LOCKOUT_MINUTES = 15;
+const DAY_MINUTES = 24 * 60;
+/** The email plan sends 100 a day. Public requests stop short of that, so the links founders send still go. */
+const LINK_BUDGET: Cap = { bucket: "link-budget", limit: 70, minutes: DAY_MINUTES };
+const LINK_BUDGET_WARNING = 50;
 
 const hash = (code: string) => createHash("sha256").update(code).digest("hex");
 const normalize = (email: string) => email.trim().toLowerCase();
-const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000);
+const bucket = (...parts: string[]) => parts.join("|");
 
 /** Only portal pages may follow a sign-in, so a link can't be used to send someone elsewhere. */
 export function safeNext(next: string | null | undefined): string {
@@ -33,48 +37,22 @@ async function signIn(email: string) {
   await startPortalSession(email);
 }
 
-async function failuresSince(email: string, minutes: number) {
-  const [row] = await (await db())
-    .select({ count: sql<number>`count(*)::int` })
-    .from(portalFailedSignIns)
-    .where(and(eq(portalFailedSignIns.email, email), gte(portalFailedSignIns.at, minutesAgo(minutes))));
-  return row?.count ?? 0;
-}
-
-/** Counts of one caller's attempts for one email share the failures table, under a key no email can equal. */
-const callerBucket = (kind: "wrong-password" | "link-request", callerKey: string, email: string) => `${kind}|${callerKey}|${email}`;
-
-async function recordAttempt(bucket: string) {
-  await (await db()).insert(portalFailedSignIns).values({ email: bucket });
-}
-
-async function callerIsOverLimit(bucket: string | undefined, limit: number) {
-  return bucket !== undefined && (await failuresSince(bucket, LOCKOUT_MINUTES)) >= limit;
-}
-
-async function linksSince(email: string, minutes: number) {
-  const [row] = await (await db())
-    .select({ count: sql<number>`count(*)::int` })
-    .from(portalLinks)
-    .where(and(eq(portalLinks.email, email), gte(portalLinks.createdAt, minutesAgo(minutes))));
-  return row?.count ?? 0;
-}
-
 export type PasswordSignIn = "signed-in" | "wrong" | "locked";
+
+function passwordCaps(email: string, callerKey: string | undefined): Cap[] {
+  const perCaller = callerKey ? [{ bucket: bucket("wrong-password", callerKey, email), limit: FAILURES_PER_CALLER, minutes: LOCKOUT_MINUTES }] : [];
+  return [...perCaller, { bucket: email, limit: FAILURES_PER_SITE, minutes: LOCKOUT_MINUTES }];
+}
 
 /** The same answer for an unknown email and a wrong password, so the form can't reveal who our clients are. */
 export async function signInWithPassword(rawEmail: string, password: string, callerKey?: string): Promise<PasswordSignIn> {
   const email = normalize(rawEmail);
-  const callerFailures = callerKey ? callerBucket("wrong-password", callerKey, email) : undefined;
-  if ((await failuresSince(email, LOCKOUT_MINUTES)) >= FAILURES_PER_SITE) return "locked";
-  if (await callerIsOverLimit(callerFailures, FAILURES_PER_CALLER)) return "locked";
+  const attempt = await takeSlots(passwordCaps(email, callerKey));
+  if (!attempt.ok) return "locked";
   const [account] = await (await db()).select().from(portalAccounts).where(eq(portalAccounts.email, email));
   const matches = Boolean(account?.passwordHash) && (await passwordMatches(password, account.passwordHash));
-  if (!matches || !(await hasPortalAccess(email))) {
-    await recordAttempt(email);
-    if (callerFailures) await recordAttempt(callerFailures);
-    return "wrong";
-  }
+  if (!matches || !(await hasPortalAccess(email))) return "wrong";
+  await attempt.release();
   await signIn(email);
   return "signed-in";
 }
@@ -96,25 +74,22 @@ function linkEmailText(url: string): string {
 
 export type LinkRequest = "sent" | "not-ready" | "limited";
 
-/** Counts the request against its caller, and says whether that caller may still ask for a link for this email. */
-async function callerMayRequestLink(email: string, callerKey: string | undefined): Promise<boolean> {
-  if (!callerKey) return true;
-  const bucket = callerBucket("link-request", callerKey, email);
-  if (await callerIsOverLimit(bucket, LINKS_PER_CALLER)) return false;
-  await recordAttempt(bucket);
-  return true;
+function callerCaps(email: string, callerKey: string | undefined): Cap[] {
+  if (!callerKey) return [];
+  return [
+    { bucket: bucket("link-request", callerKey, email), limit: 3, minutes: LINK_MINUTES },
+    { bucket: bucket("link-caller", callerKey), limit: 10, minutes: DAY_MINUTES },
+  ];
 }
 
-/**
- * Emails a one-time sign-in link to an owner or editor. Answers "sent" for an email with no site, so nobody learns
- * who has a site. A request over a cap answers "limited", and each caller has its own cap so one cannot use up another's.
- */
-export async function emailPortalLink(rawEmail: string, next: string, callerKey?: string): Promise<LinkRequest> {
-  if (!emailReady()) return "not-ready";
-  const email = normalize(rawEmail);
-  if (!(await callerMayRequestLink(email, callerKey))) return "limited";
-  if (!(await hasPortalAccess(email))) return "sent";
-  if ((await linksSince(email, LINK_MINUTES)) >= LINKS_PER_SITE) return "limited";
+function recipientCaps(email: string): Cap[] {
+  return [
+    { bucket: bucket("link-quarter", email), limit: 10, minutes: LINK_MINUTES },
+    { bucket: bucket("link-day", email), limit: 15, minutes: DAY_MINUTES },
+  ];
+}
+
+async function sendLink(email: string, next: string) {
   const code = randomBytes(32).toString("base64url");
   await (await db()).insert(portalLinks).values({ codeHash: hash(code), email, next: safeNext(next), expiresAt: new Date(Date.now() + LINK_MINUTES * 60 * 1000) });
   const url = new URL("/portal/open", env.siteUrl());
@@ -123,7 +98,33 @@ export async function emailPortalLink(rawEmail: string, next: string, callerKey?
     await sendPlainEmail({ to: email, subject: "Your link to sign in to Defect Technologies", text: linkEmailText(url.toString()) });
   } catch (error) {
     console.error("[portal] Sign-in email failed to send", error);
+    await tellFoundersOncePerDay("link-send-failed", "A sign-in email did not send", `The email service refused a sign-in link for ${email}: ${(error as Error).message}`);
   }
+}
+
+async function warnAboutLinkBudget() {
+  const used = await slotsUsed(LINK_BUDGET);
+  if (used >= LINK_BUDGET.limit) {
+    await tellFoundersOncePerDay("link-budget-spent", "Sign-in emails are used up for today", `${used} sign-in links went out in the last day. The sign-in pages send no more until some of them are a day old.`);
+  } else if (used >= LINK_BUDGET_WARNING) {
+    await tellFoundersOncePerDay("link-budget-low", "Sign-in emails are running low", `${used} of ${LINK_BUDGET.limit} sign-in links went out in the last day.`);
+  }
+}
+
+/**
+ * Emails a one-time sign-in link to an owner or editor. Answers "sent" for an email with no site, so nobody learns
+ * who has a site. A request over a cap answers "limited", and each caller has its own cap so one cannot use up another's.
+ * The daily budget is checked before the email is, so a spent budget says nothing about who has a site.
+ */
+export async function emailPortalLink(rawEmail: string, next: string, callerKey?: string): Promise<LinkRequest> {
+  if (!emailReady()) return "not-ready";
+  if ((await slotsUsed(LINK_BUDGET)) >= LINK_BUDGET.limit) return "limited";
+  const email = normalize(rawEmail);
+  if (!(await takeSlots(callerCaps(email, callerKey))).ok) return "limited";
+  if (!(await hasPortalAccess(email))) return "sent";
+  if (!(await takeSlots([...recipientCaps(email), LINK_BUDGET])).ok) return "limited";
+  await sendLink(email, next);
+  await warnAboutLinkBudget();
   return "sent";
 }
 

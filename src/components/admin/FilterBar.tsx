@@ -9,7 +9,7 @@ import { buttonClasses } from "../Button";
 export type FilterSelect = { name: string; label: string; value: string; options: [value: string, label: string][] };
 
 const CONTROL =
-  "bg-surface border-ink/15 min-h-9 rounded-lg border px-2.5 text-sm text-ink focus-visible:border-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ink/20";
+  "bg-surface border-ink/15 min-h-9 rounded-control border px-2.5 text-sm text-ink focus-visible:border-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ink/20";
 
 /**
  * Search (when it has one) and filters that live in the URL, so the page reads them on the server and a

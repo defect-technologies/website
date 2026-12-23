@@ -37,6 +37,15 @@ export const parseRange = (value: string | undefined): RangeDays => {
 export const totalActions = (analytics: Pick<SiteAnalytics, "actions">): Compared =>
   ACTIONS.reduce((sum, action) => ({ now: sum.now + analytics.actions[action].now, before: sum.before + analytics.actions[action].before }), { now: 0, before: 0 });
 
+const FEW_TAPS = 5;
+
+/** Where at least half of the taps came from, once there are enough of them to say so. */
+export function mainSource(analytics: Pick<SiteAnalytics, "actions" | "actionSources">): Ranked | null {
+  const taps = totalActions(analytics).now;
+  const top = analytics.actionSources[0];
+  return top && taps >= FEW_TAPS && top.count >= taps / 2 ? top : null;
+}
+
 export const hasAnyData = (analytics: SiteAnalytics) => analytics.visitors.now > 0 || analytics.visitors.before > 0 || totalActions(analytics).now > 0;
 
 export type Insight = { tone: "attention" | "opportunity" | "good"; title: string; detail: string };
@@ -47,7 +56,7 @@ function attention(analytics: SiteAnalytics, days: number): Insight[] {
   const reached = totalActions(analytics);
   const found: Insight[] = [];
   if (reached.now === 0 && reached.before >= 3) {
-    found.push({ tone: "attention", title: `No one reached you in the last ${days} days`, detail: `${reached.before} people called, emailed, asked for directions or booked in the ${days} days before. Check that your phone number and booking link still work.` });
+    found.push({ tone: "attention", title: `No taps in the last ${days} days`, detail: `Your buttons were tapped ${reached.before} times in the ${days} days before. Check that your phone number and booking link still work.` });
   }
   const visitors = analytics.visitors;
   if (visitors.before >= 30 && visitors.now <= visitors.before * 0.6) {
@@ -56,23 +65,23 @@ function attention(analytics: SiteAnalytics, days: number): Insight[] {
   return found;
 }
 
-/** A page many people read but no one reaches out from: the place to add a call or booking button. */
+/** A page many people read but no one taps a button on: the place to add a call or booking button. */
 function quietPage(analytics: SiteAnalytics): Insight[] {
   const busy = new Set(analytics.actionPages.map((page) => page.label));
   const page = analytics.pages.find((candidate) => candidate.count >= 20 && !busy.has(candidate.label) && candidate.label !== "Home page");
   if (!page || totalActions(analytics).now === 0) return [];
-  return [{ tone: "opportunity", title: `People read ${page.label} but don't reach out from it`, detail: `${page.count} people visited it, and none of them called, emailed or booked from there. Ask us to add a call or booking button to it.` }];
+  return [{ tone: "opportunity", title: `People read ${page.label} but don't tap a button there`, detail: `${page.count} people visited it, and nobody tapped call, directions, email or book there. Ask us to add a call or booking button to it.` }];
 }
 
 function goodNews(analytics: SiteAnalytics, days: number): Insight[] {
   const reached = totalActions(analytics);
   const found: Insight[] = [];
   if (reached.now >= 5 && reached.now >= reached.before * 1.25) {
-    found.push({ tone: "good", title: `${reached.now - reached.before} more people reached you`, detail: `${reached.now} in the last ${days} days, up from ${reached.before}.` });
+    found.push({ tone: "good", title: `${reached.now - reached.before} more taps`, detail: `${reached.now} in the last ${days} days, up from ${reached.before}.` });
   }
-  const top = analytics.actionSources[0];
-  if (top && reached.now >= 5 && top.count >= reached.now / 2) {
-    found.push({ tone: "good", title: `${top.label} brings most of your customers`, detail: `${top.count} of the ${reached.now} people who reached you came from ${top.label}.` });
+  const top = mainSource(analytics);
+  if (top) {
+    found.push({ tone: "good", title: `${top.label} brings most of your taps`, detail: `${top.count} of the ${reached.now} taps came from ${top.label}.` });
   }
   return found;
 }

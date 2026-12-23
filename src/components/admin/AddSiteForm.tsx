@@ -1,7 +1,8 @@
 "use client";
 
 import { Plus } from "@phosphor-icons/react";
-import { useActionState } from "react";
+import { useFormAction } from "@/hooks/useFormAction";
+import { NOTHING_SAVED } from "@/lib/failures";
 import { addSiteAction, type AddSiteResult } from "@/app/admin/(panel)/sites/live/actions";
 import SubmitButton from "./SubmitButton";
 import { SelectField, TextField } from "./fields";
@@ -27,7 +28,7 @@ function Problems({ problems }: { problems: string[] }) {
 }
 
 export default function AddSiteForm({ clients }: { clients: ClientOption[] }) {
-  const [state, action] = useActionState(addSiteAction, EMPTY);
+  const [state, action] = useFormAction(addSiteAction, EMPTY, (previous, typed) => ({ problems: [NOTHING_SAVED], values: { ...previous.values, ...typed } }));
   const { values } = state;
   return (
     <form action={action} className="flex flex-col gap-6">

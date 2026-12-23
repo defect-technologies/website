@@ -12,7 +12,7 @@ import { isUploadFor, removeBrandFile, saveBrandFile } from "@/server/leads/bran
 import { businessById, updateBusiness } from "@/server/leads/businesses";
 import { importLeads } from "@/server/leads/import";
 import { ensurePriceArm } from "@/server/leads/priceArm";
-import { isActive, jobById, launchBlocker, requestPreview, runNext, updateJob } from "@/server/runner/jobs";
+import { builtPreview, isActive, jobById, launchBlocker, requestPreview, runNext, updateJob } from "@/server/runner/jobs";
 import { closeFlagsOn } from "@/server/bots/flags";
 
 export type FormResult = { ok: boolean; message: string };
@@ -25,9 +25,9 @@ export async function importAction(_previous: FormResult, form: FormData): Promi
   if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose the leads.csv the lead finder wrote." };
   if (file.size > MAX_CSV_BYTES) return { ok: false, message: "That file is over 5 MB. Is it the right one?" };
   const { added, skipped } = await importLeads(await file.text());
-  await record(founder.email, "imported leads", { detail: `${added} added, ${skipped} already here` });
+  await record(founder.email, "imported leads", { detail: `${added} added, ${skipped} skipped` });
   revalidatePath("/admin", "layout");
-  return { ok: true, message: `Added ${added}. Skipped ${skipped} already in the pipeline.` };
+  return { ok: true, message: `Added ${added}. Skipped ${skipped} that are already in the pipeline or asked not to be contacted.` };
 }
 
 const optionalUrl = z.union([z.literal(""), z.url({ protocol: /^https?$/ })]);
@@ -132,7 +132,7 @@ export async function approvePreviewAction(form: FormData) {
   const preview = String(form.get("preview") ?? "");
   if (!lead) return;
   if (lead.stage !== "new") {
-    if (!/^https:\/\/[a-z0-9-]+\.vercel\.app\/?$/.test(preview)) return;
+    if (!(await builtPreview(lead.id, preview))) return;
     await updateBusiness(lead.id, { previewUrl: preview });
     await record(founder.email, "showed the owner a new preview", { businessId: lead.id, detail: preview });
   } else {

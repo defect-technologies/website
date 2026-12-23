@@ -10,9 +10,12 @@ export type Fixer = (typeof FIXERS)[number];
 
 export const FIXER_LABEL: Record<Fixer, string> = { either: "Either of you", brendan: "Brendan", boris: "Boris", claude: "Claude" };
 
-/** A flag on the same lead and topic as an open one joins it instead of opening a second card. */
-export const FLAG_TOPICS = ["launch", "build", "preview-review", "client-waiting", "domain", "site-change", "billing", "email-quality", "feature-request", "other"] as const;
+/** A bot's flag on the same lead and topic as its own open one joins it instead of opening a second card. */
+export const FLAG_TOPICS = ["launch", "build", "preview-review", "client-waiting", "stop-request", "domain", "site-change", "billing", "email-quality", "feature-request", "other"] as const;
 export type FlagTopic = (typeof FLAG_TOPICS)[number];
+
+/** Someone waits for a founder to read their email. A bot's own reply settles only client-waiting. */
+export const FOUNDER_READS: readonly FlagTopic[] = ["client-waiting", "stop-request"];
 
 export const HEADLINE_LIMIT = 80;
 

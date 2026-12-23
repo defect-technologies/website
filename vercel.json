@@ -6,8 +6,10 @@
     { "path": "/api/cron/sync", "schedule": "5,35 * * * *" },
     { "path": "/api/cron/outreach", "schedule": "3,14,27,41,52 * * * *" },
     { "path": "/api/cron/digest", "schedule": "0 2 * * *" },
+    { "path": "/api/cron/retention", "schedule": "30 16 * * *" },
     { "path": "/api/cron/analytics-spend", "schedule": "0 16 * * *" },
     { "path": "/api/cron/vercel-usage", "schedule": "0 17 9 * *" },
-    { "path": "/api/cron/monthly-report", "schedule": "0 16 1 * *" }
+    { "path": "/api/cron/monthly-report", "schedule": "0 16 1-7 * *" },
+    { "path": "/api/cron/site-check", "schedule": "11,41 * * * *" }
   ]
 }

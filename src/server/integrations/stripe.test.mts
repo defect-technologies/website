@@ -24,6 +24,7 @@ const realSites = await import("../sites/clientSites");
 let portalFailure: Error | null = null;
 mock.module("../sites/clientSites", {
   namedExports: {
+    ...realSites,
     openPortal: (...args: Parameters<typeof realSites.openPortal>) => {
       if (portalFailure) throw portalFailure;
       return realSites.openPortal(...args);
@@ -33,27 +34,30 @@ mock.module("../sites/clientSites", {
 
 let welcomeFailure: Error | null = null;
 let welcomesSent = 0;
+let delivered: { to: string; body: string }[] = [];
 mock.module("../mail/outbox", {
   namedExports: {
     connectedMailboxes: async () => [{ id: "studio", email: "hello@defect.tech" }],
     deliver: async (build: (from: null) => { to: string; body: string; from: { email: string } }) => {
       if (welcomeFailure) throw welcomeFailure;
       welcomesSent += 1;
+      delivered.push(build(null));
       return { mailbox: null, gmailId: `gmail-${welcomesSent}`, threadId: "thread", headerMessageId: "<id>", email: build(null) };
     },
   },
 });
 
-const { syncPayments, billingPortalLink } = await import("./stripe");
+const { syncPayments, billingPortalLink, finishWelcomeCheckout, paidWith, recordEarlierPayment, stripeSummary } = await import("./stripe");
+const { flagUnpaidCheckout } = await import("../alerts/money");
 
 const HOUR = 60 * 60;
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 const realFetch = globalThis.fetch;
 let stripeRequests: { url: URL; signal: AbortSignal | null | undefined }[] = [];
-type Checkout = { id: string; created: number; reference: string; completed?: number };
+type Checkout = { id: string; created: number; reference: string; completed?: number; extra?: Record<string, unknown> };
 let checkoutPages: Checkout[][] = [];
 
-function session({ id, created, reference, completed }: Checkout) {
+function session({ id, created, reference, completed, extra }: Checkout) {
   return {
     id,
     created,
@@ -63,12 +67,15 @@ function session({ id, created, reference, completed }: Checkout) {
     subscription: completed ? { id: "sub_1", created: completed } : "sub_1",
     amount_total: 5900,
     customer_details: { email: "owner@example.com" },
+    ...extra,
   };
 }
 
 function stripeStandIn(input: string | URL | Request, init?: RequestInit) {
   const url = new URL(String(input));
   stripeRequests.push({ url, signal: init?.signal });
+  const one = checkoutPages.flat().find((checkout) => url.pathname === `/v1/checkout/sessions/${checkout.id}`);
+  if (one) return Promise.resolve(new Response(JSON.stringify(session(one)), { status: 200 }));
   const after = url.searchParams.get("starting_after");
   const pageIndex = after ? checkoutPages.findIndex((page) => page.some((checkout) => checkout.id === after)) + 1 : 0;
   const page = checkoutPages[pageIndex] ?? [];
@@ -109,6 +116,8 @@ beforeEach(async () => {
   portalFailure = null;
   welcomeFailure = null;
   welcomesSent = 0;
+  delivered = [];
+  delete process.env.ADMIN_EMAILS;
   await database.delete(schema.activity);
   await database.delete(schema.flags);
   await database.delete(schema.messages);
@@ -238,6 +247,196 @@ describe("telling the founders about money", () => {
   });
 });
 
+const subscribed = (extra: Record<string, unknown> = {}) => ({
+  id: "sub_1",
+  created: nowSeconds(),
+  status: "active",
+  customer: "cus_1",
+  items: { data: [{ price: { unit_amount: 5900, recurring: { interval: "month" } }, quantity: 1 }] },
+  metadata: {},
+  ...extra,
+});
+const checkout = (id: string, reference: string, extra: Record<string, unknown> = {}): Checkout => ({ id, created: nowSeconds(), reference, extra });
+const allCards = () => database.select().from(schema.flags);
+const cursor = () => database.select().from(schema.settings).where(eq(schema.settings.key, "sync.stripe")).then((rows) => rows[0]?.value as number);
+
+describe("one payment per client", () => {
+  it("records an earlier completed checkout before another one starts", async () => {
+    const lead = await addLead();
+    assert.equal(await recordEarlierPayment(lead), false);
+
+    checkoutPages = [[checkout("cs_1", lead.id)]];
+    assert.equal(await recordEarlierPayment(lead), true);
+    assert.ok((await leadNow(lead.id)).paidAt);
+  });
+
+  it("doesn't count a one-time payment or one still on its way as an earlier checkout", async () => {
+    const lead = await addLead();
+    checkoutPages = [[checkout("cs_buyout", lead.id, { subscription: null }), checkout("cs_slow", lead.id, { payment_status: "unpaid" })]];
+    assert.equal(await recordEarlierPayment(lead), false);
+    assert.equal((await leadNow(lead.id)).paidAt, null);
+  });
+
+  it("answers unknown when Stripe can't be read, and invalid for another business's checkout", async () => {
+    const lead = await addLead();
+    const other = await addLead();
+    checkoutPages = [[checkout("cs_1", other.id), checkout("cs_slow", lead.id, { payment_status: "unpaid" })]];
+    assert.equal(await finishWelcomeCheckout("cs_1", lead), "invalid");
+    assert.equal(await finishWelcomeCheckout("nonsense", lead), "invalid");
+    assert.equal(await finishWelcomeCheckout("cs_slow", lead), "unknown");
+
+    globalThis.fetch = (async () => Promise.reject(new Error("offline"))) as typeof fetch;
+    try {
+      assert.equal(await finishWelcomeCheckout("cs_1", lead), "unknown");
+    } finally {
+      globalThis.fetch = stripeStandIn as typeof fetch;
+    }
+  });
+
+  it("leaves an unpaid checkout unpaid and raises one card", async () => {
+    const lead = await addLead();
+    checkoutPages = [[checkout("cs_1", lead.id, { payment_status: "unpaid" })]];
+    await syncPayments();
+    await syncPayments();
+
+    assert.equal((await leadNow(lead.id)).paidAt, null);
+    assert.deepEqual((await flagsOn(lead.id)).map((card) => card.headline), ["Lead " + counter + "'s payment hasn't arrived yet"]);
+  });
+
+  it("raises a card for each payment that matches no client, and none for a one-time payment", async () => {
+    const stranger = { customer_details: { email: "nobody@example.com" } };
+    checkoutPages = [[checkout("cs_a", "", stranger), checkout("cs_b", "", stranger), checkout("cs_c", "", { ...stranger, subscription: null })]];
+    await syncPayments();
+    await syncPayments();
+
+    const cards = await allCards();
+    assert.deepEqual(cards.map((card) => card.headline), Array(2).fill("A payment came in that matches no client"));
+    assert.equal(new Set(cards.map((card) => card.link)).size, 2);
+  });
+
+  it("flags a second plan bought through a payment link", async () => {
+    const lead = await addLead({ paidAt: new Date(), stage: "live", stripeSubscriptionId: "sub_1", stripeCustomerId: "cus_1" });
+    checkoutPages = [[checkout("cs_link", lead.id, { customer: "cus_link", subscription: subscribed({ id: "sub_2", customer: "cus_link" }) })]];
+    await syncPayments();
+    await syncPayments();
+
+    const cards = (await flagsOn(lead.id)).filter((card) => /two plans/.test(card.headline));
+    assert.equal(cards.length, 1);
+    assert.equal(cards[0].priority, "urgent");
+  });
+
+  it("records the plan's list price, not what a promo code left to pay", async () => {
+    const lead = await addLead();
+    checkoutPages = [[checkout("cs_1", lead.id, { amount_total: 2950, subscription: subscribed() })]];
+    await syncPayments();
+    assert.equal((await leadNow(lead.id)).plan, "$59/month");
+  });
+
+  it("reads a checkout again, and says so once, when recording it failed", async () => {
+    const lead = await addLead();
+    const opened = nowSeconds() - 2 * HOUR;
+    checkoutPages = [[{ id: "cs_1", created: opened, reference: lead.id }]];
+    const realUpdate = database.update.bind(database);
+    (database as { update: unknown }).update = (table: unknown) => {
+      if (table === schema.businesses) throw new Error("claim failed");
+      return realUpdate(table as typeof schema.businesses);
+    };
+    try {
+      await syncPayments();
+      await syncPayments();
+    } finally {
+      (database as { update: unknown }).update = realUpdate;
+    }
+    assert.equal(await cursor(), opened);
+    assert.equal((await allCards()).filter((card) => card.headline === "A payment couldn't be recorded").length, 1);
+  });
+
+  it("emails the founders when urgent news joins a card that was already urgent", async () => {
+    process.env.ADMIN_EMAILS = "founder@example.com";
+    const lead = await addLead();
+    await flagUnpaidCheckout("cs_1", lead);
+    await flagUnpaidCheckout("cs_2", lead);
+
+    assert.equal((await flagsOn(lead.id)).length, 1);
+    assert.equal(delivered.length, 2);
+  });
+});
+
+describe("a payment from a lead set aside", () => {
+  it("brings a lost or opted-out lead to Paid, and leaves a cancelled one", async () => {
+    const lost = await addLead({ stage: "lost" });
+    const optedOut = await addLead({ stage: "opted_out" });
+    const cancelled = await addLead({ stage: "lost", cancelledAt: new Date() });
+    checkoutPages = [[checkout("cs_1", lost.id), checkout("cs_2", optedOut.id), checkout("cs_3", cancelled.id)]];
+    await syncPayments();
+
+    assert.equal((await leadNow(lost.id)).stage, "paid");
+    assert.equal((await leadNow(optedOut.id)).stage, "paid");
+    assert.equal((await leadNow(cancelled.id)).stage, "lost");
+    const [card] = await flagsOn(optedOut.id);
+    assert.match(card.headline, /paid after opting out/);
+    assert.equal(card.needs, "fix");
+  });
+});
+
+describe("what the founders and the client hear afterwards", () => {
+  it("emails the founders once while a follow-up step keeps failing", async () => {
+    process.env.ADMIN_EMAILS = "founder@example.com";
+    const lead = await addLead();
+    checkoutPages = [[checkout("cs_1", lead.id)]];
+    portalFailure = new Error("database blip");
+    const founderEmails = () => delivered.filter((email) => email.to.includes("founder@example.com")).length;
+
+    await syncPayments();
+    const afterFirst = founderEmails();
+    await database.update(schema.businesses).set({ updatedAt: longAgo() }).where(eq(schema.businesses.id, lead.id));
+    await syncPayments();
+
+    assert.equal(afterFirst, 2);
+    assert.equal(founderEmails(), afterFirst);
+  });
+
+  it("leaves a client who opts out after paying opted out", async () => {
+    const lead = await addLead();
+    checkoutPages = [[checkout("cs_1", lead.id)]];
+    await syncPayments();
+    await database.update(schema.businesses).set({ stage: "opted_out", updatedAt: longAgo() }).where(eq(schema.businesses.id, lead.id));
+    await database.delete(schema.messages);
+    await syncPayments();
+
+    assert.equal((await leadNow(lead.id)).stage, "opted_out");
+  });
+
+  it("tells the founders that a cancelled client paid again, not that they have two plans", async () => {
+    const lead = await addLead({ paidAt: new Date(), cancelledAt: new Date(), stage: "live", stripeSubscriptionId: "sub_1", stripeCustomerId: "cus_1" });
+    checkoutPages = [[checkout("cs_link", lead.id, { customer: "cus_link", subscription: subscribed({ id: "sub_2", customer: "cus_link" }) })]];
+    await syncPayments();
+
+    const headlines = (await flagsOn(lead.id)).map((card) => card.headline);
+    assert.ok(headlines.some((headline) => /paid again after cancelling/.test(headline)));
+    assert.ok(headlines.every((headline) => !/two plans/.test(headline)));
+  });
+});
+
+describe("monthly income", () => {
+  it("takes discounts off and counts past the first page", async () => {
+    const plan = (id: string, discount: number) => ({
+      id,
+      items: { data: [{ price: { unit_amount: 5900, recurring: { interval: "month" } } }] },
+      latest_invoice: { subtotal: 5900, total_discount_amounts: discount ? [{ amount: discount }] : [] },
+    });
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const second = new URL(String(input)).searchParams.has("starting_after");
+      return new Response(JSON.stringify({ data: [second ? plan("sub_2", 0) : plan("sub_1", 5900)], has_more: !second }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      assert.deepEqual(await stripeSummary(), { state: "ok", data: { active: 2, monthlyRevenue: 59, yearly: 0 } });
+    } finally {
+      globalThis.fetch = stripeStandIn as typeof fetch;
+    }
+  });
+});
+
 describe("recovering half-finished payments", () => {
   it("opens the portal on a later sync after the step failed", async () => {
     const lead = await addLead();
@@ -341,5 +540,103 @@ describe("Stripe POST requests", () => {
     const [first, second, third] = await postedKeys([["cus_1", "https://defect.tech/a"], ["cus_2", "https://defect.tech/a"], ["cus_1", "https://defect.tech/b"]]);
     assert.notEqual(first, second);
     assert.notEqual(first, third);
+  });
+});
+
+const endedDaysAgo = (days: number) => new Date(Date.now() - days * 24 * HOUR * 1000);
+
+async function addEndedClient(fields: Partial<typeof schema.businesses.$inferInsert> = {}) {
+  const lead = await addLead({
+    stage: "live",
+    paidAt: endedDaysAgo(400),
+    launchedAt: endedDaysAgo(390),
+    ownerEmail: "owner@example.com",
+    cancelledAt: endedDaysAgo(40),
+    planEndsAt: endedDaysAgo(10),
+    ...fields,
+  });
+  await database.update(schema.businesses).set({ stripeSubscriptionId: `sub_old_${lead.id}`, stripeCustomerId: "cus_old" }).where(eq(schema.businesses.id, lead.id));
+  await database.insert(schema.messages).values({ businessId: lead.id, direction: "out", kind: "welcome", fromAddress: "hello@defect.tech", toAddress: "owner@example.com", subject: "Welcome", body: "Hi", at: endedDaysAgo(400) });
+  return leadNow(lead.id);
+}
+
+const newPlan = (reference: string, extra: Record<string, unknown> = {}) =>
+  checkout("cs_back", reference, { customer: "cus_new", subscription: subscribed({ id: "sub_3", customer: "cus_new" }), ...extra });
+
+describe("a client who comes back after their plan ended", () => {
+  it("replaces the ended plan, keeps the first payment's date and welcomes them once with one card", async () => {
+    const client = await addEndedClient();
+    checkoutPages = [[newPlan(client.id)]];
+
+    await syncPayments();
+    await syncPayments();
+
+    const back = await leadNow(client.id);
+    assert.deepEqual([back.stripeSubscriptionId, back.stripeCustomerId, back.cancelledAt, back.planEndsAt], ["sub_3", "cus_new", null, null]);
+    assert.equal(back.paidAt?.getTime(), client.paidAt?.getTime());
+    assert.equal(delivered.length, 1);
+    assert.match(delivered[0].body, /renews every month/);
+    assert.deepEqual((await flagsOn(client.id)).map((card) => card.headline), [`${client.businessName} signed up again`]);
+    assert.equal((await portalsOf(client.id)).length, 1);
+  });
+
+  it("is recorded as soon as they come back from the checkout", async () => {
+    const client = await addEndedClient();
+    checkoutPages = [[newPlan(client.id)]];
+
+    assert.equal(await finishWelcomeCheckout("cs_back", client), "complete");
+    assert.equal((await leadNow(client.id)).stripeSubscriptionId, "sub_3");
+  });
+
+  it("leaves the account with its owner when another address pays, and names that address to the founders", async () => {
+    const client = await addEndedClient();
+    await realSites.addClientSite({ slug: client.slug, ownerEmail: "owner@example.com", url: client.previewUrl, businessId: client.id, createdBy: "test" });
+    checkoutPages = [[newPlan(client.id, { customer_details: { email: "Other@Example.com" } })]];
+
+    await syncPayments();
+
+    assert.equal((await realSites.clientSite(client.slug))?.ownerEmail, "owner@example.com");
+    assert.equal((await leadNow(client.id)).ownerEmail, "owner@example.com");
+    assert.deepEqual(delivered.map((email) => email.to), ["owner@example.com"]);
+    const [card] = await flagsOn(client.id);
+    assert.match(card.details, /other@example\.com.*owner@example\.com/);
+  });
+
+  it("shows the sign-in address back only to a checkout paid with it", async () => {
+    const client = await addEndedClient();
+    checkoutPages = [[newPlan(client.id, { customer_details: { email: "Other@Example.com" } })]];
+
+    assert.equal(await paidWith("cs_back", "owner@example.com"), false);
+    assert.equal(await paidWith("cs_back", "other@example.com"), true);
+  });
+
+  it("gives the account to the payer only when it has no owner yet", async () => {
+    const client = await addEndedClient({ ownerEmail: "" });
+    checkoutPages = [[newPlan(client.id, { customer_details: { email: "first@example.com" } })]];
+
+    await syncPayments();
+
+    assert.equal((await leadNow(client.id)).ownerEmail, "first@example.com");
+    assert.equal((await realSites.clientSite(client.slug))?.ownerEmail, "first@example.com");
+  });
+
+  it("isn't held up by the checkout that started the ended plan", async () => {
+    const client = await addEndedClient();
+    const old = subscribed({ id: client.stripeSubscriptionId, status: "canceled", customer: "cus_old" });
+    checkoutPages = [[checkout("cs_first", client.id, { customer: "cus_old", subscription: old })]];
+
+    assert.equal(await recordEarlierPayment(client), false);
+    assert.equal(await finishWelcomeCheckout("cs_first", client), "expired");
+    assert.equal((await leadNow(client.id)).stripeSubscriptionId, client.stripeSubscriptionId);
+  });
+
+  it("sends a client whose plan ended no follow-ups", async () => {
+    const client = await addEndedClient({ paidAt: endedDaysAgo(3), updatedAt: longAgo() });
+    await database.update(schema.businesses).set({ updatedAt: longAgo() }).where(eq(schema.businesses.id, client.id));
+    checkoutPages = [[]];
+
+    await syncPayments();
+
+    assert.equal((await portalsOf(client.id)).length, 0);
   });
 });

@@ -14,6 +14,7 @@ export async function writeSessionCookie(session: CookieSession, subject: string
   const token = await new SignJWT(claims)
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(subject.toLowerCase())
+    .setAudience(session.cookie)
     .setIssuedAt()
     .setExpirationTime(`${session.days}d`)
     .sign(secretKey());
@@ -30,7 +31,7 @@ export async function readSessionCookie(session: CookieSession): Promise<JWTPayl
   const token = (await cookies()).get(session.cookie)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, secretKey(), { algorithms: ["HS256"] });
+    const { payload } = await jwtVerify(token, secretKey(), { algorithms: ["HS256"], audience: session.cookie });
     return payload;
   } catch {
     return null;

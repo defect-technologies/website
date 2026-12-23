@@ -12,6 +12,10 @@ import { test } from "node:test";
 
 const PANEL_FOLDER = join(import.meta.dirname, "(panel)");
 const DESIGNER_FOLDER = join(import.meta.dirname, "..", "designer", "(area)");
+const PORTAL_FOLDER = join(import.meta.dirname, "..", "portal");
+
+/** Portal actions a signed-out visitor is meant to use: signing in, spending an emailed link, and asking for one. */
+const PUBLIC_PORTAL_ACTIONS = ["signInAction", "signOutAction", "openLinkAction", "emailOwnerLinkAction"];
 
 function filesUnder(folder: string, wanted: (name: string) => boolean): string[] {
   return readdirSync(folder).flatMap((name) => {
@@ -78,4 +82,21 @@ test("every founder server action checks the founder, and every designer one the
   assert.deepEqual(unguardedActions(PANEL_FOLDER, "requireFounder()"), []);
   assert.deepEqual(unguardedActions(DESIGNER_FOLDER, "requireDesigner()"), []);
   assert.ok(filesUnder(PANEL_FOLDER, (name) => name.endsWith(".ts")).flatMap(serverActions).length > 50, "the scan sees the founders' actions");
+});
+
+test("every portal server action checks who is signed in, unless signed-out visitors are meant to use it", () => {
+  const unguarded = unguardedActions(PORTAL_FOLDER, "requirePortalUser()").filter((action) => !PUBLIC_PORTAL_ACTIONS.some((name) => action.endsWith(`: ${name}`)));
+  assert.deepEqual(unguarded, []);
+  assert.ok(filesUnder(PORTAL_FOLDER, (name) => name.endsWith(".ts")).flatMap(serverActions).length > 5, "the scan sees the portal actions");
+});
+
+/** A page's title is built apart from its body, so one that reads data checks the founder there too. */
+const metadataReads = (source: string) => {
+  const body = source.match(/^export async function generateMetadata[^]*?^}/m)?.[0] ?? "";
+  return /await [A-Za-z]\w*[\w.]*\(/.test(body) && !body.includes("await requireFounder()");
+};
+
+test("every admin page title that reads data checks the founder first", () => {
+  const unguarded = pagesUnder(PANEL_FOLDER).filter((path) => metadataReads(readFileSync(path, "utf8")));
+  assert.deepEqual(unguarded.map((path) => path.slice(PANEL_FOLDER.length)), []);
 });

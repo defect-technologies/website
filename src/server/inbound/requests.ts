@@ -1,19 +1,22 @@
 import "server-only";
 import { createHmac } from "node:crypto";
-import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
-import { INBOUND_PRICE_ARM, isAutomaticMail, type InboundKind, type InboundStatus } from "@/lib/inbound";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { awaitsReplyAfterAnswer, INBOUND_PRICE_ARM, isAutomaticMail, type InboundKind, type InboundSource, type InboundStatus } from "@/lib/inbound";
+import { attachmentRecords } from "@/lib/attachments";
 import { replySubject } from "@/lib/emailLinks";
 import { record } from "../activity";
+import type { Cap } from "../attempts";
 import { db } from "../db/client";
-import { businesses, inboundRequests, type Business, type InboundRequest, type Mailbox } from "../db/schema";
+import { businesses, flags, inboundRequests, type Business, type InboundRequest, type Mailbox } from "../db/schema";
 import { env } from "../env";
 import { emailFounders } from "../flags/notify";
 import { resolveFlag } from "../bots/flags";
 import { htmlFor } from "../bots/reply";
 import { businessById, updateBusiness } from "../leads/businesses";
-import { SHARED_MAIL_DOMAINS } from "../leads/contactKeys";
+import { isSharedMailDomain, leadsByDomain } from "../leads/contactKeys";
 import { newLinkCode, uniqueSlug } from "../leads/import";
-import type { IncomingEmail } from "../mail/gmail";
+import { turnedAway } from "../leads/turnedAway";
+import { SendOutcomeUnknown, type IncomingEmail } from "../mail/gmail";
 import { domainOf } from "../mail/mime";
 import { deliver } from "../mail/outbox";
 import { STUDIO_INBOX, STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
@@ -22,10 +25,6 @@ import { requestPreview } from "../runner/jobs";
 /** A refusal a founder or the form can show as is. */
 export class InboundError extends Error {}
 
-const HOUR = 60 * 60 * 1000;
-/** One address may send the form this many times an hour, and the form takes this many requests a day in all. */
-const FORM_LIMITS = { perAddressPerHour: 3, perDay: 50 };
-
 export const requestLink = (id: string) => `${env.siteUrl()}/admin/inbox?r=${id}`;
 
 /** A keyed hash, so the stored value can't be turned back into the address. */
@@ -33,18 +32,12 @@ export function hashAddress(ip: string): string {
   return createHmac("sha256", env.authSecret()).update(`inbound-form:${ip}`).digest("base64url");
 }
 
-async function countSince(since: Date, ipHash?: string): Promise<number> {
-  const [row] = await (await db())
-    .select({ count: sql<number>`count(*)::int` })
-    .from(inboundRequests)
-    .where(and(eq(inboundRequests.source, "form"), gte(inboundRequests.at, since), ipHash ? eq(inboundRequests.ipHash, ipHash) : undefined));
-  return row?.count ?? 0;
-}
-
-export async function formIsBusy(ipHash: string): Promise<boolean> {
-  const now = Date.now();
-  const [fromAddress, today] = await Promise.all([countSince(new Date(now - HOUR), ipHash), countSince(new Date(now - 24 * HOUR))]);
-  return fromAddress >= FORM_LIMITS.perAddressPerHour || today >= FORM_LIMITS.perDay;
+/** One address may send the form 3 times an hour, and the form takes 50 requests a day in all. */
+export function formCaps(ipHash: string): Cap[] {
+  return [
+    { bucket: `start|${ipHash}`, limit: 3, minutes: 60 },
+    { bucket: "start-day", limit: 50, minutes: 24 * 60 },
+  ];
 }
 
 export async function tellFoundersAbout(request: InboundRequest) {
@@ -68,6 +61,7 @@ export async function createFormRequest(input: FormRequest, ipHash: string): Pro
 /** Our own mail, the founders' and mail a program sent never need sorting. */
 function needsSorting(email: IncomingEmail): boolean {
   const from = email.from.toLowerCase();
+  if (email.automatic) return false;
   if (isAutomaticMail({ from, subject: email.subject })) return false;
   if (env.founderEmails().includes(from)) return false;
   return domainOf(from) !== domainOf(STUDIO_INBOX);
@@ -83,6 +77,7 @@ export async function recordUnmatchedEmail(mailbox: Mailbox, email: IncomingEmai
       email: email.from,
       subject: email.subject,
       body: email.body,
+      attachments: attachmentRecords(email.attachments),
       gmailId: email.gmailId,
       threadId: email.threadId,
       headerMessageId: email.headerMessageId,
@@ -111,7 +106,13 @@ export async function openOfKinds(kinds: InboundKind[]): Promise<InboundRequest[
 
 /** Open mail a person wrote, in these kinds. Mail a program sent, recorded before the admin knew to leave it out, is not listed. */
 export async function openFromPeople(kinds: InboundKind[]): Promise<InboundRequest[]> {
-  return (await openOfKinds(kinds)).filter((request) => request.source === "form" || !isAutomaticMail({ from: request.email, subject: request.subject }));
+  return (await openOfKinds(kinds)).filter((request) => request.source !== "email" || !isAutomaticMail({ from: request.email, subject: request.subject }));
+}
+
+/** Open mail a founder has to see: their own to answer, and what they answered a card about until a reply goes out. */
+export async function openForFounders(): Promise<InboundRequest[]> {
+  const open = await openFromPeople(["request", "founder", "unsorted", "bot"]);
+  return open.filter((request) => request.kind !== "bot" || awaitsReplyAfterAnswer(request));
 }
 
 /** Requests with this status, in these kinds, newest first; the filter runs in the database so old rows are not cut off. */
@@ -131,15 +132,16 @@ export async function pastRequests(limit = 200): Promise<InboundRequest[]> {
 
 export type LeadMatcher = (fields: Pick<InboundRequest, "email" | "website">) => Business | null;
 
-/** Finds the lead we already have for a business: the same email address, or the same website or company email domain. */
+/** Finds the lead we already have for a business: the same email address, or a website or company email on the lead's own website domain. */
 export async function leadMatcher(): Promise<LeadMatcher> {
   const rows = await (await db()).select().from(businesses);
+  const byDomain = leadsByDomain(rows);
   return (fields) => {
     const email = fields.email.toLowerCase();
-    const domains = [domainOf(fields.website), domainOf(email)].filter((domain) => domain && !SHARED_MAIL_DOMAINS.has(domain));
+    const domains = [domainOf(fields.website), domainOf(email)].filter((domain) => domain && !isSharedMailDomain(domain));
     return (
       rows.find((lead) => [lead.email, lead.ownerEmail].some((address) => address.toLowerCase() === email)) ??
-      rows.find((lead) => domains.some((domain) => [domainOf(lead.website), domainOf(lead.email)].includes(domain))) ??
+      domains.map((domain) => byDomain.get(domain)).find(Boolean) ??
       null
     );
   };
@@ -148,6 +150,12 @@ export async function leadMatcher(): Promise<LeadMatcher> {
 export type AcceptFields = Pick<InboundRequest, "name" | "email" | "businessName" | "website" | "about">;
 
 const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] ?? "";
+
+const SOURCE_PHRASE: Record<InboundSource, string> = {
+  form: "through the form on defect.tech",
+  email: "by email",
+  call: "on the booking page at defect.tech",
+};
 
 async function createLead(fields: AcceptFields, request: InboundRequest): Promise<Business> {
   const database = await db();
@@ -166,7 +174,7 @@ async function createLead(fields: AcceptFields, request: InboundRequest): Promis
       source: "request",
       priceArm: INBOUND_PRICE_ARM,
       foundDate: new Date().toISOString().slice(0, 10),
-      note: [`Asked us for a website ${request.source === "form" ? "through the form on defect.tech" : "by email"}.`, fields.website ? fields.about : ""].filter(Boolean).join("\n"),
+      note: [`Asked us for a website ${SOURCE_PHRASE[request.source]}.`, fields.website ? fields.about : ""].filter(Boolean).join("\n"),
     })
     .returning();
   return lead;
@@ -214,28 +222,48 @@ export async function withClaim<T>(before: InboundRequest, work: () => Promise<T
   try {
     return await work();
   } catch (error) {
+    // The email may have gone out, so the request stays claimed and nobody sends it a second time.
+    if (error instanceof SendOutcomeUnknown) throw error;
     await releaseClaim(before).catch((releaseError) => console.error("[inbound] release claim", releaseError));
     throw error;
   }
 }
 
-async function resolveClaimedFlag(request: InboundRequest, by: string) {
-  if (request.flagId) await resolveFlag(request.flagId, "closed", "Dealt with in the admin.", by);
+/** A founder answered the card an email raised, so Client care can answer that email. */
+export async function handBackToClientCare(flagId: string) {
+  await (await db())
+    .update(inboundRequests)
+    .set({ kind: "bot" })
+    .where(and(eq(inboundRequests.flagId, flagId), eq(inboundRequests.status, "open"), eq(inboundRequests.kind, "founder")));
 }
 
-async function makeLeadWithPreview(request: InboundRequest, fields: AcceptFields, by: string) {
+async function resolveClaimedFlag(request: InboundRequest, by: string) {
+  if (!request.flagId) return;
+  const [flag] = await (await db()).select().from(flags).where(eq(flags.id, request.flagId));
+  const done = "Dealt with in the admin.";
+  await resolveFlag(request.flagId, "closed", flag?.status === "answered" ? `${flag.note}\n\n${done}` : done, by);
+}
+
+/** The lead we already have for this business. No preview is built for one that opted out, so a founder answers them. */
+async function leadToAccept(fields: AcceptFields): Promise<Business | null> {
   const found = (await leadMatcher())(fields);
+  if (found && turnedAway(found)) throw new InboundError(`${found.businessName} opted out before, so we can't build for them here. Answer them by email.`);
+  return found;
+}
+
+async function makeLeadWithPreview(request: InboundRequest, fields: AcceptFields, found: Business | null, by: string) {
   const lead = found ? await adoptLead(found, fields) : await createLead(fields, request);
   if (!lead.previewUrl) await requestPreview(lead, by);
-  return { found, lead };
+  return lead;
 }
 
 /** Makes the business a lead (or finds the one we have) and queues its preview. */
 export async function acceptRequest(id: string, fields: AcceptFields, by: string): Promise<Business> {
   const request = await openRequest(id);
   if (!fields.website && !fields.about.trim()) throw new InboundError("Add their website, or what they told us about the business, so the builder has something to work from.");
+  const found = await leadToAccept(fields);
   await claimOpenRequest(id, { ...fields, kind: "request", status: "accepted", decidedBy: by });
-  const { found, lead } = await withClaim(request, () => makeLeadWithPreview(request, fields, by));
+  const lead = await withClaim(request, () => makeLeadWithPreview(request, fields, found, by));
   await (await db()).update(inboundRequests).set({ businessId: lead.id }).where(eq(inboundRequests.id, id));
   await resolveClaimedFlag(request, by);
   await record(by, "accepted a website request", { businessId: lead.id, detail: found ? "matched a lead we already had" : "" });
@@ -265,6 +293,11 @@ export async function replyToRequest(request: InboundRequest, body: string, by: 
   await sendFromStudio(request, body);
   await (await db()).update(inboundRequests).set({ replyBody: body, repliedBy: by, repliedAt: new Date() }).where(eq(inboundRequests.id, request.id));
   await record(by, "answered an email to hello@", { detail: `${request.subject || FORM_SUBJECT} → ${request.email}` });
+}
+
+/** A founder writes back and leaves the request open, to decide on it later. */
+export async function answerRequest(id: string, reply: string, by: string) {
+  await replyToRequest(await openRequest(id), reply, by);
 }
 
 export async function declineRequest(id: string, reply: string, by: string) {

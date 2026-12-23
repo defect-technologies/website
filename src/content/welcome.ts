@@ -17,7 +17,7 @@ function goingLive({ domain, freeAddress }: LaunchAddress): string {
 /** In the order onboarding runs: the portal opens at payment, then changes, then the launch at their domain. */
 export function afterSignUp(address: LaunchAddress): Step[] {
   return [
-    { title: "Sign in to your portal", detail: "We'll email you a link right away. Your portal shows each step to putting your website live and what we need from you." },
+    { title: "Sign in to your portal", detail: "We'll email you a welcome note with a link to your portal. Sign in with the email you paid with." },
     { title: "Tell us what to change", detail: "Let us know anything you'd like changed on the website. We'll get right to work on it!" },
     { title: "Your website goes live", detail: goingLive(address) },
   ];
@@ -28,8 +28,8 @@ export type Included = { title: string; detail: string };
 export const INCLUDED: Included[] = [
   { title: "Changes by email", detail: "Send us new hours, prices or photos. We'll usually publish them the same business day." },
   { title: "Editing it yourself", detail: "Change the wording, photos, hours and prices from your portal whenever you like. You can always go back to an earlier version." },
-  { title: "Hosting and upkeep", detail: "We host your website. Once a year, we also check that its links work and that people with disabilities can use it." },
-  { title: "A monthly report", detail: "Each month's report shows how many people called you, asked for directions or emailed you from your website." },
+  { title: "Hosting", detail: "We host your website." },
+  { title: "A monthly report", detail: "Each month's report shows how often visitors tapped call, directions, booking or email on your website." },
   { title: "No setup fee or contract", detail: "You can cancel anytime from your portal. To give you time to move your website, we'll keep it up for at least 30 days after you cancel." },
 ];
 

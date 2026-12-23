@@ -7,6 +7,7 @@ import IntegrationPanel from "@/components/admin/IntegrationPanel";
 import { BUILT_WITHIN } from "@/components/admin/PreviewList";
 import SiteChangeList, { CHANGE_AUTHORS, type ChangeFilters, type SiteInfo } from "@/components/admin/SiteChangeList";
 import StepPageTop from "@/components/admin/shell/StepPageTop";
+import { LiveSiteUpdate, UpdateLiveSitesButton, UpdateLiveSitesResult } from "@/components/admin/UpdateLiveSites";
 import { Card } from "@/components/admin/ui";
 import { db } from "@/server/db/client";
 import { businesses } from "@/server/db/schema";
@@ -56,12 +57,15 @@ export default async function SiteChangesPage({ searchParams }: { searchParams: 
   const filtered = Boolean(filters.q || filters.who || filters.days);
 
   return (
-    <>
+    <LiveSiteUpdate>
+      <div data-wide className="contents">
       <StepPageTop title="Site changes" step="live">
+        <UpdateLiveSitesButton />
         <ButtonLink href="/admin/sites/new" size="sm" variant="soft" icon={<Plus size={16} weight="bold" aria-hidden="true" />}>
           Add a live site
         </ButtonLink>
       </StepPageTop>
+      <UpdateLiveSitesResult />
       <Card className="flex flex-col gap-4 p-5">
           <IntegrationPanel result={changes}>
             {(data) => (
@@ -80,6 +84,7 @@ export default async function SiteChangesPage({ searchParams }: { searchParams: 
             )}
           </IntegrationPanel>
       </Card>
-    </>
+      </div>
+    </LiveSiteUpdate>
   );
 }

@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { CONVERSATION, SPEAKER_LABEL, WORDMARK, type ConversationLine } from "@/content/headlines";
-import { useMotionAllowed } from "@/hooks/useMotionAllowed";
-import { SCROLL_LENGTH, WORDMARK_SCRAPED_AT, lineThreshold, stageProgress } from "@/lib/choreography";
+import { useHydrated } from "@/hooks/useHydrated";
+import { useStillLayout } from "@/hooks/useStillLayout";
+import { WORDMARK_SCRAPED_AT, lineThreshold, stageProgress } from "@/lib/choreography";
+import HomePitch from "./HomePitch";
 import KnifeCanvas from "./KnifeCanvas";
 import PaintedHeadline from "./PaintedHeadline";
 import WordmarkFlourish from "./WordmarkFlourish";
@@ -24,13 +26,18 @@ function sameState(a: StageState, b: StageState) {
   return a.wordmarkShown === b.wordmarkShown && a.linesShown === b.linesShown;
 }
 
-/** Re-renders only when scrolling crosses a threshold, not on every frame. */
-function useStageState(container: React.RefObject<HTMLElement | null>, active: boolean) {
+/**
+ * Re-renders only when scrolling crosses a threshold, not on every frame. The still layout gets the whole conversation
+ * at once.
+ */
+function useStageState(container: React.RefObject<HTMLElement | null>) {
   const [state, setState] = useState(AT_REST);
+  const hydrated = useHydrated();
+  const still = useStillLayout();
 
   useEffect(() => {
     const element = container.current;
-    if (!active || !element) return;
+    if (still || !element) return;
     let frame = 0;
     const measure = () => {
       frame = 0;
@@ -48,9 +55,9 @@ function useStageState(container: React.RefObject<HTMLElement | null>, active: b
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
     };
-  }, [container, active]);
+  }, [container, still]);
 
-  return state;
+  return hydrated && still ? EVERYTHING : state;
 }
 
 function lineStyle(line: ConversationLine): CSSProperties {
@@ -70,25 +77,18 @@ function Conversation({ linesShown }: { linesShown: number }) {
   );
 }
 
-const WORDMARK_SIZE: CSSProperties = { fontSize: "clamp(4rem, 21vw, 12rem)" };
+/** The wordmark gives up size on a low window, so its strokes and the pitch under them both fit. */
+const WORDMARK_SIZE: CSSProperties = { fontSize: "var(--wordmark-size)" };
+const WORDMARK_SIZES = "[--wordmark-size:clamp(4rem,min(21vw,(100svh-18rem)/4.2),12rem)] [@media(max-height:40rem)]:[--wordmark-size:clamp(2.5rem,min(21vw,14svh),6rem)]";
 
-/** The whole conversation at once, for readers who asked for less motion. */
-function StillStage() {
-  return (
-    <section className="flex flex-col items-center gap-[14vh] overflow-x-clip px-4 py-[16vh]">
-      <WordmarkFlourish shown={EVERYTHING.wordmarkShown} makeRoom>
-        <PaintedHeadline as="h1" headline={WORDMARK} shown={EVERYTHING.wordmarkShown} style={WORDMARK_SIZE} />
-      </WordmarkFlourish>
-      <Conversation linesShown={EVERYTHING.linesShown} />
-    </section>
-  );
-}
+/** The stage's two layers lie over each other while it is pinned, and follow each other down the page when it is still. */
+const LAYER = "pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center still:static";
 
 function ScrollCue({ visible }: { visible: boolean }) {
   return (
     <div
       aria-hidden="true"
-      className="bg-ink/15 absolute bottom-[8vh] left-1/2 z-20 h-16 w-px -translate-x-1/2 overflow-hidden transition-opacity duration-300"
+      className="bg-ink/15 still:hidden [@media(max-height:40rem)]:hidden absolute bottom-[2vh] left-1/2 z-20 h-10 w-px -translate-x-1/2 overflow-hidden transition-opacity duration-300"
       style={{ opacity: visible ? 1 : 0 }}
     >
       <span className="animate-trickle bg-ink/70 absolute inset-x-0 top-0 block h-5" />
@@ -99,7 +99,7 @@ function ScrollCue({ visible }: { visible: boolean }) {
 function PaintHint({ visible }: { visible: boolean }) {
   return (
     <p
-      className="text-ink-soft pointer-coarse:hidden absolute bottom-[5vh] left-1/2 z-20 -translate-x-1/2 text-sm transition-opacity duration-300"
+      className="text-ink-soft pointer-coarse:hidden still:hidden absolute bottom-[5vh] left-1/2 z-20 -translate-x-1/2 text-sm transition-opacity duration-300"
       style={{ opacity: visible ? 1 : 0 }}
     >
       Drag to paint
@@ -107,23 +107,25 @@ function PaintHint({ visible }: { visible: boolean }) {
   );
 }
 
+/**
+ * One page for every reader: CSS pins it and lets scrolling drive the knife, or lays it all out still (see the `still`
+ * variant), so nothing is rebuilt once scripts run.
+ */
 export default function PaintedStage() {
   const container = useRef<HTMLDivElement>(null);
-  const animate = useMotionAllowed();
-  const { wordmarkShown, linesShown } = useStageState(container, animate);
-
-  if (!animate) return <StillStage />;
+  const { wordmarkShown, linesShown } = useStageState(container);
 
   return (
-    <div ref={container} style={{ height: SCROLL_LENGTH }}>
-      <div className="sticky top-0 h-svh overflow-hidden">
-        <KnifeCanvas className="absolute inset-0 size-full" />
-        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center pb-[2vh]">
+    <div ref={container} className="h-[240vh] still:h-auto">
+      <div className="sticky top-0 h-svh overflow-hidden still:static still:flex still:h-auto still:flex-col still:items-center still:gap-[14vh] still:overflow-visible still:overflow-x-clip still:pt-24 still:pb-[16vh]">
+        <KnifeCanvas className="still:hidden absolute inset-0 size-full" />
+        <div className={`${LAYER} ${WORDMARK_SIZES} pt-16 still:pt-0`}>
           <WordmarkFlourish shown={wordmarkShown}>
             <PaintedHeadline as="h1" headline={WORDMARK} shown={wordmarkShown} style={WORDMARK_SIZE} />
           </WordmarkFlourish>
+          <HomePitch shown={wordmarkShown} />
         </div>
-        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
+        <div className={LAYER}>
           <Conversation linesShown={linesShown} />
         </div>
         <ScrollCue visible={wordmarkShown} />

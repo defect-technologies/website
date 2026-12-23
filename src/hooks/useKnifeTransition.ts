@@ -45,6 +45,67 @@ async function scrape(canvas: HTMLCanvasElement, painting: HTMLImageElement, run
   await playUnlessCancelled(run, new KnifePass(canvas, "scrape", painting));
 }
 
+/** False when the painting could not be loaded, so nothing should cover the words. */
+function decoded(painting: HTMLImageElement): Promise<boolean> {
+  return painting.decode().then(
+    () => true,
+    () => false,
+  );
+}
+
+/** True once a headline has given up waiting for its painting and printed its words. */
+function inkAlreadyShowing(words: HTMLElement | null): boolean {
+  return words !== null && getComputedStyle(words).color !== "rgba(0, 0, 0, 0)";
+}
+
+/**
+ * Stops words that are only waiting to be seen from giving up on their painting and printing. Words already printed
+ * are left alone. Returns how to let go, which starts the wait afresh.
+ */
+export function holdInk(words: HTMLElement) {
+  if (inkAlreadyShowing(words)) return;
+  words.setAttribute("data-held", "");
+  return () => words.removeAttribute("data-held");
+}
+
+export function useHeldInk(words: RefObject<HTMLElement | null>, waiting: boolean) {
+  useEffect(() => {
+    if (waiting && words.current) return holdInk(words.current);
+  }, [words, waiting]);
+}
+
+function clearCanvas(canvas: HTMLCanvasElement) {
+  canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+type Change = { painting: HTMLImageElement; canvas: HTMLCanvasElement; shown: boolean; animate: boolean; drips?: DripLayers };
+
+/** Plays the knife over the hidden image. If it cannot, the caller's finished image stands in. */
+async function coverWithKnife({ painting, canvas, shown, drips }: Change, run: Run) {
+  fitToDisplay(canvas);
+  showImage(painting, false);
+  try {
+    await (shown ? lay(canvas, painting, drips, run) : scrape(canvas, painting, run));
+  } catch {
+    return;
+  }
+}
+
+/** Brings the painting to `shown`. Resolves true once it is there, false if it was interrupted or never loaded. */
+export async function cover(change: Change, run: Run): Promise<boolean> {
+  const { painting, canvas, shown, animate } = change;
+  if (!(await decoded(painting)) || run.cancelled) return false;
+  const words = painting.closest<HTMLElement>(".painted-text");
+  // A reader never loses words they are already reading, so those are covered without the knife.
+  const still = !animate || (shown && inkAlreadyShowing(words));
+  words?.setAttribute("data-covered", "");
+  if (!still) await coverWithKnife(change, run);
+  if (run.cancelled) return false;
+  clearCanvas(canvas);
+  showImage(painting, shown);
+  return true;
+}
+
 /**
  * Lays a painting in with a palette knife when `shown` turns true and scrapes
  * it off when it turns false. The knife works on a canvas over the image; the
@@ -64,22 +125,12 @@ export function useKnifeTransition(
     if (!ready || !painting || !canvas || displayed.current === shown) return;
     const previous = displayed.current;
     displayed.current = shown;
-    if (!animate) return showImage(painting, shown);
 
     const run: Run = { cancelled: false, stop: () => {} };
     let finished = false;
-    const go = async () => {
-      await painting.decode().catch(() => undefined);
-      if (run.cancelled) return;
-      fitToDisplay(canvas);
-      showImage(painting, false);
-      await (shown ? lay(canvas, painting, drips, run) : scrape(canvas, painting, run));
-      if (run.cancelled) return;
-      finished = true;
-      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-      showImage(painting, shown);
-    };
-    void go();
+    void cover({ painting, canvas, shown, animate, drips }, run).then((done) => {
+      finished = done;
+    });
 
     // An interrupted knife puts things back as they were, so the next run
     // (a scroll the other way, or React re-running the effect) starts clean.
@@ -87,7 +138,7 @@ export function useKnifeTransition(
       run.cancelled = true;
       run.stop();
       if (finished) return;
-      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+      clearCanvas(canvas);
       displayed.current = previous;
       showImage(painting, previous);
     };

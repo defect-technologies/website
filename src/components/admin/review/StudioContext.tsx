@@ -14,8 +14,8 @@ export type StudioActions = {
   answerProposal: (input: ProposalAnswerInput) => Promise<boolean>;
 };
 
-/** Where the studio's links go: `review` is the page a preview opens on with ?id=, `done` where a verdict lands. */
-export type StudioPaths = { close: string; closeLabel: string; review: string; done: string };
+/** Where the studio's links go: `review` is the page a preview opens on with ?id=, `done` where a verdict lands. `from` stays on the way to the next preview. */
+export type StudioPaths = { close: string; closeLabel: string; review: string; done: string; from?: string };
 
 type Studio = { actions: StudioActions; paths: StudioPaths };
 
@@ -31,4 +31,4 @@ export function useStudio(): Studio {
   return studio;
 }
 
-export const reviewHref = (paths: StudioPaths, id: string) => `${paths.review}?id=${id}`;
+export const reviewHref = (paths: StudioPaths, id: string) => `${paths.review}?${new URLSearchParams({ id, ...(paths.from && { from: paths.from }) })}`;

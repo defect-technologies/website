@@ -1,7 +1,7 @@
 "use client";
 
 import { Key } from "@phosphor-icons/react";
-import { useActionState } from "react";
+import { useFormAction } from "@/hooks/useFormAction";
 import { createBotKeyAction, type CreateKeyState } from "@/app/admin/(panel)/setup/bots/actions";
 import { keyHome, type Bot } from "@/lib/bots";
 import CopyCommand from "./CopyCommand";
@@ -22,7 +22,7 @@ function NewKey({ value, bot }: { value: string; bot: Bot }) {
 }
 
 export default function CreateBotKeyForm({ bot }: { bot: Bot }) {
-  const [state, action] = useActionState(createBotKeyAction, { key: "", bot, error: "" } as CreateKeyState);
+  const [state, action] = useFormAction(createBotKeyAction, { key: "", bot, error: "" } as CreateKeyState, (previous) => ({ ...previous, error: "The key wasn't made. Check your connection and try again." }));
   if (state.key) return <NewKey value={state.key} bot={bot} />;
   return (
     <form action={action} className="flex flex-col gap-3 sm:flex-row sm:items-end">

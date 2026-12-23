@@ -1,12 +1,12 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { shouldBeOnline } from "@/lib/cancellation";
 import { raiseFlag } from "../bots/flags";
-import { db } from "../db/client";
-import { settings } from "../db/schema";
 import { emailFounders } from "../flags/notify";
 import { billableEvents } from "../integrations/webAnalytics";
 import { analyticsProject } from "../portal/context";
 import { sitesWithProjects } from "../sites/clientSites";
+import { readAlertState, saveAlertState } from "./alertState";
+import { settledInBatches } from "./batches";
 
 /** Vercel Pro's price for Web Analytics, and the monthly spend the founders want to hear about. */
 const DOLLARS_PER_THOUSAND_EVENTS = 0.03;
@@ -20,21 +20,9 @@ const money = (amount: number) => `$${amount.toFixed(2)}`;
 type Site = Awaited<ReturnType<typeof sitesWithProjects>>[number];
 type Count = { site: Site; events: number; off: boolean };
 
-async function readSetting<T>(key: string, fallback: T): Promise<T> {
-  const [row] = await (await db()).select().from(settings).where(eq(settings.key, key));
-  return (row?.value as T | undefined) ?? fallback;
-}
-
-async function saveSetting(key: string, value: unknown) {
-  await (await db())
-    .insert(settings)
-    .values({ key, value })
-    .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
-}
-
 /** One review-queue card per live site whose visits aren't being counted, raised again only if it's switched off after being on. */
 async function flagSitesWithAnalyticsOff(counts: Count[]) {
-  const flagged = new Set(await readSetting<string[]>(FLAGGED_OFF_KEY, []));
+  const flagged = new Set(await readAlertState<string[]>(FLAGGED_OFF_KEY, []));
   for (const { site, off } of counts) {
     if (!off) flagged.delete(site.slug);
     if (!off || flagged.has(site.slug)) continue;
@@ -50,7 +38,7 @@ async function flagSitesWithAnalyticsOff(counts: Count[]) {
     });
     flagged.add(site.slug);
   }
-  await saveSetting(FLAGGED_OFF_KEY, [...flagged]);
+  await saveAlertState(FLAGGED_OFF_KEY, [...flagged]);
 }
 
 async function emailSpend(month: string, counts: Count[], events: number) {
@@ -72,7 +60,18 @@ async function emailSpend(month: string, counts: Count[], events: number) {
   );
 }
 
-export type SpendCheck = { month: string; events: number; estimate: number; alerted: boolean; analyticsOff: string[] };
+/** Asks for each site's events. A site Vercel would not answer for is named in `failed` and left out of the counts. */
+async function countSites(sites: Site[], since: string, until: string): Promise<{ counts: Count[]; failed: string[] }> {
+  const results = await settledInBatches(sites, async (site) => ({ site, ...(await billableEvents(analyticsProject(site), since, until)) }));
+  const failed = results.flatMap((result, index) => {
+    if (result.status === "fulfilled") return [];
+    console.error(`[analytics] ${sites[index].slug} could not be counted`, result.reason);
+    return [sites[index].slug];
+  });
+  return { counts: results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : [])), failed };
+}
+
+export type SpendCheck = { month: string; events: number; estimate: number; alerted: boolean; analyticsOff: string[]; failed: string[] };
 
 /**
  * Every morning: estimates this month's Web Analytics bill from the events every client site has collected,
@@ -81,15 +80,15 @@ export type SpendCheck = { month: string; events: number; estimate: number; aler
  */
 export async function checkAnalyticsSpend(now = new Date()): Promise<SpendCheck> {
   const month = now.toISOString().slice(0, 7);
-  const sites = await sitesWithProjects();
-  const counts: Count[] = await Promise.all(sites.map(async (site) => ({ site, ...(await billableEvents(analyticsProject(site), `${month}-01`, now.toISOString().slice(0, 10))) })));
+  const hosted = (await sitesWithProjects()).filter((site) => shouldBeOnline(site, now));
+  const { counts, failed } = await countSites(hosted, `${month}-01`, now.toISOString().slice(0, 10));
   await flagSitesWithAnalyticsOff(counts);
   const events = counts.reduce((total, count) => total + count.events, 0);
   const estimate = dollars(events);
-  const alerted = estimate >= ALERT_AT_DOLLARS && (await readSetting(ALERTED_KEY, "")) !== month;
+  const alerted = estimate >= ALERT_AT_DOLLARS && (await readAlertState(ALERTED_KEY, "")) !== month;
   if (alerted) {
     await emailSpend(month, counts, events);
-    await saveSetting(ALERTED_KEY, month);
+    await saveAlertState(ALERTED_KEY, month);
   }
-  return { month, events, estimate, alerted, analyticsOff: counts.filter((count) => count.off).map((count) => count.site.slug) };
+  return { month, events, estimate, alerted, analyticsOff: counts.filter((count) => count.off).map((count) => count.site.slug), failed };
 }

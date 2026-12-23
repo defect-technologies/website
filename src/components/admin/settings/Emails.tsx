@@ -2,7 +2,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { buildersPhrase, offerSentence, type TemplateValues } from "@/lib/emailTemplate";
 import { db } from "@/server/db/client";
 import { businesses } from "@/server/db/schema";
-import { templateValues } from "@/server/outreach/compose";
+import { firstKindFor, templateValues } from "@/server/outreach/compose";
 import { outreachSettingsOnce } from "@/server/requestCache";
 import Fold from "../Fold";
 import EmailsEditor from "./EmailsEditor";
@@ -37,7 +37,7 @@ export default async function Emails() {
   const [next] = await (await db()).select().from(businesses).where(and(eq(businesses.stage, "preview_built"), isNull(businesses.previewGoneAt))).orderBy(asc(businesses.previewBuiltAt)).limit(1);
   return (
     <div className="flex max-w-2xl flex-col gap-6">
-      <EmailsEditor settings={settings} sample={next ? templateValues(next, settings) : MADE_UP} sampleName={next ? next.businessName : "a made-up bakery"} />
+      <EmailsEditor settings={settings} sample={next ? templateValues(next, settings, undefined, firstKindFor(next)) : MADE_UP} sampleName={next ? next.businessName : "a made-up bakery"} />
       <Fold title={`${OTHER_MESSAGES.length} other messages that go out`}>
         <ul className="divide-ink/8 divide-y">
           {OTHER_MESSAGES.map(([message, writer]) => (

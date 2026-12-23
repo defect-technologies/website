@@ -8,8 +8,9 @@ import { blockedContacts } from "../leads/businesses";
 import { coldMailboxes } from "../mail/outbox";
 import { outreachSettings } from "../settings";
 import { requestThreads } from "../inbound/threads";
+import { emailedAddresses } from "./emailed";
 import { PACIFIC_MIDNIGHT } from "./pacificDay";
-import { blockers, composeBody, failingChecks, composeSubject, firstKindFor, templateFor, templateValues, type EmailKind, type RequestThread, type SendContext } from "./compose";
+import { blockers, businessNameProblem, composeBody, failingChecks, needsNameConfirmation, composeSubject, firstKindFor, templateFor, templateValues, type EmailKind, type RequestThread, type SendContext } from "./compose";
 
 export type QueueItem = {
   business: Business;
@@ -21,6 +22,8 @@ export type QueueItem = {
   blockers: string[];
   /** What still stops the email once the founder writes it themselves. */
   editBlockers: string[];
+  /** The blocker a founder clears by saying the business's name is right, or null. */
+  nameToConfirm: string | null;
 };
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -77,22 +80,24 @@ type ItemContext = { settings: OutreachSettings; send: SendContext; firstSubject
 
 function toItem(kind: EmailKind, business: Business, { settings, send, firstSubject = "", thread }: ItemContext): QueueItem {
   const body = composeBody(kind, business, settings);
+  const subject = composeSubject(kind, business, settings, firstSubject, thread);
   return {
     business,
     kind,
-    subject: composeSubject(kind, business, settings, firstSubject, thread),
+    subject,
     body,
     template: templateFor(kind, settings),
-    values: templateValues(business, settings),
-    blockers: blockers(business, settings, send, body, { kind }),
+    values: templateValues(business, settings, undefined, kind),
+    blockers: blockers(business, settings, send, body, { kind, subject }),
+    nameToConfirm: needsNameConfirmation(business, kind) ? businessNameProblem(business, { kind }) : null,
     editBlockers: failingChecks(business, settings, send, { kind, edited: true }),
   };
 }
 
 export async function outreachQueue() {
   const settings = await outreachSettings();
-  const [ready, due, blocked, sent, mailboxes] = await Promise.all([readyForFirstEmail(), dueForFollowUp(settings), blockedContacts(), sentToday(), coldMailboxes()]);
-  const send = { blocked, mailboxes };
+  const [ready, due, blocked, emailed, sent, mailboxes] = await Promise.all([readyForFirstEmail(), dueForFollowUp(settings), blockedContacts(), emailedAddresses(), sentToday(), coldMailboxes()]);
+  const send = { blocked, emailed, mailboxes };
   const requested = ready.filter((b) => firstKindFor(b) === "requested");
   const [subjects, threads] = await Promise.all([firstSubjects(due.map((b) => b.id)), requestThreads(requested.map((b) => b.id))]);
   return {

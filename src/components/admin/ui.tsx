@@ -1,17 +1,23 @@
 import type { Icon } from "@phosphor-icons/react";
 import { CheckCircle, Info, Warning, WarningCircle } from "@phosphor-icons/react/dist/ssr";
-import type { HTMLAttributes, ReactNode } from "react";
+import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react";
 import { STAGE_LABEL } from "@/lib/stages";
 import type { Stage } from "@/server/db/schema";
 
-export function Card({ className = "", ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={`bg-surface shadow-card rounded-2xl ${className}`} {...rest} />;
+/** The one surface a card sits on, for an element that cannot be a `Card`, such as a link. */
+export const cardClasses = (extra = "") => `bg-surface shadow-card rounded-2xl ${extra}`;
+
+type CardProps<Tag extends ElementType> = { as?: Tag; className?: string } & Omit<ComponentPropsWithoutRef<Tag>, "as" | "className">;
+
+export function Card<Tag extends ElementType = "div">({ as, className = "", ...rest }: CardProps<Tag>) {
+  const Element: ElementType = as ?? "div";
+  return <Element className={cardClasses(className)} {...rest} />;
 }
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-      <h1 className="font-display min-w-0 text-5xl leading-none font-black text-balance wrap-break-word lg:flex-1">{title}</h1>
+      <h1 className="heading-page min-w-0 text-balance wrap-break-word lg:flex-1">{title}</h1>
       {children && <div className="flex flex-wrap items-center gap-3 lg:shrink-0 lg:flex-nowrap">{children}</div>}
     </header>
   );
@@ -32,7 +38,7 @@ export function Section({ id, title, count, action, children }: { id?: string; t
 
 export function SectionHeading({ children, count }: { children: ReactNode; count?: number }) {
   return (
-    <h2 className="flex items-baseline gap-2 text-lg font-semibold">
+    <h2 className="heading-section flex items-baseline gap-2">
       {children}
       {count !== undefined && <span className="text-ink-faint font-normal tabular-nums">{count}</span>}
     </h2>

@@ -1,21 +1,24 @@
 import "server-only";
 import { eq } from "drizzle-orm";
-import { plural, reportBody } from "@/lib/monthlyReport";
-import { totalActions } from "@/lib/siteAnalytics";
+import { planHasEnded } from "@/lib/cancellation";
+import { reportBody, reportSubject } from "@/lib/monthlyReport";
+import type { SiteAnalytics } from "@/lib/siteAnalytics";
 import { record } from "../activity";
+import { raiseFlag } from "../bots/flags";
 import { db } from "../db/client";
 import { settings } from "../db/schema";
 import { siteName } from "../editor/signInLinks";
 import { env } from "../env";
 import { analyticsBetween, type Period } from "../integrations/webAnalytics";
+import { SendOutcomeUnknown } from "../mail/gmail";
 import { deliver } from "../mail/outbox";
 import { withTeamSignatureHtml } from "../mail/teamSignature";
 import { STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
 import { analyticsProject } from "../portal/context";
 import { sitesWithProjects, type SiteWithProject } from "../sites/clientSites";
 
-/** Below this many visitors in a month there's too little to say, so no email goes out. */
-const MIN_VISITORS = 30;
+/** The last day the job runs. A report still missing then is put in front of the founders. */
+const LAST_TRY_DAY = 7;
 
 const monthName = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" });
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -48,49 +51,107 @@ async function saveSent(key: string, slugs: Set<string>) {
     .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
 }
 
-type Outcome = "sent" | "quiet" | "unavailable" | "failed";
+type Month = ReturnType<typeof lastTwoMonths>;
 
-async function reportOne(site: SiteWithProject, month: ReturnType<typeof lastTwoMonths>): Promise<Outcome> {
+type Outcome = "sent" | "unconfirmed" | "unavailable" | "failed" | "stopped" | "not_live";
+
+/** Whether the site was a client's live website for any part of the month. A yearly plan runs on after it is cancelled. */
+function wasLiveIn({ launchedAt, cancelledAt, planEndsAt }: SiteWithProject, { current }: Month): boolean {
+  const endedAt = planEndsAt ?? cancelledAt;
+  const launchedLater = Boolean(launchedAt && isoDay(launchedAt) > current.until);
+  const endedEarlier = Boolean(endedAt && isoDay(endedAt) < current.since);
+  return !launchedLater && !endedEarlier;
+}
+
+/** Analytics that is switched off reads as all zeros, so zeros are never sent as a site's numbers. */
+async function countsFor(site: SiteWithProject, month: Month): Promise<SiteAnalytics | null> {
   const analytics = await analyticsBetween(analyticsProject(site), month.current, month.previous);
-  if (analytics.state !== "ok") return "unavailable";
-  if (analytics.data.visitors.now < MIN_VISITORS) return "quiet";
-  const body = reportBody(analytics.data, {
+  if (analytics.state !== "ok") return null;
+  const { visitors, pageviews } = analytics.data;
+  return visitors.now === 0 && pageviews.now === 0 ? null : analytics.data;
+}
+
+async function noteFailed(site: SiteWithProject, detail: string) {
+  await record("monthly report", "monthly report failed", { businessId: site.businessId, detail });
+}
+
+async function emailReport(site: SiteWithProject, month: Month, data: SiteAnalytics) {
+  const body = reportBody(data, {
     firstName: site.ownerFirstName,
     siteName: siteName(site.businessName, site.url),
     dashboardUrl: new URL("/portal", env.siteUrl()).toString(),
     month: month.label,
     earlier: month.earlier,
   });
-  const subject = `Your website in ${month.label}: ${plural(totalActions(analytics.data).now, "person", "people")} reached you`;
+  const subject = reportSubject(data, month.label);
+  await deliver((from) => ({ from: { name: STUDIO_NAME, email: from?.email ?? "outbox@dev.localhost" }, to: site.ownerEmail, subject, body, html: withTeamSignatureHtml(body) }), await studioMailboxId());
+}
+
+async function reportOne(site: SiteWithProject, month: Month): Promise<Outcome> {
+  if (site.reportStoppedAt) return "stopped";
+  if (!wasLiveIn(site, month)) return "not_live";
+  const data = await countsFor(site, month);
+  if (!data) {
+    await noteFailed(site, "No visitor numbers to report. Check that Web Analytics is on for the site.");
+    return "unavailable";
+  }
   try {
-    await deliver((from) => ({ from: { name: STUDIO_NAME, email: from?.email ?? "outbox@dev.localhost" }, to: site.ownerEmail, subject, body, html: withTeamSignatureHtml(body) }), await studioMailboxId());
+    await emailReport(site, month, data);
   } catch (error) {
-    await record("monthly report", "monthly report failed", { businessId: site.businessId, detail: (error as Error).message });
-    return "failed";
+    await noteFailed(site, (error as Error).message);
+    return error instanceof SendOutcomeUnknown ? "unconfirmed" : "failed";
   }
   return "sent";
 }
 
-async function noteSent(site: SiteWithProject, month: ReturnType<typeof lastTwoMonths>) {
+async function noteSent(site: SiteWithProject, month: Month) {
   await record("monthly report", "sent the monthly report", { businessId: site.businessId, detail: `${month.label} to ${site.ownerEmail}` }).catch((error) => console.error("[monthly report] log", error));
 }
 
+type Card = { headline: string; ask: string; details: string };
+
+async function askFounders(site: SiteWithProject, card: Card) {
+  await raiseFlag("runner", site.businessId, { ...card, needs: "fix", options: [], fixer: "either", topic: "other", urgent: false }).catch((error) => console.error("[monthly report] card", error));
+}
+
+const nameOf = (site: SiteWithProject) => site.businessName ?? site.slug;
+
+const missingCard = (site: SiteWithProject, month: Month): Card => ({
+  headline: `${nameOf(site)} has no monthly report yet`,
+  ask: `Check the site's Web Analytics on Vercel and the studio inbox, then send the ${month.label} report.`,
+  details: `The ${month.label} report was still unsent on day ${LAST_TRY_DAY}.`,
+});
+
+const unconfirmedCard = (site: SiteWithProject, month: Month): Card => ({
+  headline: `Did the monthly report to ${nameOf(site)} go out?`,
+  ask: `Look in Sent in Gmail for the ${month.label} report to ${site.ownerEmail}. If it is not there, send it by hand.`,
+  details: "Gmail did not confirm the send, so the report is not sent again by itself.",
+});
+
+/** An unconfirmed report may be in the owner's inbox already, so it counts as handled and is never sent again. */
+const isHandled = (outcome: Outcome) => outcome === "sent" || outcome === "unconfirmed";
+
+const isMissing = (outcome: Outcome) => outcome === "unavailable" || outcome === "failed";
+
 /**
- * On the 1st, emails each live site's owner what last month brought: who reached them and how, visitors,
- * the top source, and anything that needs a look. Sites with fewer than 30 visitors get nothing. Each site
- * is emailed at most once a month, even if the job runs again.
+ * Emails each live site's owner what last month brought: the taps on their buttons, visitors, the main source and
+ * anything that needs a look. It runs on each of the first seven days until every report has gone. A send that Gmail
+ * did not confirm is left for a founder to check.
  */
 export async function sendMonthlyReports(now = new Date()): Promise<Record<string, Outcome>> {
   const month = lastTwoMonths(now);
   const sent = await sentThisMonth(month.key);
   const outcomes: Record<string, Outcome> = {};
   for (const site of await sitesWithProjects()) {
-    if (sent.has(site.slug)) continue;
-    outcomes[site.slug] = await reportOne(site, month);
-    if (outcomes[site.slug] !== "sent") continue;
+    if (sent.has(site.slug) || planHasEnded(site, now)) continue;
+    const outcome = await reportOne(site, month);
+    outcomes[site.slug] = outcome;
+    if (isMissing(outcome) && now.getUTCDate() >= LAST_TRY_DAY) await askFounders(site, missingCard(site, month));
+    if (!isHandled(outcome)) continue;
     sent.add(site.slug);
     await saveSent(month.key, sent);
-    await noteSent(site, month);
+    if (outcome === "sent") await noteSent(site, month);
+    else await askFounders(site, unconfirmedCard(site, month));
   }
   return outcomes;
 }

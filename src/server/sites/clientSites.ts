@@ -4,7 +4,7 @@ import { db, type Db } from "../db/client";
 import { businesses, clientSiteEditors, clientSites, type Business, type ClientSite } from "../db/schema";
 import { normalizeEmail } from "./siteEditors";
 
-export type ClientSiteRow = ClientSite & { businessName: string | null };
+export type ClientSiteRow = ClientSite & { businessName: string | null; launchedAt: Date | null; cancelledAt: Date | null; planEndsAt: Date | null };
 
 const withBusiness = {
   id: clientSites.id,
@@ -15,6 +15,9 @@ const withBusiness = {
   createdAt: clientSites.createdAt,
   createdBy: clientSites.createdBy,
   businessName: businesses.businessName,
+  launchedAt: businesses.launchedAt,
+  cancelledAt: businesses.cancelledAt,
+  planEndsAt: businesses.planEndsAt,
 };
 
 const selectSites = (database: Db) => database.select(withBusiness).from(clientSites).leftJoin(businesses, eq(clientSites.businessId, businesses.id));
@@ -31,7 +34,7 @@ export async function clientSite(slug: string): Promise<ClientSiteRow | null> {
 /** The owner pays and asks us for changes. An editor can sign in to the portal and edit the site, nothing more. */
 export type SiteRole = "owner" | "editor";
 
-export type PortalSite = ClientSiteRow & { stripeCustomerId: string | null; vercelProjectId: string | null; launchedAt: Date | null; role: SiteRole };
+export type PortalSite = ClientSiteRow & { stripeCustomerId: string | null; vercelProjectId: string | null; linkCode: string | null; role: SiteRole };
 
 /** A client's account exists from the moment they pay; their website is live once it launches. A site added by hand has no lead and is live. */
 export const isLive = (site: Pick<PortalSite, "businessId" | "launchedAt">) => !site.businessId || Boolean(site.launchedAt);
@@ -46,7 +49,7 @@ export async function portalSitesFor(rawEmail: string): Promise<PortalSite[]> {
   const email = normalizeEmail(rawEmail);
   const database = await db();
   const rows = await database
-    .select({ ...withBusiness, stripeCustomerId: businesses.stripeCustomerId, vercelProjectId: businesses.vercelProjectId, launchedAt: businesses.launchedAt })
+    .select({ ...withBusiness, stripeCustomerId: businesses.stripeCustomerId, vercelProjectId: businesses.vercelProjectId, linkCode: businesses.linkCode })
     .from(clientSites)
     .leftJoin(businesses, eq(clientSites.businessId, businesses.id))
     .where(ownedOrEditedBy(database, email))
@@ -70,6 +73,10 @@ export type SiteWithProject = {
   businessId: string | null;
   businessName: string | null;
   vercelProjectId: string | null;
+  reportStoppedAt: Date | null;
+  launchedAt: Date | null;
+  cancelledAt: Date | null;
+  planEndsAt: Date | null;
 };
 
 export async function sitesWithProjects(): Promise<SiteWithProject[]> {
@@ -82,6 +89,10 @@ export async function sitesWithProjects(): Promise<SiteWithProject[]> {
       businessId: clientSites.businessId,
       businessName: businesses.businessName,
       vercelProjectId: businesses.vercelProjectId,
+      reportStoppedAt: businesses.reportStoppedAt,
+      launchedAt: businesses.launchedAt,
+      cancelledAt: businesses.cancelledAt,
+      planEndsAt: businesses.planEndsAt,
     })
     .from(clientSites)
     .leftJoin(businesses, eq(clientSites.businessId, businesses.id))
@@ -114,11 +125,15 @@ export async function saveLaunchedSite(input: { slug: string; ownerEmail: string
     .onConflictDoUpdate({ target: clientSites.slug, set: { url, businessId: input.businessId } });
 }
 
-/** A new owner who was an editor stops being one, so each address has one role on a site. */
+/**
+ * A new owner who was an editor stops being one, so each address has one role on a site. The lead takes the new
+ * owner too, so that mail from them is matched to it.
+ */
 export async function changeSiteOwner(slug: string, rawOwnerEmail: string) {
   const ownerEmail = normalizeEmail(rawOwnerEmail);
   const database = await db();
   const [row] = await database.update(clientSites).set({ ownerEmail }).where(eq(clientSites.slug, slug)).returning();
   if (row) await database.delete(clientSiteEditors).where(and(eq(clientSiteEditors.siteId, row.id), eq(clientSiteEditors.email, ownerEmail)));
+  if (row?.businessId) await database.update(businesses).set({ ownerEmail, updatedAt: new Date() }).where(eq(businesses.id, row.businessId));
   return row ?? null;
 }

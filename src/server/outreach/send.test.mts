@@ -28,11 +28,15 @@ mock.module("../mail/outbox", {
     deliver: (compose: (from: null) => unknown) => deliverImpl(compose),
     deliverCold: (compose: (from: null) => unknown) => deliverImpl(compose),
     coldMailboxes: async () => coldInboxes,
-    connectedMailboxes: async () => [],
+    connectedMailboxes: async () => [{ id: "00000000-0000-4000-8000-000000000001", email: "hello@defect.tech" }],
     sendingMailbox: async () => null,
     NoSendingInbox: class extends Error {},
   },
 });
+
+/** What the mail server lookup answers: a server unless a test says otherwise. */
+let mxLookup: (domain: string) => Promise<{ exchange: string; priority: number }[]> = async () => [{ exchange: "mx.shop.example", priority: 10 }];
+mock.module("node:dns/promises", { namedExports: { resolveMx: (domain: string) => mxLookup(domain) } });
 
 /** What the preview's address answers to the check before each email: up unless a test says otherwise. */
 let previewStatus = 200;
@@ -42,9 +46,10 @@ const pglite = new PGlite();
 const database = drizzle(pglite, { schema });
 (globalThis as { defectDb?: Promise<unknown> }).defectDb = Promise.resolve(database);
 
-const { sendOutreach, skipLead, unskipLead } = await import("./send");
+const { releaseUnsent, sendOutreach, skipLead, unskipLead } = await import("./send");
 const { sentToday } = await import("./queue");
 const { SendOutcomeUnknown } = await import("../mail/gmail");
+const { askFounder } = await import("../mail/founderCards");
 const { saveOutreachSettings } = await import("../settings");
 const { DEFAULT_SETTINGS } = await import("@/lib/emailTemplate");
 
@@ -73,8 +78,10 @@ after(async () => {
 
 beforeEach(async () => {
   coldInboxes = null;
+  mxLookup = async () => [{ exchange: "mx.shop.example", priority: 10 }];
   previewStatus = 200;
   await database.delete(activity);
+  await database.delete(schema.flags);
   await database.delete(messages);
   await database.delete(businesses);
   [{ id: businessId }] = await database
@@ -106,6 +113,32 @@ describe("the business's name", () => {
   });
 });
 
+describe("an email that lost its link or has a variable we can't fill", () => {
+  const settings = { ...DEFAULT_SETTINGS, mailingAddress: "1 Main St, Los Angeles, CA", senderName: "Boris", dailyLimit: 50 };
+  after(() => saveOutreachSettings(settings, "test"));
+
+  const refusedWith = async (change: Partial<typeof settings>) => {
+    let sent = 0;
+    deliverImpl = async () => {
+      sent += 1;
+      return delivered("never");
+    };
+    await saveOutreachSettings({ ...settings, ...change }, "test");
+    const result = await sendOutreach("first", businessId, founder);
+    assert.equal(sent, 0);
+    assert.equal((await savedBusiness()).firstSentAt, null);
+    return result.ok ? "" : result.error;
+  };
+
+  it("sends nothing when the template has no preview link", async () => {
+    assert.match(await refusedWith({ firstEmail: settings.firstEmail.replace("{link}", "our site") }), /preview link/);
+  });
+
+  it("sends nothing when the subject has a misspelt variable", async () => {
+    assert.match(await refusedWith({ subject: "A new website for {busines}" }), /unfilled variable: \{busines\}/);
+  });
+});
+
 describe("the inbox a cold email goes from", () => {
   it("refuses a first email while only the studio inbox is marked as the sender, and sends nothing", async () => {
     coldInboxes = [{ id: "studio", email: "hello@defect.tech", isSender: true }];
@@ -126,7 +159,7 @@ describe("the inbox a cold email goes from", () => {
     await database.update(businesses).set({ stage: "sent", firstSentAt: new Date(Date.now() - 9 * 86_400_000), mailboxId: null }).where(eq(businesses.id, businessId));
     const studioThread = { ...(await savedBusiness()), mailboxId: "studio" };
     const { failingChecks } = await import("./compose");
-    const problems = failingChecks(studioThread, { ...DEFAULT_SETTINGS, mailingAddress: "1 Main St", senderName: "Boris" }, { blocked: new Set(), mailboxes: coldInboxes }, { kind: "follow_up" });
+    const problems = failingChecks(studioThread, { ...DEFAULT_SETTINGS, mailingAddress: "1 Main St", senderName: "Boris" }, { blocked: new Set(), emailed: new Map(), mailboxes: coldInboxes }, { kind: "follow_up" });
     assert.ok(problems.some((problem) => /first email went from hello@defect\.tech/.test(problem)));
   });
 });
@@ -257,5 +290,131 @@ describe("sentToday", () => {
     const row = (gmailId: string, at: Date) => ({ businessId, direction: "out" as const, kind: "first" as const, gmailId, fromAddress: "a@b.c", toAddress: "d@e.f", body: "x", at });
     await database.insert(messages).values([row("before", sentAt(-3_600_000)), row("after", sentAt(3_600_000))]);
     assert.equal(await sentToday(), 1);
+  });
+});
+
+describe("a send Gmail never confirmed", () => {
+  const unanswered = async () => {
+    throw new SendOutcomeUnknown("Gmail did not answer.");
+  };
+
+  it("stays claimed, asks a founder, and can be released once it has settled", async () => {
+    deliverImpl = unanswered;
+    await sendOutreach("first", businessId, founder);
+    assert.ok((await savedBusiness()).firstSentAt);
+    const [card] = await database.select().from(schema.flags);
+    assert.equal(card.headline, "Did the email to Sunrise Bakery go out?");
+    await releaseUnsent(businessId, founder);
+    assert.ok((await savedBusiness()).firstSentAt);
+    await database.update(businesses).set({ firstSentAt: new Date(Date.now() - 10 * 60_000) });
+    await releaseUnsent(businessId, founder);
+    assert.equal((await savedBusiness()).firstSentAt, null);
+  });
+});
+
+describe("releasing an unconfirmed send", () => {
+  it("leaves another email problem's card open", async () => {
+    deliverImpl = async () => {
+      throw new SendOutcomeUnknown("Gmail did not answer.");
+    };
+    await sendOutreach("first", businessId, founder);
+    await askFounder({ id: businessId, businessName: "Sunrise Bakery" }, { headline: "An email to Sunrise Bakery bounced", ask: "Fix it.", details: "x", topic: "email-quality", urgent: false });
+    await database.update(businesses).set({ firstSentAt: new Date(Date.now() - 10 * 60_000) });
+    await releaseUnsent(businessId, founder);
+    const open = (await database.select().from(schema.flags)).filter((card) => card.status === "open");
+    assert.deepEqual(open.map((card) => card.headline), ["An email to Sunrise Bakery bounced"]);
+  });
+});
+
+describe("a follow-up", () => {
+  it("is refused once they answered", async () => {
+    let sends = 0;
+    deliverImpl = async () => {
+      sends += 1;
+      return delivered("never");
+    };
+    await database.update(businesses).set({ stage: "replied", firstSentAt: new Date(), repliedAt: new Date() });
+    const result = await sendOutreach("follow_up", businessId, founder);
+    assert.match(result.ok ? "" : result.error, /They answered/);
+    assert.equal(sends, 0);
+  });
+});
+
+describe("an address that bounced", () => {
+  it("is not emailed until it changes", async () => {
+    deliverImpl = async () => delivered("after-fix");
+    await database.update(businesses).set({ bouncedEmail: "owner@shop.example" });
+    const refused = await sendOutreach("first", businessId, founder);
+    assert.match(refused.ok ? "" : refused.error, /bounced/);
+    await database.update(businesses).set({ email: "new@shop.example" });
+    assert.equal((await sendOutreach("first", businessId, founder)).ok, true);
+  });
+});
+
+describe("one address, one business", () => {
+  const otherLead = async (email: string) => {
+    const [row] = await database
+      .insert(businesses)
+      .values({ slug: "shop-two", linkCode: "def456", businessName: "Moonrise Bakery", nameConfirmedBy: "runner", email, previewUrl: "https://two.preview.example", priceArm: 59, problemSummary: "the site is slow", stage: "preview_built" })
+      .returning({ id: businesses.id });
+    return row.id;
+  };
+  const errorOf = (result: Awaited<ReturnType<typeof sendOutreach>>) => (result.ok ? "" : result.error);
+
+  beforeEach(() => {
+    deliverImpl = async () => delivered(`sent-${Math.random()}`);
+  });
+
+  it("refuses a second lead at an address already emailed, and still follows up the first", async () => {
+    assert.equal((await sendOutreach("first", businessId, founder)).ok, true);
+    const second = await otherLead("Owner@Shop.example");
+    assert.match(errorOf(await sendOutreach("first", second, founder)), /already got our email for another business/);
+    assert.equal((await sendOutreach("follow_up", businessId, founder)).ok, true);
+  });
+
+  it("refuses an edited copy to an emailed address", async () => {
+    await sendOutreach("first", businessId, founder);
+    const second = await otherLead("fresh@two.example");
+    const edits = { to: ["fresh@two.example"], cc: ["owner@shop.example"], bcc: [], subject: "Hi", body: "Hello 1 Main St, Los Angeles, CA. Reply no thanks to stop." };
+    assert.match(errorOf(await sendOutreach("first", second, founder, undefined, edits)), /^owner@shop\.example already got/);
+  });
+
+  it("does not block the email a business asked for", async () => {
+    await sendOutreach("first", businessId, founder);
+    const second = await otherLead("owner@shop.example");
+    await database.update(businesses).set({ source: "request" }).where(eq(businesses.id, second));
+    assert.deepEqual(await sendOutreach("requested", second, founder), { ok: true, to: "owner@shop.example" });
+  });
+});
+
+describe("an address that cannot receive mail", () => {
+  beforeEach(() => {
+    coldInboxes = [{ id: "cold", email: "brendan@getdefect.com", isSender: true }];
+    deliverImpl = async () => delivered("never");
+  });
+  const refusal = async () => {
+    const result = await sendOutreach("first", businessId, founder);
+    assert.equal((await savedBusiness()).firstSentAt, null);
+    return result.ok ? "" : result.error;
+  };
+
+  it("refuses a domain that does not exist", async () => {
+    mxLookup = async () => Promise.reject(Object.assign(new Error("no such domain"), { code: "ENOTFOUND" }));
+    assert.equal(await refusal(), "owner@shop.example can't receive email. Its domain has no mail server.");
+  });
+
+  it("refuses a domain that says it takes no mail", async () => {
+    mxLookup = async () => [{ exchange: "", priority: 0 }];
+    assert.match(await refusal(), /no mail server/);
+  });
+
+  it("asks to try again when the lookup itself fails", async () => {
+    mxLookup = async () => Promise.reject(Object.assign(new Error("timeout"), { code: "ETIMEOUT" }));
+    assert.match(await refusal(), /Couldn't check that owner@shop\.example can receive email/);
+  });
+
+  it("refuses something that is not an address", async () => {
+    await database.update(businesses).set({ email: "owner at shop" }).where(eq(businesses.id, businessId));
+    assert.equal(await refusal(), "owner at shop is not a valid email address.");
   });
 });

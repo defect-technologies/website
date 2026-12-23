@@ -41,6 +41,11 @@ async function deliverFrom(mailbox: Mailbox | null, compose: Composer): Promise<
   return { ...sent, mailbox, email };
 }
 
+/** Sends from this inbox and no other, because the inbox that holds a thread is the one that answers it. */
+export function deliverExactly(compose: Composer, mailbox: Mailbox | null): Promise<Delivery & { email: OutgoingEmail }> {
+  return deliverFrom(mailbox, compose);
+}
+
 export async function deliver(compose: Composer, preferredMailboxId?: string | null): Promise<Delivery & { email: OutgoingEmail }> {
   return deliverFrom(await sendingMailbox(preferredMailboxId), compose);
 }

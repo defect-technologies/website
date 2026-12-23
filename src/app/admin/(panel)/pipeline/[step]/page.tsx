@@ -9,7 +9,7 @@ import { requireFounder } from "@/server/auth/session";
 import { pipeline, stepRows } from "@/server/pipeline";
 import { workers } from "@/server/pipelineHealth";
 
-type Props = { params: Promise<{ step: string }>; searchParams: Promise<{ b?: string; period?: string }> };
+type Props = { params: Promise<{ step: string }>; searchParams: Promise<{ b?: string; period?: string; more?: string; n?: string }> };
 
 const isUuid = (value: string) => /^[0-9a-f-]{36}$/i.test(value);
 
@@ -39,6 +39,7 @@ export default async function StepPage({ params, searchParams }: Props) {
         groups={steps[step]}
         worker={step === "closed" ? null : allWorkers[step as LadderStep]}
         period={period}
+        more={query.more ? { cause: query.more, count: query.n } : null}
         opened={open ? { id: open.business.id, panel: <BusinessPanel row={open} /> } : null}
         moved={open && !onThisStep ? open : null}
         now={readAt}

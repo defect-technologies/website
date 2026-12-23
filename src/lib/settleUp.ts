@@ -6,7 +6,7 @@
 export type Transfer = { from: string; to: string; amountCents: number };
 
 type ExpenseLine = { spentOn: string; amountCents: number; paidBy: string };
-type SentTransfer = Transfer & { month: string };
+type SentTransfer = Transfer & { id: string; month: string };
 
 export type MonthBalance = {
   month: string;

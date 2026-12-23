@@ -13,6 +13,7 @@ const lead = (facts: Partial<LadderFacts> = {}): LadderFacts => ({
   previewRequested: false,
   firstSent: false,
   followedUp: false,
+  followUpDue: false,
   opened: false,
   paid: false,
   cancelled: false,
@@ -26,6 +27,7 @@ const lead = (facts: Partial<LadderFacts> = {}): LadderFacts => ({
   flagged: false,
   requestOpen: false,
   founderAnswers: false,
+  unanswered: false,
   ...facts,
 });
 
@@ -68,6 +70,12 @@ test("a failed, left or paused build is in Build, and a skipped one is closed", 
   assert.deepEqual(placeOf(lead({ job: job("failed", { step: SKIPPED_STEP }) }), SETTINGS), { step: "closed", cause: "closed_passed" });
 });
 
+test("an owner who is looking at a preview waits for the build that failed, unless they wrote last", () => {
+  const failed = job("failed", { step: "Failed" });
+  for (const stage of ["sent", "clicked", "replied"] as const) assert.equal(causeOf(lead({ stage, job: failed })), "build_failed");
+  assert.equal(causeOf(lead({ stage: "replied", job: failed, lastMessage: "in" })), "talking_ours");
+});
+
 test("a built site waits in Check until someone approves it", () => {
   assert.equal(causeOf(built()), "check_waiting");
   assert.equal(causeOf(built({ repaired: true })), "check_repair");
@@ -108,6 +116,7 @@ test("a closed business says how it closed", () => {
   assert.equal(causeOf(lead({ stage: "lost" })), "closed_by_you");
   assert.equal(causeOf(lead({ stage: "lost", firstSent: true })), "closed_lost");
   assert.equal(causeOf(lead({ stage: "lost", firstSent: true, paid: true })), "closed_cancelled");
+  assert.deepEqual(placeOf(lead({ stage: "paid", paid: true, cancelled: true }), SETTINGS), { step: "setting_up", cause: "setup_cancelled" });
   assert.equal(causeOf(lead({ stage: "opted_out", firstSent: true })), "closed_opted_out");
 });
 
@@ -142,4 +151,17 @@ test("a step has an address and a number, and Closed has no number", () => {
   assert.equal(stepFromSlug("nowhere"), null);
   assert.deepEqual(LADDER.map(stepNumber), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.equal(stepNumber("closed"), null);
+});
+
+test("a reply no bot will answer waits for a founder at every stage that talks", () => {
+  for (const stage of ["replied", "paid", "live"] as const) {
+    assert.equal(causeOf(lead({ stage, lastMessage: "in", unanswered: true })), "yours_to_answer");
+  }
+  assert.equal(causeOf(lead({ stage: "replied", lastMessage: "in" })), "talking_ours");
+  assert.equal(causeOf(lead({ stage: "live", paid: true, cancelled: true, lastMessage: "in", unanswered: true })), "yours_to_answer");
+});
+
+test("a due follow-up that only a founder can send waits for the founder", () => {
+  const sent = lead({ stage: "sent", firstSent: true, opened: true, followUpDue: true });
+  assert.deepEqual(placeOf(sent, SETTINGS), { step: "emailed", cause: "emailed_follow_up_due" });
 });

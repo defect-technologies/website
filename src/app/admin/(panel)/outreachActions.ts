@@ -1,12 +1,11 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireFounder } from "@/server/auth/session";
 import type { EmailDraft } from "@/lib/emailDraft";
-import { businessById, updateBusiness } from "@/server/leads/businesses";
+import { updateBusiness } from "@/server/leads/businesses";
 import type { EmailKind } from "@/server/outreach/compose";
-import { sendOutreach, skipLead, unskipLead, type SendResult } from "@/server/outreach/send";
+import { sendOutreach, type SendResult } from "@/server/outreach/send";
 
 const MAX_RECIPIENTS = 20;
 const ADDRESS = z.email();
@@ -55,19 +54,4 @@ export async function saveDraft(kind: EmailKind, id: string, draft: EmailDraft):
 export async function discardDraft(id: string) {
   await requireFounder();
   await updateBusiness(id, { emailDraft: null });
-}
-
-export async function skipFromQueue(id: string): Promise<{ ok: boolean }> {
-  const founder = await requireFounder();
-  const business = await businessById(id);
-  if (!business) return { ok: false };
-  await skipLead(business, founder, "Skipped from the outreach queue.");
-  return { ok: true };
-}
-
-export async function undoSkip(id: string) {
-  const founder = await requireFounder();
-  const business = await businessById(id);
-  if (business) await unskipLead(business, founder);
-  revalidatePath("/admin", "layout");
 }

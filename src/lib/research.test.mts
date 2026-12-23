@@ -11,10 +11,19 @@ describe("nextSearches", () => {
       searchesPerNight: 1,
       searched: { "dentist|Pasadena, CA": "2026-11-20T00:00:00Z" },
     };
-    assert.deepEqual(nextSearches(settings), [{ niche: "florist", area: "Pasadena, CA" }]);
+    const now = new Date("2027-06-01T00:00:00Z");
+    assert.deepEqual(nextSearches(settings, now), [{ niche: "florist", area: "Pasadena, CA" }]);
     const both = { ...settings, searched: { ...settings.searched, "florist|Pasadena, CA": "2026-11-21T00:00:00Z" } };
-    assert.deepEqual(nextSearches(both), [{ niche: "dentist", area: "Pasadena, CA" }]);
+    assert.deepEqual(nextSearches(both, now), [{ niche: "dentist", area: "Pasadena, CA" }]);
   });
+});
+
+describe("the rest between searches", () => {
+  const settings = { ...DEFAULT_RESEARCH, niches: ["dentist"], areas: ["Pasadena, CA"], searched: { "dentist|Pasadena, CA": "2026-12-01T00:00:00.000Z" } };
+
+  it("leaves out a pair searched less than 90 days ago", () => assert.deepEqual(nextSearches(settings, new Date("2027-02-28T00:00:00Z")), []));
+
+  it("searches it again after 90 days", () => assert.equal(nextSearches(settings, new Date("2027-03-02T00:00:00Z")).length, 1));
 });
 
 describe("listFromLines", () => {

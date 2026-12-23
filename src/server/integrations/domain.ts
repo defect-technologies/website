@@ -54,13 +54,25 @@ export async function fetchJson(url: string, accept = "application/json") {
   }
 }
 
-const RECORD_TYPES = { NS: 2, TXT: 16 } as const;
+const RECORD_TYPES = { A: 1, AAAA: 28, CNAME: 5, MX: 15, NS: 2, TXT: 16 } as const;
+export type RecordType = keyof typeof RECORD_TYPES;
 
-/** The data of a name's public records of one type, without trailing dots or TXT quotes. */
-export async function publicRecords(name: string, type: keyof typeof RECORD_TYPES): Promise<string[]> {
+/** DNS answer codes that say what a name holds: success, and no such name. */
+const ANSWERED = [0, 3];
+
+/** A long TXT record comes as several quoted strings, which read as one. */
+const unquoted = (data: string) => data.replace(/"\s+"/g, "").replace(/^"|"$/g, "");
+
+/** The data of a name's public records of one type, without trailing dots or TXT quotes. Null when the lookup failed. */
+export async function lookupRecords(name: string, type: RecordType): Promise<string[] | null> {
   const answer = await fetchJson(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${type}`, "application/dns-json");
-  const records: { type: number; data: string }[] = answer?.Answer ?? [];
-  return records.filter((record) => record.type === RECORD_TYPES[type]).map((record) => record.data.replace(/\.$/, "").replace(/^"|"$/g, ""));
+  if (!answer || !ANSWERED.includes(answer.Status ?? 0)) return null;
+  const records: { type: number; data: string }[] = answer.Answer ?? [];
+  return records.filter((record) => record.type === RECORD_TYPES[type]).map((record) => unquoted(record.data.replace(/\.$/, "")));
+}
+
+export async function publicRecords(name: string, type: RecordType): Promise<string[]> {
+  return (await lookupRecords(name, type)) ?? [];
 }
 
 async function nameserversOf(domain: string): Promise<string[]> {

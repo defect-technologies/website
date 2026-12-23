@@ -4,7 +4,8 @@ import { formatCents, monthName, monthOf, todayInPacific, type MonthBalance } fr
 import { boardsToChoose } from "./boards/store";
 import type { FlagRow } from "./bots/flags";
 import { balances } from "./expenses/expenses";
-import { openFromPeople } from "./inbound/requests";
+import { waitsForFounder } from "./inbox";
+import { openForFounders } from "./inbound/requests";
 import type { QueueItem } from "./outreach/queue";
 import { sentToday } from "./outreach/queue";
 import { runnerDay } from "./overview";
@@ -22,12 +23,17 @@ const waitingTurns = cache(turns);
 export { expenseBalances, threadsOnce as threads };
 
 /** The kinds of work that wait for a founder, in the order Today lists them. */
-export const LANES = ["designs", "sites", "questions", "builds", "emails", "ratings", "settle"] as const;
+export const LANES = ["designs", "sites", "replies", "questions", "builds", "emails", "ratings", "settle"] as const;
 export type Lane = (typeof LANES)[number];
 
 export const isLane = (value: string): value is Lane => (LANES as readonly string[]).includes(value);
 
-/** One thing to do in a lane. Designs and sites have their own pages, so they are not items here. */
+const WITH_OWN_PAGE = ["designs", "sites", "replies"] as const;
+type ItemLane = Exclude<Lane, (typeof WITH_OWN_PAGE)[number]>;
+
+export const hasOwnPage = (lane: Lane): lane is Exclude<Lane, ItemLane> => (WITH_OWN_PAGE as readonly Lane[]).includes(lane);
+
+/** One thing to do in a lane. Designs, sites and replies have their own pages, so they are not items here. */
 export type LaneItem =
   | { kind: "question"; id: string; title: string; flag: FlagRow }
   | { kind: "build"; id: string; title: string; row: PipelineRow }
@@ -57,9 +63,9 @@ async function builds(): Promise<LaneItem[]> {
  */
 async function emails(): Promise<LaneItem[]> {
   const [{ rows }, queue] = await Promise.all([pipeline(), queueOnce()]);
-  const waiting = new Set(rows.filter((row) => ["send_blocked", "send_manual"].includes(row.place.cause)).map((row) => row.business.id));
+  const waiting = new Set(rows.filter((row) => ["send_blocked", "send_manual", "emailed_follow_up_due"].includes(row.place.cause)).map((row) => row.business.id));
   const firsts = [...queue.requested, ...queue.firstEmails].filter((item) => waiting.has(item.business.id));
-  const followUps = queue.settings.autoSend ? [] : queue.followUps;
+  const followUps = queue.followUps.filter((item) => waiting.has(item.business.id));
   const coldLimitReached = queue.sentToday >= queue.settings.dailyLimit;
   return [...firsts, ...followUps].map((email) => ({ kind: "email", id: `${email.kind}-${email.business.id}`, title: email.business.businessName, email, limitReached: coldLimitReached && email.kind !== "requested" }));
 }
@@ -72,11 +78,11 @@ async function settlements(): Promise<LaneItem[]> {
   return settleDue(await months()).map((balance) => ({ kind: "settle", id: balance.month, title: monthName(balance.month), balance }));
 }
 
-const ITEMS: Record<Exclude<Lane, "designs" | "sites">, () => Promise<LaneItem[]>> = { questions, builds, emails, ratings, settle: settlements };
+const ITEMS: Record<ItemLane, () => Promise<LaneItem[]>> = { questions, builds, emails, ratings, settle: settlements };
 
-/** What waits in a lane, the first to take first. Empty for the two lanes that have their own pages. */
+/** What waits in a lane, the first to take first. Empty for the lanes that have their own pages. */
 export async function laneItems(lane: Lane): Promise<LaneItem[]> {
-  return lane === "designs" || lane === "sites" ? [] : ITEMS[lane]();
+  return hasOwnPage(lane) ? [] : ITEMS[lane]();
 }
 
 export type TodayRow = { lane: Lane; label: string; count: number; unit: string; href: string };
@@ -96,7 +102,12 @@ async function siteRow(): Promise<TodayRow | null> {
   return sites.length ? { lane: "sites", label: "Check sites", count: sites.length, unit: plural(sites.length, "site", "sites"), href: sites[0].href } : null;
 }
 
-const LANE_WORDS: Record<Exclude<Lane, "designs" | "sites">, { label: string; one: string; many: string }> = {
+async function replyRow(): Promise<TodayRow | null> {
+  const count = (await pipeline()).rows.filter((row) => row.place.cause === "yours_to_answer").length;
+  return count ? { lane: "replies", label: "Answer owners", count, unit: plural(count, "owner", "owners"), href: "/admin/inbox" } : null;
+}
+
+const LANE_WORDS: Record<ItemLane, { label: string; one: string; many: string }> = {
   questions: { label: "Answer the bots", one: "question", many: "questions" },
   builds: { label: "Fix builds", one: "build", many: "builds" },
   emails: { label: "Send emails", one: "email", many: "emails" },
@@ -112,7 +123,7 @@ function settleRow(items: LaneItem[]): TodayRow | null {
   return { lane: "settle", label: one ? `Settle ${monthName(first.balance.month).split(" ")[0]}` : "Settle up", count: items.length, unit: one ? formatCents(one.amountCents) : plural(items.length, "month", "months"), href: lanePath("settle") };
 }
 
-async function itemRow(lane: Exclude<Lane, "designs" | "sites">): Promise<TodayRow | null> {
+async function itemRow(lane: ItemLane): Promise<TodayRow | null> {
   const items = await ITEMS[lane]();
   if (!items.length) return null;
   if (lane === "settle") return settleRow(items);
@@ -121,7 +132,7 @@ async function itemRow(lane: Exclude<Lane, "designs" | "sites">): Promise<TodayR
 }
 
 async function readRows(): Promise<TodayRow[]> {
-  const rows = await Promise.all([designRow(), siteRow(), itemRow("questions"), itemRow("builds"), itemRow("emails"), itemRow("ratings"), itemRow("settle")]);
+  const rows = await Promise.all([designRow(), siteRow(), replyRow(), itemRow("questions"), itemRow("builds"), itemRow("emails"), itemRow("ratings"), itemRow("settle")]);
   return rows.filter((row): row is TodayRow => row !== null);
 }
 
@@ -138,12 +149,14 @@ export async function today() {
 
 /** People who wait for a founder's answer: someone who wrote to us, and a business whose emails a founder took over. */
 export async function inboxWaiting(): Promise<number> {
-  const [requests, { rows }] = await Promise.all([openFromPeople(["request", "founder", "unsorted"]), pipeline()]);
-  return requests.length + rows.filter((row) => row.place.cause === "yours_to_answer").length;
+  const [requests, { rows }, conversations] = await Promise.all([openForFounders(), pipeline(), threadsOnce()]);
+  const listed = new Set(conversations.map((thread) => thread.business.id));
+  return requests.length + rows.filter((row) => listed.has(row.business.id) && waitsForFounder(row)).length;
 }
 
 /** The tabs' badges. Today counts what a founder has to do; Inbox counts who waits for their answer. */
 export async function navCounts() {
   const [rows, inbox, builds] = await Promise.all([rowsOnce(), inboxWaiting(), runnerStatus()]);
-  return { today: rows.reduce((total, row) => total + row.count, 0), inbox, building: builds.current.length > 0 };
+  // Inbox has its own badge for who waits, so Today does not count them again.
+  return { today: rows.filter((row) => row.lane !== "replies").reduce((total, row) => total + row.count, 0), inbox, building: builds.current.length > 0 };
 }

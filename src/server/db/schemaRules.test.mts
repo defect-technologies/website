@@ -57,7 +57,7 @@ describe("settling a month", () => {
     const [first, second] = FOUNDER_EMAILS;
     await database.insert(schema.expenses).values({ spentOn: "2026-09-10", item: "Domain", amountCents: 10000, paidBy: first, createdBy: first });
 
-    const results = await Promise.all([settleMonth("2026-09", first), settleMonth("2026-09", second)]);
+    const results = await Promise.all([settleMonth("2026-09", first, 5000), settleMonth("2026-09", second, 5000)]);
 
     assert.equal(results.filter(Boolean).length, 1);
     assert.equal((await database.select().from(schema.settlements).where(eq(schema.settlements.month, "2026-09"))).length, 1);

@@ -1,11 +1,12 @@
 import { requireFounder } from "@/server/auth/session";
-import { ArrowCounterClockwise, ArrowLineUp, HourglassMedium, Moon, Play, WarningCircle, XCircle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowCounterClockwise, ArrowLineUp, Moon, WarningCircle, XCircle } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import BuildHistory, { SiteLink } from "@/components/admin/BuildHistory";
 import BuildProgress, { clockTime, minutesText } from "@/components/admin/BuildProgress";
 import LiveRefresh from "@/components/admin/overview/LiveRefresh";
 import { pageFrom } from "@/components/admin/Pager";
 import PathBar from "@/components/admin/shell/PathBar";
+import RunnerHold from "@/components/admin/RunnerHold";
 import SubmitButton from "@/components/admin/SubmitButton";
 import { pipelinePath } from "@/lib/adminPaths";
 import { Card, PageHeader, Section, StatusMark, When } from "@/components/admin/ui";
@@ -14,7 +15,6 @@ import { hiddenOutcomes } from "@/lib/previewJobs";
 import { runnerDay } from "@/server/overview";
 import { buildHistory } from "@/server/runner/history";
 import { runnerStatus, type CurrentBuild, type JobRow, type QueuedBuild } from "@/server/runner/status";
-import { resumeRunnerAction } from "../setup/bots/actions";
 import { runNextAction, settleAbandonedJobAction } from "../sites/actions";
 
 export const metadata: Metadata = { title: "Builds" };
@@ -123,38 +123,25 @@ function Abandoned({ jobs }: { jobs: JobRow[] }) {
   );
 }
 
-function Paused({ until, now }: { until: Date; now: number }) {
-  return (
-    <div className="flex items-center gap-2">
-      <StatusMark icon={HourglassMedium} tone="warn" label={`Paused until ${clockTime(until, now)}`} detail="Claude's usage limit was hit." />
-      <form action={resumeRunnerAction}>
-        <SubmitButton size="sm" variant="ghost" icon={<Play size={16} aria-hidden="true" />}>
-          Resume
-        </SubmitButton>
-      </form>
-    </div>
-  );
-}
-
 export default async function BuildsPage({ searchParams }: { searchParams: Promise<{ page?: string; hide?: string }> }) {
   await requireFounder();
   const { page, hide } = await searchParams;
   const [status, day, history] = await Promise.all([runnerStatus(), runnerDay(), buildHistory(pageFrom(page), hiddenOutcomes(hide))]);
 
   return (
-    <>
+    <div data-wide className="flex flex-col gap-6">
       <PathBar always crumbs={[{ label: "Pipeline", href: pipelinePath() }, { label: "Build", href: pipelinePath("build") }]} />
       <PageHeader title="Builds">
         <span className="text-ink-soft text-sm tabular-nums" title={`A build usually takes ${minutesText(status.minutes)}.`}>
           {day.built} of {day.settings.dailyCap} today
         </span>
-        {day.pausedUntil && <Paused until={day.pausedUntil} now={status.now} />}
+        <RunnerHold stopped={day.stopped} pausedUntil={day.pausedUntil} now={status.now} />
         <LiveRefresh renderedAt={status.now} />
       </PageHeader>
       <Section title="Now building">{status.current.length > 0 ? status.current.map((job) => <Current key={job.id} job={job} now={status.now} />) : <Idle last={status.lastFinished} />}</Section>
       <Queue jobs={status.queue} now={status.now} />
       <Abandoned jobs={status.abandoned} />
       <BuildHistory history={history} now={status.now} />
-    </>
+    </div>
   );
 }

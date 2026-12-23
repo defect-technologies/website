@@ -11,6 +11,7 @@ import { TextField } from "@/components/admin/fields";
 import { Card, KeyValue, Notice, SectionHeading, StatusMark, When } from "@/components/admin/ui";
 import { businessPath, pipelinePath } from "@/lib/adminPaths";
 import { LINK_MINUTES, editorReady, linksReady } from "@/server/editor/signInLinks";
+import { launchedKit } from "@/server/runner/jobs";
 import { clientSite, type ClientSiteRow } from "@/server/sites/clientSites";
 import { editorsOf } from "@/server/sites/siteEditors";
 import { addEditorAction, changeOwnerAction, removeEditorAction, sendEditorLinkAction, sendLinkAction } from "../actions";
@@ -19,11 +20,12 @@ type Query = { added?: string; link?: string; to?: string; owner?: string; edito
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Query> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  await requireFounder();
   const site = await clientSite((await params).slug);
   return { title: site ? new URL(site.url).host : "Site" };
 }
 
-function facts(site: ClientSiteRow): [string, React.ReactNode][] {
+function facts(site: ClientSiteRow, kit: string): [string, React.ReactNode][] {
   return [
     [
       "Address",
@@ -35,6 +37,7 @@ function facts(site: ClientSiteRow): [string, React.ReactNode][] {
     ["Slug", <span key="slug" className="font-mono">{site.slug}</span>],
     ["Repo", <span key="repo" className="font-mono">site-{site.slug}</span>],
     ["Client", site.businessId ? <Link key="client" href={businessPath(site.businessId)} className="underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{site.businessName}</Link> : "Not linked"],
+    ["Kit", kit || "Unknown"],
     ["Added", <span key="added">{site.createdBy}, <When date={site.createdAt} /></span>],
   ];
 }
@@ -58,10 +61,10 @@ function notices(site: ClientSiteRow, query: Query) {
   const shown: [boolean, "good" | "bad" | "warn", string][] = [
     [Boolean(query.added), "good", "Site added."],
     [query.link === "sent", "good", `Emailed ${query.to || site.ownerEmail} a link. It works once, within ${LINK_MINUTES} minutes.`],
-    [query.link === "not-ready", "bad", "Sign-in links are off. Set SIGN_IN_EMAIL_API_KEY, SIGN_IN_EMAIL_FROM and EDITOR_SECRET on this Vercel project."],
+    [query.link === "not-ready", "bad", "Sign-in links are off. Set SIGN_IN_EMAIL_API_KEY, SIGN_IN_EMAIL_FROM and EDITOR_MASTER_SECRET on this Vercel project."],
     [query.link === "failed", "bad", "Resend refused the link, so nothing was sent. Check Resend's logs, then try again."],
     [query.owner === "changed", "good", `Sign-in links for ${host} now go to ${site.ownerEmail}.`],
-    [query.editor === "not-ready", "bad", "Set EDITOR_SECRET on this Vercel project to open the editor."],
+    [query.editor === "not-ready", "bad", "Set EDITOR_MASTER_SECRET on this Vercel project to open the editor."],
     [query.owner === "invalid", "bad", "Check that email address and try again."],
     ...editorNotices(query.editors),
   ];
@@ -79,22 +82,23 @@ export default async function SitePage({ params, searchParams }: Props) {
   const query = await searchParams;
   const ready = linksReady();
   const editors = await editorsOf(site.id);
+  const kit = await launchedKit(site.businessId);
 
   return (
     <>
       <PathBar always crumbs={[{ label: "Pipeline", href: pipelinePath() }, { label: "Live", href: site.businessId ? businessPath(site.businessId) : pipelinePath("live") }]} />
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="font-display text-5xl leading-none font-black break-words">{new URL(site.url).host}</h1>
+        <h1 className="heading-page break-words">{new URL(site.url).host}</h1>
         <OpenEditorButton slug={site.slug} label="Open editor" variant="solid" disabled={!editorReady()} />
       </header>
       {notices(site, query)}
       <Card className="p-6">
-        <KeyValue rows={facts(site)} />
+        <KeyValue rows={facts(site, kit)} />
       </Card>
 
       <section className="flex flex-col gap-3">
         <SectionHeading>Owner</SectionHeading>
-        {!ready && <StatusMark icon={WarningCircle} tone="warn" label="Sign-in links off" detail="Set SIGN_IN_EMAIL_API_KEY, SIGN_IN_EMAIL_FROM and EDITOR_SECRET on this Vercel project." />}
+        {!ready && <StatusMark icon={WarningCircle} tone="warn" label="Sign-in links off" detail="Set SIGN_IN_EMAIL_API_KEY, SIGN_IN_EMAIL_FROM and EDITOR_MASTER_SECRET on this Vercel project." />}
         <form action={sendLinkAction}>
           <input type="hidden" name="slug" value={site.slug} />
           <SubmitButton variant="soft" disabled={!ready} icon={<EnvelopeSimple size={18} aria-hidden="true" />}>

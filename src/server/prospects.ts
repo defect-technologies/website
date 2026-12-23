@@ -2,8 +2,11 @@ import "server-only";
 import { and, asc, count, desc, eq, gte, ilike, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db/client";
-import { businesses, prospects, type Prospect } from "./db/schema";
+import { blockedContacts } from "./leads/businesses";
+import { contactKeys, isBlocked } from "./leads/contactKeys";
+import { businesses, doNotContact, prospects, type Prospect } from "./db/schema";
 import { domainOf } from "./mail/mime";
+import { SHARED_WEBSITE_HOSTS, websiteKey } from "@/lib/ownedDomain";
 
 const text = (max: number) => z.string().trim().max(max).catch("").default("");
 const links = z.array(z.string().trim().max(500)).max(50).catch([]).default([]);
@@ -45,11 +48,11 @@ export type ProspectInput = z.infer<typeof ProspectInput>;
 
 export const ProspectBatch = z.object({ prospects: z.array(z.unknown()).min(1).max(200) });
 
-/** Who a row is: its place ID when Google found it, else its website's domain. */
+/** Who a row is: its place ID when Google found it, else its website (see websiteKey). */
 export function prospectKey(input: Pick<ProspectInput, "place_id" | "website">): string | null {
   if (input.place_id) return `place:${input.place_id}`;
-  const domain = domainOf(input.website);
-  return domain ? `site:${domain}` : null;
+  const website = websiteKey(input.website);
+  return website ? `site:${website}` : null;
 }
 
 function toRow(input: ProspectInput, key: string, now: Date): typeof prospects.$inferInsert {
@@ -102,17 +105,25 @@ const REFRESHED = [
 
 const refreshed = Object.fromEntries(REFRESHED.map((field) => [field, sql.raw(`excluded."${prospects[field].name}"`)]));
 
+/** The row without any address that opted out, or null when the business itself did. */
+function withoutBlocked(blocked: Set<string>, input: ProspectInput): ProspectInput | null {
+  if (isBlocked(blocked, { email: input.email, website: input.website, placeId: input.place_id })) return null;
+  return { ...input, emails: input.emails.filter((email) => !isBlocked(blocked, { email })) };
+}
+
 /**
  * Adds or refreshes audited businesses, then links any that match a lead. Rows with
- * neither a place ID nor a website are skipped. A business seen twice in one batch
+ * neither a place ID nor a website are skipped, and so is a business that asked not to be contacted. A business seen twice in one batch
  * keeps its last entry.
  */
 export async function upsertProspects(inputs: ProspectInput[]): Promise<{ saved: number; skipped: number; linked: number }> {
   const now = new Date();
+  const blocked = await blockedContacts();
   const byKey = new Map<string, typeof prospects.$inferInsert>();
   for (const input of inputs) {
     const key = prospectKey(input);
-    if (key) byKey.set(key, toRow(input, key, now));
+    const allowed = key ? withoutBlocked(blocked, input) : null;
+    if (key && allowed) byKey.set(key, toRow(allowed, key, now));
   }
   const rows = [...byKey.values()];
   const database = await db();
@@ -125,14 +136,23 @@ export async function upsertProspects(inputs: ProspectInput[]): Promise<{ saved:
   return { saved: rows.length, skipped: inputs.length - rows.length, linked: await linkProspectsToLeads() };
 }
 
-/** Points prospects at the lead made from them, by place ID or website domain. Returns how many were linked. */
+const sharedHosts = sql.join(
+  [...SHARED_WEBSITE_HOSTS].map((host) => sql`${host}`),
+  sql`, `,
+);
+
+/**
+ * Points prospects at the lead made from them, by place ID or website domain. A shared site's domain names nobody, so
+ * there only the very same address links. Returns how many were linked.
+ */
 export async function linkProspectsToLeads(): Promise<number> {
   const linked = await (await db()).execute(sql`
     update prospects set business_id = businesses.id
     from businesses
     where prospects.business_id is null and (
       (prospects.place_id is not null and prospects.place_id = businesses.place_id)
-      or (prospects.domain <> '' and prospects.domain = lower(regexp_replace(regexp_replace(businesses.website, '^[a-z]+://(www\\.)?', '', 'i'), '[/:?#].*$', '')))
+      or (prospects.domain <> '' and prospects.domain = lower(regexp_replace(regexp_replace(businesses.website, '^[a-z]+://(www\\.)?', '', 'i'), '[/:?#].*$', ''))
+        and (prospects.domain not in (${sharedHosts}) or prospects.website = businesses.website))
     )
     returning prospects.id`);
   const rows = (linked as unknown as { rows?: unknown[] }).rows ?? (linked as unknown as unknown[]);
@@ -269,4 +289,17 @@ export async function renameProspects(names: { id: string; businessName: string 
     renamed.push({ from: before.name, to: businessName, businessId: before.businessId });
   }
   return { prospects: renamed.length, leads, renamed };
+}
+
+/** Deletes an audited business that isn't a lead and blocks it, so the lead finder never brings it back. */
+export async function suppressProspect(id: string): Promise<Prospect | null> {
+  const database = await db();
+  const [prospect] = await database.select().from(prospects).where(and(eq(prospects.id, id), isNull(prospects.businessId)));
+  if (!prospect) return null;
+  const { website, placeId } = prospect;
+  const keys = new Set([prospect.email, ...prospect.emails].flatMap((email) => contactKeys({ email, website, placeId })));
+  const rows = [...keys].map((domain) => ({ domain, reason: "A founder chose never to contact them." }));
+  if (rows.length > 0) await database.insert(doNotContact).values(rows).onConflictDoNothing();
+  await database.delete(prospects).where(eq(prospects.id, id));
+  return prospect;
 }

@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { PRICE_ARMS } from "@/lib/stages";
 import { db } from "../db/client";
 import { businesses } from "../db/schema";
-import { domainOf } from "../mail/mime";
+import { websiteKey } from "@/lib/ownedDomain";
 import { blockedContacts } from "./businesses";
 import { isBlocked } from "./contactKeys";
 import { parseCsv } from "./csv";
@@ -31,10 +31,13 @@ function slugify(name: string) {
   );
 }
 
+/** Names that defect.tech's own subdomains use, so a free launch address never takes one. */
+const RESERVED_SLUGS = new Set(["www", "send", "preview", "mail", "admin", "api", "call", "app"]);
+
 export function uniqueSlug(name: string, taken: Set<string>) {
   const base = slugify(name);
   let slug = base;
-  for (let n = 2; taken.has(slug); n += 1) slug = `${base}-${n}`;
+  for (let n = 2; taken.has(slug) || RESERVED_SLUGS.has(slug); n += 1) slug = `${base}-${n}`;
   taken.add(slug);
   return slug;
 }
@@ -60,7 +63,7 @@ function assignArm(row: Record<string, string>, existing: Existing): number | nu
 }
 
 function isDuplicate(row: Record<string, string>, existing: Existing) {
-  const website = domainOf(row.website ?? "");
+  const website = websiteKey(row.website ?? "");
   return (row.place_id && existing.placeIds.has(row.place_id)) || (website && existing.websites.has(website));
 }
 
@@ -82,9 +85,8 @@ function textColumns(column: (name: string) => string) {
   return Object.fromEntries(Object.entries(TEXT_COLUMNS).map(([name, field]) => [field, column(name)]));
 }
 
-function toBusiness(row: Record<string, string>, existing: Existing, blocked: Set<string>): NewBusiness {
+function toBusiness(row: Record<string, string>, existing: Existing): NewBusiness {
   const column = (name: string) => row[name] ?? "";
-  const optedOut = isBlocked(blocked, { email: column("email"), website: column("website"), placeId: column("place_id") });
   return {
     ...textColumns(column),
     placeId: column("place_id") || null,
@@ -94,8 +96,8 @@ function toBusiness(row: Record<string, string>, existing: Existing, blocked: Se
     email: column("email").toLowerCase(),
     copyrightYear: intOrNull(column("copyright_year")),
     outdatedScore: intOrNull(column("outdated_score")) ?? 0,
-    priceArm: optedOut ? null : assignArm(row, existing),
-    stage: optedOut ? "opted_out" : "new",
+    priceArm: assignArm(row, existing),
+    stage: "new",
   };
 }
 
@@ -106,7 +108,7 @@ async function loadExisting(): Promise<Existing> {
   const existing: Existing = { placeIds: new Set(), websites: new Set(), slugs: new Set(), armCounts: new Map() };
   for (const row of rows) {
     if (row.placeId) existing.placeIds.add(row.placeId);
-    existing.websites.add(domainOf(row.website));
+    existing.websites.add(websiteKey(row.website));
     existing.slugs.add(row.slug);
     const counts: ArmCounts = existing.armCounts.get(row.niche) ?? [0, 0];
     if (row.arm) counts[PRICE_ARMS.indexOf(row.arm as 59 | 79)] += 1;
@@ -118,7 +120,7 @@ async function loadExisting(): Promise<Existing> {
 
 function remember(row: NewBusiness, existing: Existing) {
   if (row.placeId) existing.placeIds.add(row.placeId);
-  const website = domainOf(row.website ?? "");
+  const website = websiteKey(row.website ?? "");
   if (website) existing.websites.add(website);
 }
 
@@ -127,15 +129,17 @@ export async function importLeads(csv: string): Promise<{ added: number; skipped
   return addLeadRows(parseCsv(csv));
 }
 
-/** Adds rows in the lead finder's CSV columns. Businesses already here (by place ID or website) are skipped. */
+const asksToBeLeftAlone = (row: Record<string, string>, blocked: Set<string>) => isBlocked(blocked, { email: row.email ?? "", website: row.website, placeId: row.place_id });
+
+/** Adds rows in the lead finder's CSV columns. Businesses already here (by place ID or website) are skipped, and so is one on the do-not-contact list. */
 export async function addLeadRows(given: Record<string, string>[]): Promise<{ added: number; skipped: number }> {
   const rows = given.filter((row) => row.business_name);
   const existing = await loadExisting();
   const blocked = await blockedContacts();
   const fresh: NewBusiness[] = [];
   for (const row of rows) {
-    if (isDuplicate(row, existing)) continue;
-    const business = toBusiness(row, existing, blocked);
+    if (isDuplicate(row, existing) || asksToBeLeftAlone(row, blocked)) continue;
+    const business = toBusiness(row, existing);
     remember(business, existing);
     fresh.push(business);
   }

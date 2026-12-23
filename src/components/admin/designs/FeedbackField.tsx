@@ -1,6 +1,7 @@
 "use client";
 
 import { Microphone, Stop } from "@phosphor-icons/react";
+import NoteLimit from "@/components/admin/NoteLimit";
 import { appendPhrase, useDictation } from "@/hooks/useDictation";
 import { MAX_NOTE_TEXT } from "@/lib/review";
 import { Button } from "../../Button";
@@ -32,7 +33,7 @@ export default function FeedbackField({ text, setText, label = "What should chan
           value={dictation.listening ? `${text} ${dictation.interim}`.trim() : text}
           readOnly={dictation.listening}
           onChange={(event) => setText(() => event.target.value)}
-          className="bg-surface border-ink/15 focus-visible:border-ink focus-visible:outline-ink/20 field-sizing-content max-h-40 min-w-0 flex-1 resize-none rounded-lg border px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-0"
+          className="bg-surface border-ink/15 focus-visible:border-ink focus-visible:outline-ink/20 field-sizing-content max-h-40 min-w-0 flex-1 resize-none rounded-control border px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-0"
         />
         {dictation.supported && (
           <Button variant={dictation.listening ? "solid" : "soft"} aria-pressed={dictation.listening} onClick={dictation.toggle} icon={dictation.listening ? <Stop size={18} weight="fill" aria-hidden="true" /> : <Microphone size={18} aria-hidden="true" />}>
@@ -40,6 +41,7 @@ export default function FeedbackField({ text, setText, label = "What should chan
           </Button>
         )}
       </div>
+      <NoteLimit text={text} />
       {dictation.error && (
         <p role="alert" className="text-bad text-sm font-medium">
           {dictation.error}

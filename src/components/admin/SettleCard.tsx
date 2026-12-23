@@ -3,7 +3,7 @@ import { settleMonthAction } from "@/app/admin/(panel)/money/actions";
 import { FOUNDER_EMAILS, founderName } from "@/lib/founders";
 import { formatCents, monthName, type MonthBalance } from "@/lib/settleUp";
 import KnifeStroke from "./KnifeStroke";
-import SubmitButton from "./SubmitButton";
+import { ConfirmForm } from "./ConfirmSubmit";
 import { Card, KeyValue } from "./ui";
 
 const shortDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -38,12 +38,18 @@ export default function SettleCard({ balance, isDue }: { balance: MonthBalance; 
           ]}
         />
       </div>
-      <form action={settleMonthAction}>
-        <input type="hidden" name="month" value={balance.month} />
-        <SubmitButton variant={isDue ? "solid" : "soft"} icon={<CheckCircle size={18} weight="bold" aria-hidden="true" />}>
-          Mark sent by Zelle
-        </SubmitButton>
-      </form>
+      <div className="flex flex-col items-start gap-2 sm:w-80">
+        <ConfirmForm
+          key={owed.amountCents}
+          action={settleMonthAction}
+          fields={{ month: balance.month, cents: String(owed.amountCents) }}
+          trigger="Mark sent by Zelle"
+          question={`Record that ${founderName(owed.from)} sent ${founderName(owed.to)} ${formatCents(owed.amountCents)} for ${monthName(balance.month)}?`}
+          confirmLabel="Record it"
+          variant={isDue ? "solid" : "soft"}
+          icon={<CheckCircle size={18} weight="bold" aria-hidden="true" />}
+        />
+      </div>
     </Card>
   );
 }

@@ -74,7 +74,7 @@ export const DEFAULT_SETTINGS: OutreachSettings = {
     "",
     "I was looking at {business}'s website and noticed {problem}. I made you a new version to show what it could look like: {link}",
     "",
-    "If you like it, it's ${price} a month to keep it live, with no setup fee. That covers hosting and the changes you ask for.{offer} When your hours or prices change, reply to one of our emails and we'll usually have it updated the same business day.",
+    "If you like it, it's ${price} a month to keep it live, with no setup fee. That covers hosting and everyday updates.{offer} When your hours or prices change, reply to one of our emails and we'll usually have it updated the same business day.",
     "",
     "What do you think?",
     "",
@@ -88,7 +88,7 @@ export const DEFAULT_SETTINGS: OutreachSettings = {
     "",
     "Here's the new version of {business}'s website again: {link}",
     "",
-    "If you'd like a change before deciding, tell me what to fix and I'll send you an updated link.",
+    "If you'd like anything changed, just tell me. We'll make your changes before it goes live.",
     "",
     "Warmly,",
     "{sender}",
@@ -99,7 +99,7 @@ export const DEFAULT_SETTINGS: OutreachSettings = {
   requestEmail: [
     "Hi {first_name}, thanks for asking us to build a website for {business}. Here it is: {link}",
     "",
-    "If you like it, it's ${price} a month to keep it live, with no setup fee. That covers hosting and the changes you ask for.{offer} When your hours or prices change, reply to one of our emails and we'll usually have it updated the same business day.",
+    "If you like it, it's ${price} a month to keep it live, with no setup fee. That covers hosting and everyday updates.{offer} When your hours or prices change, reply to one of our emails and we'll usually have it updated the same business day.",
     "",
     "Warmly,",
     "The Defect Technologies team",
@@ -119,9 +119,38 @@ export function fillTemplate(template: string, values: Partial<TemplateValues>):
   return template.replace(/\{(\w+)\}/g, (match, name: string) => values[name as Placeholder] ?? match);
 }
 
-/** Placeholders a template uses that we have no value for. */
-export function unfilledPlaceholders(text: string): string[] {
-  return [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+/** Every variable or lone brace in a text. After an email is filled, there should be none. */
+export const bracesIn = (text: string): string[] => text.match(/\{[^{}]*\}?|\}/g) ?? [];
+
+/** Braces that are not one of our variables: a misspelt name, a space inside, or one brace alone. */
+export const strayBraces = (text: string) => bracesIn(text.replace(/\{(\w+)\}/g, (match, name: string) => (Object.hasOwn(PLACEHOLDERS, name) ? "" : match)));
+
+export type EmailTemplates = Pick<OutreachSettings, "subject" | "firstEmail" | "followUp" | "requestSubject" | "requestEmail">;
+
+const TEMPLATE_NAMES: Record<keyof EmailTemplates, string> = {
+  subject: "first subject",
+  firstEmail: "first email",
+  followUp: "follow-up",
+  requestSubject: "subject for a business that asked us",
+  requestEmail: "email to a business that asked us",
+};
+
+const NEEDS_LINK: (keyof EmailTemplates)[] = ["firstEmail", "followUp", "requestEmail"];
+
+function problemsIn(field: keyof EmailTemplates, text: string): string[] {
+  const name = TEMPLATE_NAMES[field];
+  const stray = strayBraces(text);
+  const problems = stray.length > 0 ? [`The ${name} has a variable that we can't fill: ${stray.join(", ")}`] : [];
+  if (NEEDS_LINK.includes(field) && !text.includes("{link}")) problems.push(`Put {link} in the ${name}.`);
+  return problems;
+}
+
+/** Why these templates, or the ones given of them, can't be saved or sent. */
+export function templateProblems(emails: Partial<EmailTemplates>): string[] {
+  return (Object.keys(TEMPLATE_NAMES) as (keyof EmailTemplates)[]).flatMap((field) => {
+    const text = emails[field];
+    return text === undefined ? [] : problemsIn(field, text);
+  });
 }
 
 /**

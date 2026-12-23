@@ -2,7 +2,10 @@ import "server-only";
 import { googleClient } from "../auth/google";
 import { unseal } from "../seal";
 import type { Mailbox } from "../db/schema";
-import { addressOf, buildRawMessage, withoutQuotedHistory, type OutgoingEmail } from "./mime";
+import { bodyText, type Part } from "./bodyText";
+import { automaticKind, type AutomaticKind } from "./mailHeaders";
+import type { Attachment } from "@/lib/attachments";
+import { addressOf, buildRawMessage, senderCheck, withoutQuotedHistory, type OutgoingEmail, type SenderCheck } from "./mime";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
@@ -17,7 +20,16 @@ export type IncomingEmail = {
   subject: string;
   body: string;
   at: Date;
+  folder: "spam" | "trash" | "";
+  automatic: AutomaticKind;
+  /** Who a delivery failure was about, when the report names them. */
+  failedRecipient: string;
+  senderCheck: SenderCheck;
+  attachments: IncomingAttachment[];
 };
+
+/** A file on a received email. Gmail hands over its bytes by attachmentId. */
+export type IncomingAttachment = Attachment & { attachmentId: string };
 
 export class MailboxNeedsReconnect extends Error {}
 
@@ -77,32 +89,10 @@ async function readBody<T>(response: Response, path: string): Promise<T> {
   }
 }
 
-type Header = { name: string; value: string };
-type Part = { mimeType?: string; body?: { data?: string }; parts?: Part[]; headers?: Header[] };
-type GmailMessage = { id: string; threadId: string; internalDate: string; payload: Part };
+type GmailMessage = { id: string; threadId: string; internalDate: string; labelIds?: string[]; payload: Part };
 
 function header(part: Part, name: string) {
-  return part.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? "";
-}
-
-function decode(data?: string) {
-  return data ? Buffer.from(data, "base64url").toString("utf8") : "";
-}
-
-function findPart(part: Part, mimeType: string): Part | null {
-  if (part.mimeType === mimeType && part.body?.data) return part;
-  for (const child of part.parts ?? []) {
-    const found = findPart(child, mimeType);
-    if (found) return found;
-  }
-  return null;
-}
-
-function textOf(payload: Part): string {
-  const plain = findPart(payload, "text/plain");
-  if (plain) return decode(plain.body?.data);
-  const html = decode(findPart(payload, "text/html")?.body?.data);
-  return html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ");
+  return (part.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? "").replaceAll("\u0000", "");
 }
 
 async function headerMessageIdOf(mailbox: Mailbox, gmailId: string): Promise<string> {
@@ -132,20 +122,72 @@ export async function sendEmail(mailbox: Mailbox, email: OutgoingEmail): Promise
   return { gmailId: sent.id, threadId: sent.threadId, headerMessageId: await headerMessageIdOf(mailbox, sent.id) };
 }
 
+const FOLDER_LABELS = [["SPAM", "spam"], ["TRASH", "trash"]] as const;
+
+const folderOf = ({ labelIds = [] }: GmailMessage): IncomingEmail["folder"] => FOLDER_LABELS.find(([label]) => labelIds.includes(label))?.[1] ?? "";
+
+/** Smaller than this and shown inside the message, an image is a signature's logo. */
+const LOGO_BYTES = 20 * 1024;
+
+const isInline = (part: Part) => Boolean(header(part, "Content-ID")) || header(part, "Content-Disposition").toLowerCase().startsWith("inline");
+
+const isSignatureLogo = (part: Part, size: number) => Boolean(part.mimeType?.startsWith("image/")) && size < LOGO_BYTES && isInline(part);
+
+function ownAttachment(part: Part): IncomingAttachment[] {
+  const { attachmentId, size = 0 } = part.body ?? {};
+  if (!part.filename || !attachmentId || isSignatureLogo(part, size)) return [];
+  return [{ name: part.filename.replaceAll("\u0000", ""), type: (part.mimeType ?? "").toLowerCase(), size, attachmentId }];
+}
+
+const attachmentsOf = (part: Part): IncomingAttachment[] => [...ownAttachment(part), ...(part.parts ?? []).flatMap(attachmentsOf)];
+
 function toIncoming(message: GmailMessage): IncomingEmail {
+  const { payload } = message;
+  const subject = header(payload, "Subject");
+  const from = addressOf(header(payload, "From"));
   return {
     gmailId: message.id,
     threadId: message.threadId,
-    headerMessageId: header(message.payload, "Message-ID"),
-    from: addressOf(header(message.payload, "From")),
-    to: addressOf(header(message.payload, "To")),
-    subject: header(message.payload, "Subject"),
-    body: withoutQuotedHistory(textOf(message.payload)),
+    headerMessageId: header(payload, "Message-ID"),
+    from,
+    to: addressOf(header(payload, "To")),
+    subject,
+    body: withoutQuotedHistory(bodyText(payload), subject),
     at: new Date(Number(message.internalDate)),
+    folder: folderOf(message),
+    automatic: automaticKind(payload.headers ?? [], subject, from),
+    failedRecipient: header(payload, "X-Failed-Recipients").split(",")[0].trim().toLowerCase(),
+    senderCheck: senderCheck(header(payload, "Authentication-Results"), from),
+    attachments: attachmentsOf(payload),
   };
 }
 
-export type Folder = "inbox" | "sent";
+const isUnreadText = (part: Part) => Boolean(part.mimeType?.startsWith("text/") && !part.filename && !part.body?.data && part.body?.attachmentId);
+
+const unreadTexts = (part: Part): Part[] => [...(isUnreadText(part) ? [part] : []), ...(part.parts ?? []).flatMap(unreadTexts)];
+
+export async function downloadAttachment(mailbox: Mailbox, messageId: string, attachmentId: string): Promise<Buffer> {
+  const { data } = await gmail<{ data?: string }>(mailbox, `/messages/${messageId}/attachments/${attachmentId}`);
+  if (!data) throw new Error("Gmail answered with an empty attachment.");
+  return Buffer.from(data, "base64url");
+}
+
+/** Gmail leaves a long body out of the message and serves it like an attachment. */
+async function fillLargeBodies(mailbox: Mailbox, message: GmailMessage): Promise<GmailMessage> {
+  for (const part of unreadTexts(message.payload)) {
+    const { data } = await gmail<{ data?: string }>(mailbox, `/messages/${message.id}/attachments/${part.body!.attachmentId}`);
+    part.body!.data = data;
+  }
+  return message;
+}
+
+/** Received mail is everything that came in, archived, spam and trash included. */
+export type Folder = "received" | "sent";
+
+const FOLDER_SEARCH: Record<Folder, { query: string; parameters: string }> = {
+  received: { query: "-in:sent -in:drafts", parameters: "&includeSpamTrash=true" },
+  sent: { query: "in:sent", parameters: "" },
+};
 
 const LIST_PAGE_SIZE = 100;
 const MAX_LIST_PAGES = 50;
@@ -153,12 +195,12 @@ const MESSAGES_READ_PER_RUN = 200;
 const READ_CONCURRENCY = 5;
 
 /** Every message ID in the query, newest first, page by page. */
-async function listMessageIds(mailbox: Mailbox, query: string): Promise<string[]> {
+async function listMessageIds(mailbox: Mailbox, search: string): Promise<string[]> {
   const ids: string[] = [];
   let pageToken: string | undefined;
   for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
     const tokenPart = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "";
-    const list = await gmail<{ messages?: { id: string }[]; nextPageToken?: string }>(mailbox, `/messages?q=${query}&maxResults=${LIST_PAGE_SIZE}${tokenPart}`);
+    const list = await gmail<{ messages?: { id: string }[]; nextPageToken?: string }>(mailbox, `/messages?q=${search}&maxResults=${LIST_PAGE_SIZE}${tokenPart}`);
     ids.push(...(list.messages ?? []).map((message) => message.id));
     pageToken = list.nextPageToken;
     if (!pageToken) break;
@@ -183,16 +225,40 @@ export type MailBatch = {
   emails: IncomingEmail[];
   /** Set when older mail is still unread: the next run starts here instead of at the time of this run. */
   resumeFrom: Date | null;
+  /** A message Gmail would not hand over. The next run starts before it. */
+  problem?: string;
 };
+
+type Read = { email: IncomingEmail; problem?: never } | { email?: never; problem: string };
+
+/** One message that can't be read doesn't hold up the others. A refused sign-in fails them all, so it is not caught. */
+async function readMessage(mailbox: Mailbox, id: string): Promise<Read> {
+  try {
+    const message = await fillLargeBodies(mailbox, await gmail<GmailMessage>(mailbox, `/messages/${id}?format=full`));
+    return { email: toIncoming(message) };
+  } catch (error) {
+    if (error instanceof MailboxNeedsReconnect) throw error;
+    console.error("[mail] reading a message", error);
+    return { problem: `Could not read an email: ${(error as Error).message}` };
+  }
+}
+
+/** Where the next run reads from: before the first unread message, or after this batch when more is waiting. */
+function resumePoint(read: Read[], since: Date, hasMore: boolean): Date | null {
+  const failedAt = read.findIndex((result) => result.problem !== undefined);
+  if (failedAt === -1 && !hasMore) return null;
+  const lastRead = read.slice(0, failedAt === -1 ? read.length : failedAt).at(-1)?.email;
+  return lastRead ? new Date(lastRead.at.getTime() - 1000) : since;
+}
 
 /** Mail in one folder dated after `since`, oldest first, at most one run's worth. */
 export async function mailSince(mailbox: Mailbox, folder: Folder, since: Date): Promise<MailBatch> {
-  const query = encodeURIComponent(`in:${folder} after:${Math.floor(since.getTime() / 1000)}`);
-  const oldestFirst = (await listMessageIds(mailbox, query)).reverse();
+  const { query, parameters } = FOLDER_SEARCH[folder];
+  const search = `${encodeURIComponent(`${query} after:${Math.floor(since.getTime() / 1000)}`)}${parameters}`;
+  const oldestFirst = (await listMessageIds(mailbox, search)).reverse();
   const batch = oldestFirst.slice(0, MESSAGES_READ_PER_RUN);
-  const full = await mapWithLimit(batch, READ_CONCURRENCY, (id) => gmail<GmailMessage>(mailbox, `/messages/${id}?format=full`));
-  const emails = full.map(toIncoming).sort((a, b) => a.at.getTime() - b.at.getTime());
-  const newest = emails[emails.length - 1];
-  const resumeFrom = oldestFirst.length > batch.length && newest ? new Date(newest.at.getTime() - 1000) : null;
-  return { emails, resumeFrom };
+  const read = await mapWithLimit(batch, READ_CONCURRENCY, (id) => readMessage(mailbox, id));
+  const emails = read.flatMap((result) => result.email ?? []).sort((a, b) => a.at.getTime() - b.at.getTime());
+  const resumeFrom = resumePoint(read, since, oldestFirst.length > batch.length);
+  return { emails, resumeFrom, problem: read.find((result) => result.problem)?.problem };
 }

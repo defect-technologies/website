@@ -5,7 +5,7 @@ import PortalLink from "./PortalLink";
 /** On "start" the visitor is already requesting a website, and on "welcome" we've already built theirs, so neither offers it. */
 type Page = "home" | "team" | "start" | "welcome" | "other";
 
-const LINK = "text-ink rounded-md px-2 py-1 text-base font-medium hover:bg-paper-shade focus-visible:outline-2 focus-visible:outline-ink";
+const LINK = "text-ink rounded-control px-2 py-1 text-base font-medium hover:bg-paper-shade focus-visible:outline-2 focus-visible:outline-ink";
 
 /** A phone has room for the wordmark and one more control. The footer repeats every link these hide. */
 const WIDE_ONLY = "hidden sm:inline-flex";
@@ -21,7 +21,7 @@ export default function SiteNav({ page }: { page: Page }) {
       {home ? (
         <span />
       ) : (
-        <Link href="/" className="font-script text-ink shrink-0 rounded-md px-2 text-3xl leading-[1.4] focus-visible:outline-2 focus-visible:outline-ink">
+        <Link href="/" className="font-script text-ink shrink-0 rounded-control px-2 text-3xl leading-[1.4] focus-visible:outline-2 focus-visible:outline-ink">
           defect.tech
         </Link>
       )}

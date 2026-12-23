@@ -15,5 +15,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const parsed = ReportBody.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: z.prettifyError(parsed.error) }, { status: 400 });
   const flag = await reportClaudeFlag((await params).id, parsed.data.outcome, parsed.data.summary);
-  return flag ? NextResponse.json({ ok: true, status: flag.status }) : NextResponse.json({ error: "No such flag." }, { status: 404 });
+  return flag ? NextResponse.json({ ok: true, status: flag.status }) : NextResponse.json({ error: "The flag was answered or closed, or is no longer Claude's." }, { status: 409 });
 }

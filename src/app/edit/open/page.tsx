@@ -18,7 +18,7 @@ function OpenForm({ code, siteName }: { code: string; siteName: string }) {
   return (
     <form action={openEditorAction} className="flex w-full flex-col gap-4">
       <input type="hidden" name="code" value={code} />
-      <h1 className="text-2xl font-semibold text-balance">Edit {siteName}</h1>
+      <h1 className="heading-card">Edit {siteName}</h1>
       <SubmitButton variant="solid" icon={<ArrowRight size={20} weight="bold" aria-hidden="true" />}>
         Open the editor
       </SubmitButton>
@@ -31,7 +31,7 @@ function SpentLink({ message, slug, forOwner }: { message: string; slug?: string
   return (
     <div className="flex w-full flex-col items-center gap-4">
       <LinkBreak size={32} className="text-ink" aria-hidden="true" />
-      <h1 className="text-2xl font-semibold text-balance">Ask for a new link</h1>
+      <h1 className="heading-card">Ask for a new link</h1>
       <p className="text-ink-soft text-pretty">{message}</p>
       {slug && forOwner ? (
         <form action="/edit/request-link" method="post" className="w-full">

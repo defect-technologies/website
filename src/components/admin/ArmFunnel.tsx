@@ -4,6 +4,8 @@ const STEPS = [
   { key: "sent", label: "Sent" },
   { key: "clicked", label: "Clicked" },
   { key: "replied", label: "Replied" },
+  { key: "welcomed", label: "Opened welcome" },
+  { key: "triedToPay", label: "Pressed pay" },
   { key: "paid", label: "Paid" },
 ] as const;
 
@@ -60,7 +62,7 @@ export default function ArmFunnel({ arms }: { arms: Funnel[] }) {
         <tbody>
           {STEPS.map((step) => (
             <tr key={step.key} className="align-middle">
-              <th scope="row" className="w-20 py-2 pr-4 text-left text-sm font-medium">
+              <th scope="row" className="w-24 py-2 pr-4 text-left text-sm font-medium">
                 {step.label}
               </th>
               <td className="py-2">

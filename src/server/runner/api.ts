@@ -3,8 +3,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { Bot } from "@/lib/bots";
 import { record } from "../activity";
-import { type BuiltPreview, changesBuiltPreview, founderNote, isRepair, MAX_FAILED_BUILDS, type JobKind, type RunnerSettings, RETRY_NOTE, RUNNER_ACTOR, RUNNER_ASK_AGAIN_SECONDS, SKIPPED_STEP } from "@/lib/previewJobs";
-import { type BuildKind, previewWaitsEmail, type PreviewWait } from "@/lib/turnEmails";
+import { type BuiltPreview, changesBuiltPreview, founderNote, isRepair, joinNotes, LOG_TAIL_LIMIT, MAX_FAILED_BUILDS, type JobKind, type RunnerSettings, RETRY_NOTE, RUNNER_ACTOR, RUNNER_ASK_AGAIN_SECONDS, SKIPPED_STEP } from "@/lib/previewJobs";
+import { type BuildKind, designerSiteWaitsEmail, previewWaitsEmail, type PreviewWait } from "@/lib/turnEmails";
+import { tellDesigner } from "../designers/tell";
+import { DESIGNER_TURN_PATHS } from "../designers/work";
+import { isReviewable } from "../review/queue";
 import { isNeon } from "../db/client";
 import type { BoardRedraw } from "@/lib/boards";
 import type { RepairNotes } from "@/lib/repairs";
@@ -12,6 +15,8 @@ import type { BotKey, BrandFile, Business, PreviewJob } from "../db/schema";
 import { env } from "../env";
 import { launchHostOf } from "../integrations/domain";
 import { saveLaunchedSite } from "../sites/clientSites";
+import { siteSecret } from "../sites/siteKeys";
+import { prepareDomain } from "../sites/domainCare";
 import { closeFlagsOn, raiseFlag } from "../bots/flags";
 import { BotError } from "../bots/http";
 import { ownedLead } from "../bots/leads";
@@ -24,17 +29,21 @@ import { buildBrief } from "../leads/buildCommand";
 import { ensurePriceArm, type PricedLead } from "../leads/priceArm";
 import { welcomeLink } from "../outreach/compose";
 import { updateBusiness } from "../leads/businesses";
+import { OldSiteLossesField } from "../leads/oldSiteLosses";
+import { turnedAway } from "../leads/turnedAway";
 import { BuildName, withBuildName } from "./naming";
+import { requireOurAddresses } from "./reportedAddresses";
 import { maybePickForSpotCheck } from "../spotChecks";
-import { autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, queuedPreviewJobs, requeueOrphans, requestPreview, updateJob } from "./jobs";
-import { diagnose, failureLines } from "./diagnose";
+import { approvedPreviewOf, autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, lockReport, orphanedJobs, queuedPreviewJobs, releaseReport, requestPreview, updateJob } from "./jobs";
+import { clearFailureStreak, flagFailure, recordLeadFailure, recordMachineFault } from "./faults";
+import { buildSavedNotes } from "./followUp";
 import { repairChecks, repairNotesFor, RepairsField } from "./repairs";
 import { activePause, runnerSettings, updateRunnerSettings } from "./settings";
 import { tellFounders } from "./tellFounders";
 
 const ACTOR = RUNNER_ACTOR;
 const PAUSE_WITHOUT_RESUME_MS = 60 * 60 * 1000;
-const LOG_TAIL_LIMIT = 8000;
+const STOPPED_REASON = "Builds stopped after repeated failures. Press Resume on the Builds page.";
 
 /**
  * Neon sleeps when nothing asks it and bills every minute awake, so on Neon the runner keeps to its two wake minutes
@@ -45,8 +54,8 @@ function askAgainHeader(): Record<string, string> {
 }
 
 /** No work for the runner, with the reason in a header it can log and how soon to ask again. */
-function idle(reason: string) {
-  return new NextResponse(null, { status: 204, headers: { "X-Runner-Reason": reason, ...askAgainHeader() } });
+function idle(reason: string, stopped: boolean) {
+  return new NextResponse(null, { status: 204, headers: { "X-Runner-Reason": reason, ...(stopped ? { "X-Runner-Stopped": "1" } : {}), ...askAgainHeader() } });
 }
 
 /** Why the runner may not build previews right now, or null if it may. */
@@ -55,11 +64,12 @@ type Inspo = Awaited<ReturnType<typeof inspoForRunner>>[number];
 type Limits = { settings: RunnerSettings; noBuilds: string | null; paused: boolean };
 
 /**
- * What the runner may start now. Claude's usage pause stops everything that uses Claude. The daily cap stops new sites
+ * What the runner may start now. A stop after repeated failures, or Claude's usage pause, stops everything that uses Claude. The daily cap stops new sites
  * only: a job that stops at its design boards, or repairs a built site, doesn't count against it and goes ahead past it.
  */
 async function limitsNow(): Promise<Limits> {
   const settings = await runnerSettings();
+  if (settings.stopped) return { settings, noBuilds: STOPPED_REASON, paused: true };
   const pause = activePause(settings);
   if (pause) return { settings, noBuilds: `Paused until ${pause.toISOString()} after Claude's usage limit.`, paused: true };
   const today = await buildsToday();
@@ -81,14 +91,14 @@ function kindsAllowed(search: URLSearchParams, noBuilds: string | null): JobKind
 type Asker = { runnerName: string; kit: string; search: URLSearchParams };
 
 /**
- * A launch carries the editor secret the live site signs owner sessions with, so the runner
+ * A launch carries this one site's editor key, which the live site signs owner sessions with, so the runner
  * needn't store it. It stays in the runner's memory for that one launch.
  */
 function launchPayload(job: PreviewJob, lead: Business) {
   if (job.kind !== "launch") return {};
-  const editorSecret = env.editorSecret();
-  if (!editorSecret) throw new BotError(503, "EDITOR_SECRET isn't set on the admin, so a site can't be launched yet.");
-  return { launch: { domain: launchHostOf(lead), editorSecret } };
+  const editorSecret = siteSecret(lead.slug);
+  if (!editorSecret) throw new BotError(503, "There is no editor key for this site on the admin, so it can't be launched yet.");
+  return { launch: { domain: launchHostOf(lead), editorSecret, previewUrl: approvedPreviewOf(job) || lead.previewUrl } };
 }
 
 /** Stages at which the owner has been sent their preview. */
@@ -207,7 +217,7 @@ async function wouldRepair(job: PreviewJob, lead: Business, kit: string): Promis
  * and the note is repaired on the site as it is. The job keeps whether it was a repair, for the daily cap.
  */
 async function designAndRepairFor(job: PreviewJob, lead: Business, kit: string) {
-  const choice = job.kind === "preview" ? await choiceForJob(lead.id, job.id) : null;
+  const choice = job.kind === "preview" ? await choiceForJob(lead.id, job.id, job.note) : null;
   const redraw = job.kind === "preview" && !choice ? await redrawFor(lead.id) : null;
   const boards = { on: Boolean(redraw) || ((await runnerSettings()).designBoards && (Boolean(choice) || !changesBuiltPreview(job.note, lead.previewUrl))), choice, redraw };
   const repair = repairing(job, await builtPreviewOf(lead), kit, { choice, redraw });
@@ -220,30 +230,50 @@ const CLAIMED: Record<JobKind, string> = { preview: "claimed a preview build", l
 /** The kit version a runner sends, when it looks like one: a site's kit is compared with it to tell a repair from a full build. */
 const kitOf = (search: URLSearchParams) => /^\d+\.\d+\.\d+$/.test(search.get("kit") ?? "") ? search.get("kit")! : "";
 
-/** GET /api/runner/next: claims one queued build, or 204 with why there's nothing to do. */
-export async function claimNext(key: BotKey, request: Request) {
-  const search = new URL(request.url).searchParams;
-  const runnerName = search.get("runner")?.slice(0, 60) || key.name;
-  const asker: Asker = { runnerName, kit: kitOf(search), search };
-  for (const orphan of await requeueOrphans(runnerName)) {
-    await record(ACTOR, "put a cut-off build back in the queue", { businessId: orphan.businessId, detail: `${runnerName} asked for new work while it was still marked as building this one` });
-  }
-  const limits = await limitsNow();
-  const job = await claimWork(asker, limits);
-  if (!job) return idle(await whyIdle(limits));
+async function claimPayload(job: PreviewJob, { runnerName, kit }: Asker) {
   const lead = await ensurePriceArm(await leadForJob(job));
   await record(ACTOR, CLAIMED[job.kind as JobKind], { businessId: lead.id, detail: `${runnerName}, attempt ${job.attempts}` });
-  const { boards, repair } = await designAndRepairFor(job, lead, asker.kit);
+  const { boards, repair } = await designAndRepairFor(job, lead, kit);
   // A client who has paid already has their plan, so their previews carry no "Make it live" button.
   const files = { brand: await brandFilesFor(lead.id), inspo: await inspoForRunner(lead.id) };
   return jobPayload(job, lead, lead.paidAt ? "" : welcomeLink(lead), files, boards, repair);
 }
 
+/** GET /api/runner/next: claims one queued build, or 204 with why there's nothing to do. */
+export async function claimNext(key: BotKey, request: Request) {
+  const search = new URL(request.url).searchParams;
+  const runnerName = search.get("runner")?.slice(0, 60) || key.name;
+  const asker: Asker = { runnerName, kit: kitOf(search), search };
+  for (const orphan of await orphanedJobs(runnerName)) await recordMachineFault(orphan, await leadForJob(orphan), "The runner was cut off and asked for new work.");
+  const limits = await limitsNow();
+  const job = await claimWork(asker, limits);
+  if (!job) return idle(await whyIdle(limits), Boolean(limits.settings.stopped));
+  try {
+    return await claimPayload(job, asker);
+  } catch (error) {
+    await recordMachineFault(job, await leadForJob(job), String(error));
+    throw error;
+  }
+}
+
+/** The job a runner holds now, which is the only one it may report on. */
 async function claimedJob(id: string): Promise<PreviewJob> {
   const job = await jobById(id);
   if (!job) throw new BotError(404, "No preview job has that ID.");
   if (!isActive(job.status) || job.status === "queued") throw new BotError(409, `That job is ${job.status}, not claimed. Ask GET /next for work.`);
   return job;
+}
+
+/** One report of a job is applied at a time, so the same report sent twice has one effect. */
+export async function withReportLock<Result>(id: string, apply: (job: PreviewJob) => Promise<Result>): Promise<Result> {
+  await claimedJob(id);
+  const job = await lockReport(id);
+  if (!job) throw new BotError(503, "That report is still being saved. Send it again shortly.");
+  try {
+    return await apply(job);
+  } finally {
+    await releaseReport(id);
+  }
 }
 
 export const ProgressBody = z.object({ started: z.boolean().default(false), step: z.string().trim().max(200).default("") });
@@ -272,20 +302,29 @@ export const DoneBody = z.object({
   logTail: z.string().max(LOG_TAIL_LIMIT * 4).optional(),
   /** A repair's before and after pictures, by note id. Each was stored with PUT /api/runner/:job/repairs/:picture. */
   repairs: RepairsField,
+  /** What their current website does that the new one doesn't. A runner from before this leaves it out. */
+  oldSiteLosses: OldSiteLossesField.optional(),
   /** The site-kit version the built site is on. A repair can only be made on a site built on the runner's current kit. */
   kitVersion: z.string().trim().regex(/^\d+\.\d+\.\d+$/).optional(),
   /** With status "failed": the runner skipped this lead before building, because its current site is already good. */
   skipped: z.boolean().optional(),
+  /** With status "failed": the build computer failed, not this business's build. A runner from before this leaves it out. */
+  fault: z.literal("machine").optional(),
   resumeAt: z.iso.datetime({ offset: true }).optional(),
   launch: z
     .object({
       projectId: z.string().trim().min(1).max(100),
       liveUrl: z.url({ protocol: /^https$/ }),
       records: z.array(z.object({ host: z.string().max(253), type: z.enum(["A", "CNAME", "TXT"]), name: z.string().max(253), value: z.string().max(253) })).max(8),
+      /** What a founder should look at on the relaunched site, such as an owner's text kept over the new design's. */
+      notes: z.array(z.string().max(300)).max(20).optional(),
     })
     .optional(),
 });
 type Done = z.infer<typeof DoneBody>;
+
+/** What the job cost so far. A field the runner left out is not written over. */
+const spendOf = ({ tokens, minutes, apiEquivalentUsd }: Done) => ({ tokens, minutes, apiEquivalentUsd });
 
 function results(body: Done) {
   return {
@@ -341,11 +380,16 @@ async function holdForOwner(lead: Business, previewUrl: string) {
   await record(ACTOR, "held a new preview until a founder looks", { businessId: lead.id, detail: previewUrl });
 }
 
-/** A repair's checks as the job keeps them (preview_jobs.result), or nothing when the runner sent no pictures. */
-async function repairResult(lead: Business, body: Done): Promise<{ result?: { repairs: ReturnType<typeof repairChecks> } }> {
-  if (!body.repairs?.length) return {};
-  const repairs = repairChecks(lead.id, await repairNotesFor(lead.id, lead.previewUrl), body.repairs);
-  return repairs.length ? { result: { repairs } } : {};
+/** A repair's checks as the job keeps them, or nothing when the runner sent no pictures. */
+async function repairsOf(lead: Business, body: Done): Promise<ReturnType<typeof repairChecks>> {
+  return body.repairs?.length ? repairChecks(lead.id, await repairNotesFor(lead.id, lead.previewUrl), body.repairs) : [];
+}
+
+/** What a finished preview keeps in preview_jobs.result, or nothing when there is neither. */
+async function builtResult(lead: Business, body: Done): Promise<{ result?: Record<string, unknown> }> {
+  const repairs = await repairsOf(lead, body);
+  const result = { ...(repairs.length ? { repairs } : {}), ...(body.oldSiteLosses ? { losses: body.oldSiteLosses } : {}) };
+  return Object.keys(result).length ? { result } : {};
 }
 
 const buildKindOf = (note: string): BuildKind => (founderNote(note) ? "rebuilt" : "built");
@@ -357,17 +401,40 @@ async function tellFoundersPreviewWaits(job: PreviewJob, lead: Business, wait: P
   await tellFounders(email, onToday ? {} : { onYourTurn: lead.id });
 }
 
+/** A site the business has not been sent yet is its designer's to check, when one took it. */
+async function tellDesignerPreviewWaits(lead: Business) {
+  if (!isReviewable(lead.stage)) return;
+  await tellDesigner(lead.id, (siteUrl) => designerSiteWaitsEmail(lead.businessName, `${siteUrl}${DESIGNER_TURN_PATHS.review(lead.id)}`));
+}
+
 /**
  * The owner was sent a preview that still works, so they keep seeing it until a founder looks at this one. An owner
  * whose preview is gone has nothing to keep seeing, so the new one becomes their link at once.
  */
 const ownerKeepsTheirs = (lead: Business, previewUrl: string) => OWNER_HAS_SEEN.includes(lead.stage) && Boolean(lead.previewUrl) && !lead.previewGoneAt && lead.previewUrl !== previewUrl;
 
+async function markDeployed(job: PreviewJob, previewUrl: string, body: Done, kept: { result?: Record<string, unknown> }) {
+  await updateJob(job.id, { status: "done", previewUrl, step: "Deployed", ...results(body), ...kept });
+}
+
+/**
+ * A build that ended after the business opted out: the link is stored so the daily cleanup can delete it, and nothing
+ * else happens. No stage moves and nobody is emailed or asked anything.
+ */
+async function finishForTurnedAway(job: PreviewJob, lead: Business, previewUrl: string, body: Done) {
+  const kept = await builtResult(lead, body);
+  await updateBusiness(lead.id, { previewUrl, previewBuiltAt: new Date(), previewGoneAt: null });
+  await markDeployed(job, previewUrl, body, kept);
+  await record(ACTOR, "built a preview for a business that opted out", { businessId: lead.id, detail: previewUrl });
+}
+
 /** The job is marked done last: a failure before that leaves it running, so the runner can report again and finish the lead. */
 async function finishBuilt(job: PreviewJob, lead: Business, body: Done) {
   if (!body.previewUrl) throw new BotError(400, "A finished build needs previewUrl, the deployed preview's https address.");
+  await clearFailureStreak();
+  if (turnedAway(lead)) return finishForTurnedAway(job, lead, body.previewUrl, body);
   // Read before the lead's preview changes below: the notes are the ones written about the preview it has now.
-  const repaired = await repairResult(lead, body);
+  const kept = await builtResult(lead, body);
   const ownerHasOne = ownerKeepsTheirs(lead, body.previewUrl);
   const held = lead.stage === "new" && criticWantsRevision(body.criticVerdict);
   const ready = lead.stage === "new" && !held ? { stage: "preview_built" as const } : {};
@@ -378,11 +445,12 @@ async function finishBuilt(job: PreviewJob, lead: Business, body: Done) {
   if (ownerHasOne) await holdForOwner(lead, body.previewUrl);
   else if (held) await holdForReview(lead, body.previewUrl, body.criticVerdict ?? "");
   else await maybePickForSpotCheck(lead, body.previewUrl, job.id, ACTOR);
-  await updateJob(job.id, { status: "done", previewUrl: body.previewUrl, step: "Deployed", ...results(body), ...repaired });
+  await markDeployed(job, body.previewUrl, body, kept);
   const cost = body.apiEquivalentUsd === undefined ? "" : `, about $${body.apiEquivalentUsd.toFixed(2)} at API prices`;
   // A launched site's rebuilt design waits for the owner's OK; the Client care bot publishes it by launching again.
   await record(ACTOR, lead.vercelProjectId ? "built changes for the owner to review" : "built a preview", { businessId: lead.id, detail: `${body.previewUrl}${cost}` });
   await tellFoundersPreviewWaits(job, lead, ownerHasOne ? "owner" : held ? "held" : null);
+  await tellDesignerPreviewWaits(lead);
 }
 
 /** The address the site answers on: the owner's domain once they connect it, or the free defect.tech address. */
@@ -390,15 +458,34 @@ function liveAddress(lead: Business) {
   return `https://${launchHostOf(lead)}`;
 }
 
+async function flagRelaunchNotes(lead: Business, notes: string[], siteUrl: string) {
+  if (!notes.length) return;
+  await raiseFlag("runner" satisfies Bot, lead.id, {
+    headline: `${lead.businessName}: check the relaunched site`,
+    needs: "fix",
+    ask: "Open the site and check what the launch noted.",
+    fixer: "either",
+    topic: "launch",
+    urgent: false,
+    options: [],
+    details: notes.join("\n"),
+    link: siteUrl,
+  });
+}
+
 async function finishLaunched(job: PreviewJob, lead: Business, body: Done) {
   if (!body.launch) throw new BotError(400, "A finished launch needs launch: { projectId, liveUrl, records }.");
   const siteUrl = liveAddress(lead);
+  const approvedPreview = approvedPreviewOf(job) || lead.previewUrl;
+  const notes = body.launch.notes ?? [];
   await updateBusiness(lead.id, { vercelProjectId: body.launch.projectId, siteUrl, launchedAt: lead.launchedAt ?? new Date() });
   await closeFlagsOn(lead.id, ["launch"], "Closed itself: the site launched.", ACTOR);
+  await flagRelaunchNotes(lead, notes, siteUrl);
   await saveLaunchedSite({ slug: lead.slug, ownerEmail: lead.ownerEmail || lead.email, url: siteUrl, businessId: lead.id, createdBy: ACTOR });
-  await updateJob(job.id, { status: "done", step: "Live", result: body.launch, ...results(body) });
+  await prepareDomain(lead, body.launch.records);
+  await updateJob(job.id, { status: "done", step: "Live", result: { ...body.launch, approvedPreview }, ...results(body) });
   const records = body.launch.records.map((entry) => `${entry.type} ${entry.name} → ${entry.value}`).join(", ");
-  await record(ACTOR, "launched the site", { businessId: lead.id, detail: `${body.launch.liveUrl}; ${records}` });
+  await record(ACTOR, "launched the site", { businessId: lead.id, detail: [`${body.launch.liveUrl}; ${records}`, ...notes].join("; ") });
 }
 
 const FINISH_DONE: Record<JobKind, (job: PreviewJob, lead: Business, body: Done) => Promise<void>> = {
@@ -414,13 +501,17 @@ function lastLines(text: string, count: number) {
   return text.trim().split("\n").slice(-count).join("\n");
 }
 
-/** A failed build tries once more by itself with a note pointing at what failed. After that, only a paying client's failure reaches a founder. */
+/** A paying client, a founder who wrote a note, or an owner who is in the middle of looking. */
+const someoneWaits = (job: PreviewJob, lead: Business) => Boolean(lead.paidAt) || Boolean(founderNote(job.note)) || ["sent", "clicked", "replied"].includes(lead.stage);
+
+/** A failed build tries once more by itself with a note pointing at what failed. After that it reaches a founder only when someone waits for it. */
 async function retryOrGiveUp(job: PreviewJob, lead: Business, body: Done) {
+  if (turnedAway(lead)) return;
   if (job.kind === "preview" && (await failuresInARow(lead.id)) < MAX_FAILED_BUILDS) {
-    await requestPreview(lead, ACTOR, [job.note, RETRY_NOTE].filter(Boolean).join("\n\n"));
+    await requestPreview(lead, ACTOR, joinNotes(job.note, RETRY_NOTE));
     return;
   }
-  if (lead.paidAt) await flagFailure(job, lead, body);
+  if (someoneWaits(job, lead)) await flagFailure(job, lead, body.logTail ?? "");
   else await record(ACTOR, "gave up on a preview", { businessId: lead.id, detail: `${MAX_FAILED_BUILDS} builds in a row failed, so this lead is skipped.` });
 }
 
@@ -431,39 +522,20 @@ async function finishSkipped(job: PreviewJob, lead: Business, body: Done) {
 }
 
 async function finishFailed(job: PreviewJob, lead: Business, body: Done) {
-  if (body.skipped && job.kind === "preview") return finishSkipped(job, lead, body);
+  if (body.skipped && job.kind === "preview") {
+    await clearFailureStreak();
+    return finishSkipped(job, lead, body);
+  }
+  if (body.fault && job.kind === "preview") return recordMachineFault(job, lead, body.logTail ?? "", spendOf(body));
   await updateJob(job.id, { status: "failed", step: "Failed", ...results(body) });
   await record(ACTOR, job.kind === "launch" ? "launch failed" : "preview build failed", { businessId: lead.id, detail: lastLines(body.logTail ?? "", 3) });
+  if (job.kind === "preview") await recordLeadFailure(lead.id, body.logTail ?? "");
   await retryOrGiveUp(job, lead, body);
-}
-
-const FAILED_HEADLINE: Record<JobKind, (name: string) => string> = {
-  launch: (name) => `${name} couldn't go live`,
-  preview: (name) => `${name}'s new site didn't build`,
-};
-
-const FAILED_DETAILS: Record<JobKind, string> = {
-  preview: "Nothing was deployed, and the client still sees what they saw before.",
-  launch: "Nothing was deployed, and the client still sees what they saw before.",
-};
-
-async function flagFailure(job: PreviewJob, lead: Business, body: Done) {
-  const log = body.logTail ?? "";
-  const kind = job.kind as JobKind;
-  await raiseFlag("runner" satisfies Bot, lead.id, {
-    headline: FAILED_HEADLINE[kind](lead.businessName),
-    needs: "fix",
-    ...diagnose(log, kind),
-    topic: kind === "launch" ? "launch" : "build",
-    urgent: false,
-    details: `${FAILED_DETAILS[kind]}\n\n${failureLines(log)}`,
-    options: [],
-  });
 }
 
 async function finishWaiting(job: PreviewJob, lead: Business, body: Done) {
   const resume = body.resumeAt ? new Date(body.resumeAt) : new Date(Date.now() + PAUSE_WITHOUT_RESUME_MS);
-  await updateJob(job.id, { status: "queued", step: "", claimedAt: null, startedAt: null, logTail: (body.logTail ?? "").slice(-LOG_TAIL_LIMIT) });
+  await updateJob(job.id, { status: "queued", step: "", claimedAt: null, startedAt: null, logTail: (body.logTail ?? "").slice(-LOG_TAIL_LIMIT), ...spendOf(body) });
   await updateRunnerSettings({ pausedUntil: resume.toISOString() }, ACTOR);
   await record(ACTOR, "paused for Claude usage", { businessId: lead.id, detail: `Back in the queue; builds resume ${resume.toISOString()}` });
 }
@@ -476,9 +548,13 @@ const FINISHERS: Record<Done["status"], (job: PreviewJob, lead: Business, body: 
 
 /** POST /api/runner/:job/done */
 export async function reportDone(id: string, body: Done) {
-  const job = await claimedJob(id);
-  await FINISHERS[body.status](job, await withBuildName(await leadForJob(job), body.business), body);
-  return { ok: true, status: body.status === "waiting_for_usage" ? "queued" : body.status };
+  return withReportLock(id, async (job) => {
+    const lead = await leadForJob(job);
+    if (body.status === "done") await requireOurAddresses(job.kind as JobKind, lead, body);
+    await FINISHERS[body.status](job, await withBuildName(lead, body.business), body);
+    await buildSavedNotes(job.id);
+    return { ok: true, status: body.status === "waiting_for_usage" ? "queued" : body.status };
+  });
 }
 
 export const RequestBody = z.preprocess((value) => value ?? {}, z.object({ note: z.string().trim().max(2000).default("") }));

@@ -1,10 +1,7 @@
 /** Scroll positions, as fractions of the pinned stage, where the knife moves. */
 export const WORDMARK_SCRAPED_AT = 0.1;
-export const FIRST_LINE_AT = 0.18;
-export const LINE_STEP = 0.11;
-
-/** How tall the pinned stage's scroll container is. */
-export const SCROLL_LENGTH = "340vh";
+export const FIRST_LINE_AT = 0.14;
+export const LINE_STEP = 0.16;
 
 export function lineThreshold(index: number): number {
   return FIRST_LINE_AT + index * LINE_STEP;

@@ -1,16 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
-import { RETRY_NOTE } from "@/lib/previewJobs";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
 import { businessById, updateBusiness } from "@/server/leads/businesses";
-import { skipLead, unskipLead } from "@/server/outreach/send";
+import { eraseBusiness } from "@/server/leads/erase";
+import { removePreview } from "@/server/leads/retention";
+import { syncMail } from "@/server/mail/sync";
+import { releaseUnsent, skipLead, unskipLead } from "@/server/outreach/send";
 import { pipeline } from "@/server/pipeline";
-import { requestPreview } from "@/server/runner/jobs";
+import { retryBuild } from "@/server/runner/jobs";
 
 const MAX_NOTE = 2000;
+const LaneStep = z.coerce.number().int().positive();
 
 async function businessIn(form: FormData) {
   return businessById(String(form.get("id") ?? ""));
@@ -22,6 +26,19 @@ export async function passAction(form: FormData) {
   const business = await businessIn(form);
   if (!business || ["paid", "live", "opted_out", "lost"].includes(business.stage)) return;
   await skipLead(business, founder, "Passed by a founder.");
+  revalidatePath("/admin", "layout");
+  // Passing from a lane of Today stays in the lane, which says who was passed and offers Undo.
+  const at = LaneStep.safeParse(form.get("at"));
+  if (at.success) redirect(`/admin/today/emails?at=${at.data}&passed=${business.id}`);
+}
+
+/** A founder read the name on an email card and says it is the business's real name. */
+export async function confirmNameAction(form: FormData) {
+  const founder = await requireFounder();
+  const business = await businessIn(form);
+  if (!business) return;
+  await updateBusiness(business.id, { nameConfirmedBy: founder.email });
+  await record(founder.email, "confirmed the business name", { businessId: business.id, detail: business.businessName });
   revalidatePath("/admin", "layout");
 }
 
@@ -39,7 +56,7 @@ export async function retryBuildAction(form: FormData) {
   const founder = await requireFounder();
   const business = await businessIn(form);
   if (!business) return;
-  await requestPreview(business, founder.email, RETRY_NOTE);
+  await retryBuild(business, founder.email);
   revalidatePath("/admin", "layout");
 }
 
@@ -47,7 +64,7 @@ export async function retryBuildAction(form: FormData) {
 export async function retryFailedBuildsAction() {
   const founder = await requireFounder();
   const failed = (await pipeline()).rows.filter((row) => row.place.cause === "build_failed");
-  for (const row of failed) await requestPreview(row.business, founder.email, RETRY_NOTE);
+  for (const row of failed) await retryBuild(row.business, founder.email);
   if (failed.length) await record(founder.email, "put every failed build back in the queue", { detail: `${failed.length} builds` });
   revalidatePath("/admin", "layout");
 }
@@ -76,4 +93,42 @@ export async function setFounderAnswersAction(businessId: string, founderAnswers
   await updateBusiness(businessId, { founderAnswers });
   await record(founder.email, founderAnswers ? "took over the emails of this business" : "gave the emails back to the bot", { businessId });
   revalidatePath("/admin", "layout");
+}
+
+/** Reads Sent first: an email that did go out moves the lead on, and then nothing is released. */
+export async function releaseUnsentAction(id: string) {
+  const founder = await requireFounder();
+  await syncMail();
+  await releaseUnsent(id, founder);
+  revalidatePath("/admin", "layout");
+}
+
+export async function setMonthlyReportAction(businessId: string, sends: boolean) {
+  const founder = await requireFounder();
+  const business = await businessById(businessId);
+  if (!business) return;
+  await updateBusiness(businessId, { reportStoppedAt: sends ? null : new Date() });
+  await record(founder.email, sends ? "turned the monthly report on" : "turned the monthly report off", { businessId });
+  revalidatePath("/admin", "layout");
+}
+
+const GONE = { error: "That business no longer exists." };
+
+export async function deletePreviewAction(businessId: string): Promise<{ error?: string }> {
+  const founder = await requireFounder();
+  const business = await businessById(businessId);
+  if (!business) return GONE;
+  const removal = await removePreview(business, founder.email, "A founder pressed Delete preview.");
+  revalidatePath("/admin", "layout");
+  return removal.ok ? {} : { error: removal.error };
+}
+
+export async function eraseBusinessAction(businessId: string): Promise<{ error?: string }> {
+  const founder = await requireFounder();
+  const business = await businessById(businessId);
+  if (!business) return GONE;
+  const erased = await eraseBusiness(business, founder.email);
+  revalidatePath("/admin", "layout");
+  if (!erased.ok) return { error: erased.error };
+  redirect("/admin/pipeline");
 }

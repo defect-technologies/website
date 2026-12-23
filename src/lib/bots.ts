@@ -40,11 +40,12 @@ export const BOT_STAGES: Record<Bot, Stage[]> = {
 /** Stage moves each bot may make. Paid comes from Stripe, never from a bot. */
 export const BOT_TRANSITIONS: Record<Bot, Partial<Record<Stage, Stage[]>>> = {
   outreach: {
-    new: ["lost"],
+    new: ["lost", "opted_out"],
     preview_built: ["lost", "opted_out"],
     sent: ["lost", "opted_out"],
     clicked: ["lost", "opted_out"],
     replied: ["lost", "opted_out"],
+    lost: ["opted_out"],
   },
   onboarding: { paid: ["live"] },
   client_care: { live: ["lost"] },

@@ -22,6 +22,8 @@ let launchRecordFails = true;
 const delivered: string[] = [];
 const reportSite = (slug: string) => ({ slug, ownerEmail: `${slug}@example.com`, ownerFirstName: "Pat", businessName: slug, url: `https://${slug}.example.com`, businessId: null });
 
+let reportSites: object[] | null = null;
+
 const welcome = await import("./onboarding/welcome");
 const notify = await import("./flags/notify");
 const clientSites = await import("./sites/clientSites");
@@ -43,7 +45,7 @@ mock.module("./mail/outbox", {
 mock.module("./sites/clientSites", {
   namedExports: {
     ...clientSites,
-    sitesWithProjects: async () => [reportSite("report-one"), reportSite("report-two")],
+    sitesWithProjects: async () => (reportSites ?? [reportSite("report-one"), reportSite("report-two")]),
     saveLaunchedSite: async (...args: Parameters<typeof clientSites.saveLaunchedSite>) => {
       if (launchRecordFails) throw new Error("database hiccup");
       return clientSites.saveLaunchedSite(...args);
@@ -60,7 +62,7 @@ mock.module("./integrations/webAnalytics", {
   },
 });
 mock.module("@/lib/siteAnalytics", { namedExports: { totalActions: () => ({ now: 1, before: 0 }) } });
-mock.module("@/lib/monthlyReport", { namedExports: { plural: () => "1 person", reportBody: () => "Hello" } });
+mock.module("@/lib/monthlyReport", { namedExports: { reportSubject: () => "Your website", reportBody: () => "Hello" } });
 
 async function newRequest(fields: Record<string, unknown> = {}) {
   const { db } = await import("./db/client");
@@ -117,6 +119,19 @@ test("two accepts make one lead", async () => {
   assert.equal(leads.length, 1);
 });
 
+test("a request from a business that opted out builds nothing and stays open for a founder", async () => {
+  const { acceptRequest } = await import("./inbound/requests");
+  const { db } = await import("./db/client");
+  const { businesses, inboundRequests, previewJobs } = await import("./db/schema");
+  const { eq } = await import("drizzle-orm");
+  const request = await newRequest({ email: "stopped@example.com" });
+  const [lead] = await (await db()).insert(businesses).values({ businessName: "Stopped Bakery", slug: "stopped-bakery", linkCode: "stopped", stage: "opted_out", email: request.email } as never).returning();
+  await assert.rejects(acceptRequest(request.id, { name: "", email: request.email, businessName: "Stopped Bakery", website: "", about: "A bakery" }, "a"), /opted out before/);
+  const [after] = await (await db()).select().from(inboundRequests).where(eq(inboundRequests.id, request.id));
+  assert.equal(after.status, "open");
+  assert.deepEqual(await (await db()).select().from(previewJobs).where(eq(previewJobs.businessId, lead.id)), []);
+});
+
 test("two bot replies to one email send one email", async () => {
   const { replyToInbound } = await import("./bots/inbound");
   const request = await newRequest({ source: "email", kind: "bot", subject: "Hours?" });
@@ -159,9 +174,9 @@ test("a launch whose records fail to save stays open, so the runner's retry can 
   const { reportDone } = await import("./runner/api");
   const database = await db();
   const stamp = Date.now();
-  const [lead] = await database.insert(businesses).values({ businessName: "Finish test", slug: `finish-${stamp}`, linkCode: `finish-${stamp}`, stage: "paid", previewUrl: "https://p.example.com" } as never).returning();
+  const [lead] = await database.insert(businesses).values({ businessName: "Finish test", slug: `finish-${stamp}`, linkCode: `finish-${stamp}`, stage: "paid", previewUrl: "https://p.vercel.app" } as never).returning();
   const [job] = await database.insert(previewJobs).values({ businessId: lead.id, kind: "launch", status: "running", requestedBy: "test" }).returning();
-  const launch = { projectId: "prj_1", liveUrl: "https://finish.example.com", records: [] };
+  const launch = { projectId: "prj_1", liveUrl: "https://finish.vercel.app", records: [] };
 
   await assert.rejects(reportDone(job.id, { status: "done", launch }), /database hiccup/);
   const [stranded] = await database.select().from(previewJobs).where(eq(previewJobs.id, job.id));
@@ -190,7 +205,7 @@ test("a revised preview reported through done is held for review and keeps its p
   const { flags } = await import("./db/schema");
   const { eq } = await import("drizzle-orm");
   const { lead, job, database, businesses } = await insertPreviewJob("new");
-  await reportDone(job.id, { status: "done", previewUrl: "https://held.example.com", criticVerdict: "Revise: held for review: cosmetic findings left", problem: "Your site loads slowly." });
+  await reportDone(job.id, { status: "done", previewUrl: "https://held.vercel.app", criticVerdict: "Revise: held for review: cosmetic findings left", problem: "Your site loads slowly." });
   const [after] = await database.select().from(businesses).where(eq(businesses.id, lead.id));
   assert.equal(after.stage, "new");
   assert.equal(after.emailProblem, "your site loads slowly");
@@ -202,10 +217,10 @@ test("a normal preview reported through done moves the lead on, and a done witho
   const { reportDone } = await import("./runner/api");
   const { eq } = await import("drizzle-orm");
   const { lead, job, database, businesses } = await insertPreviewJob("new");
-  await reportDone(job.id, { status: "done", previewUrl: "https://ready.example.com", criticVerdict: "Verdict: pass" });
+  await reportDone(job.id, { status: "done", previewUrl: "https://ready.vercel.app", criticVerdict: "Verdict: pass" });
   const [after] = await database.select().from(businesses).where(eq(businesses.id, lead.id));
   assert.equal(after.stage, "preview_built");
-  assert.equal(after.previewUrl, "https://ready.example.com");
+  assert.equal(after.previewUrl, "https://ready.vercel.app");
   assert.ok(!after.emailProblem);
 });
 
@@ -214,7 +229,7 @@ test("a repeated done for a revised preview stays held and raises no second flag
   const { flags } = await import("./db/schema");
   const { eq } = await import("drizzle-orm");
   const { lead, job, database } = await insertPreviewJob("new");
-  const report = { status: "done" as const, previewUrl: "https://twice.example.com", criticVerdict: "Revise: held for review: x", problem: "Your site is dated." };
+  const report = { status: "done" as const, previewUrl: "https://twice.vercel.app", criticVerdict: "Revise: held for review: x", problem: "Your site is dated." };
   await reportDone(job.id, report);
   await assert.rejects(reportDone(job.id, report), /not claimed/);
   const raised = await database.select().from(flags).where(eq(flags.businessId, lead.id));
@@ -237,4 +252,12 @@ test("a client is recorded as emailed right after their report goes out, so a cr
   assert.deepEqual(delivered, ["report-one@example.com"]);
   const [row] = await (await db()).select().from(settings).where(eq(settings.key, "report.monthly.2031-02"));
   assert.deepEqual(row?.value, ["report-one"]);
+});
+
+test("a client who stopped the monthly report gets none", async () => {
+  const { sendMonthlyReports } = await import("./reports/monthlyReport");
+  reportSites = [{ ...reportSite("report-stopped"), reportStoppedAt: new Date() }];
+  const before = delivered.length;
+  assert.deepEqual(await sendMonthlyReports(new Date("2031-05-01T15:00:00Z")), { "report-stopped": "stopped" });
+  assert.equal(delivered.length, before);
 });

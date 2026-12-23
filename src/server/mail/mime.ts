@@ -111,7 +111,7 @@ export function buildRawMessage(email: OutgoingEmail): string {
 
 /** The address inside `"Name" <a@b.com>`, lowercased. */
 export function addressOf(header: string): string {
-  const bracketed = header.match(/<([^>]+)>/);
+  const bracketed = header.match(/<([^<>]+)>/);
   return (bracketed ? bracketed[1] : header).trim().toLowerCase();
 }
 
@@ -125,10 +125,49 @@ export function domainOf(emailOrUrl: string): string {
   }
 }
 
-/** Drops the quoted history under a reply, so a thread shows what each person actually wrote. */
-export function withoutQuotedHistory(body: string): string {
+const isAligned = (signer: string, from: string) => Boolean(signer) && (from === signer || from.endsWith(`.${signer}`));
+
+/** The domain one passing result vouches for, such as `header.d` of a DKIM signature. */
+function passedDomains(results: string[], method: string, property: RegExp): string[] {
+  return results.filter((result) => result.startsWith(`${method}=pass`)).map((result) => result.match(property)?.[1] ?? "");
+}
+
+export type SenderCheck = "passed" | "unverified";
+
+/**
+ * Whether Google could tell that the From address is real, from the Authentication-Results header Gmail adds. Any
+ * other server's header proves nothing. Comments and quoted text can hold anything a sender likes, so they are dropped.
+ */
+export function senderCheck(authResults: string, from: string): SenderCheck {
+  const [server, ...results] = authResults
+    .toLowerCase()
+    .replace(/"(?:\\.|[^"\\])*"|\([^()]*\)/g, " ")
+    .split(";")
+    .map((part) => part.trim());
+  if (server !== "mx.google.com") return "unverified";
+  if (results.some((result) => result.startsWith("dmarc=pass"))) return "passed";
+  if (results.some((result) => result.startsWith("dmarc=fail"))) return "unverified";
+  const signers = [
+    ...passedDomains(results, "dkim", /header\.(?:i|d)=(?:[^\s@]*@)?([a-z0-9.-]+)/),
+    ...passedDomains(results, "spf", /smtp\.mailfrom=(?:[^\s@]*@)?([a-z0-9.-]+)/),
+  ];
+  return signers.some((signer) => isAligned(signer, domainOf(from))) ? "passed" : "unverified";
+}
+
+const isForward = (lines: string[], subject: string) =>
+  /^\s*(fw|fwd)\s*:/i.test(subject) || lines.some((line) => /^(begin forwarded message:|-{2,}\s*forwarded message\s*-{2,})$/i.test(line.trim()));
+
+function startsQuote(line: string, index: number, lines: string[]) {
+  const text = line.trim();
+  if (/^-{2,}\s*Original Message/i.test(text)) return true;
+  return /^On .+wrote:$/.test(text) || (/^On .+/.test(text) && /wrote:$/.test(lines[index + 1]?.trim() ?? ""));
+}
+
+/** Drops the quoted history under a reply, so a thread shows what each person actually wrote. A forward is kept whole. */
+export function withoutQuotedHistory(body: string, subject = ""): string {
   const lines = body.replace(/\r\n/g, "\n").split("\n");
-  const cut = lines.findIndex((line) => /^On .+wrote:\s*$/.test(line.trim()) || /^-{2,}\s*Original Message/i.test(line.trim()));
+  if (isForward(lines, subject)) return lines.join("\n").trim();
+  const cut = lines.findIndex(startsQuote);
   const kept = cut === -1 ? lines : lines.slice(0, cut);
   return kept
     .filter((line) => !line.startsWith(">"))

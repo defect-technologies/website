@@ -8,6 +8,9 @@ export type ReviewItem = Pick<Business, "id" | "businessName" | "website" | "pre
 
 const REVIEWABLE_STAGES = ["new", "preview_built"] as const;
 
+/** A stage at which a built preview may still be reviewed: the business has not been sent it. */
+export const isReviewable = (stage: Business["stage"]) => (REVIEWABLE_STAGES as readonly string[]).includes(stage);
+
 const notReviewedYet = (database: Awaited<ReturnType<typeof db>>) =>
   notExists(
     database

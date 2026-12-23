@@ -22,17 +22,15 @@ type Props = {
   onAdd: () => void;
 };
 
-const TOOL = "focus-visible:outline-ink inline-flex min-h-10 items-center gap-2 rounded-control px-3.5 text-sm font-medium transition-[background-color,color,scale,box-shadow] duration-150 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-45 disabled:pointer-events-none";
-const TOOL_ON = "bg-ink text-paper shadow-[0_0_0_3px_rgb(226_66_27/0.35)]";
-const TOOL_OFF = "bg-paper-shade text-ink hover:bg-paper-shade/70";
+const POINTED_GLOW = "aria-pressed:shadow-[0_0_0_3px_rgb(226_66_27/0.35)]";
 
 function PointButton({ on, onPoint }: { on: boolean; onPoint: () => void }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onPoint} className={`${TOOL} ${on ? TOOL_ON : TOOL_OFF}`}>
+    <Button variant="toggle" size="chip" className={POINTED_GLOW} aria-pressed={on} onClick={onPoint}>
       <Crosshair size={18} weight={on ? "bold" : "regular"} aria-hidden="true" />
       Point at it
       <Key>P</Key>
-    </button>
+    </Button>
   );
 }
 
@@ -40,11 +38,11 @@ function TalkButton({ dictation }: { dictation: Dictation }) {
   if (!dictation.supported) return null;
   const on = dictation.listening;
   return (
-    <button type="button" aria-pressed={on} onClick={dictation.toggle} className={`${TOOL} ${on ? TOOL_ON : TOOL_OFF}`}>
+    <Button variant="toggle" size="chip" className={POINTED_GLOW} aria-pressed={on} onClick={dictation.toggle}>
       {on ? <Microphone size={18} weight="fill" aria-hidden="true" className="motion-safe:animate-pulse" /> : <Microphone size={18} aria-hidden="true" />}
       {on ? "Listening" : "Talk"}
       <Key>M</Key>
-    </button>
+    </Button>
   );
 }
 
@@ -77,7 +75,7 @@ export default function NoteComposer({ field, draft, path, bridge, pointing, dic
           event.preventDefault();
           onAdd();
         }}
-        className="bg-surface border-ink/15 placeholder:text-ink-faint focus-visible:border-ink focus-visible:outline-ink/20 field-sizing-content max-h-48 min-h-20 w-full resize-none rounded-lg border px-3 py-2 text-base focus-visible:outline-2"
+        className="bg-surface border-ink/15 placeholder:text-ink-faint focus-visible:border-ink focus-visible:outline-ink/20 field-sizing-content max-h-48 min-h-20 w-full resize-none rounded-control border px-3 py-2 text-base focus-visible:outline-2"
       />
       <p aria-live="polite" className="text-ink-faint min-h-5 text-sm">
         {dictation.error || dictation.interim}

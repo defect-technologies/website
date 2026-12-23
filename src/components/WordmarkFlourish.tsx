@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFlourish } from "@/hooks/useFlourish";
 import { useMotionAllowed } from "@/hooks/useMotionAllowed";
 import { flourishLayout, type FlourishLayout } from "@/paint/flourish";
@@ -49,20 +49,10 @@ function usePlacement(wrapperRef: React.RefObject<HTMLDivElement | null>) {
   return placement;
 }
 
-/** Margins that keep the page's flow clear of the strokes, where the wordmark sits in it rather than over it. */
-function roomFor(placement: Placement | null): CSSProperties {
-  return placement ? { marginTop: placement.above, marginBottom: placement.below } : {};
-}
-
-type WordmarkFlourishProps = {
-  shown: boolean;
-  /** Set where the wordmark sits in the page's flow, so the text around it moves out of the strokes' way. */
-  makeRoom?: boolean;
-  children: ReactNode;
-};
+type WordmarkFlourishProps = { shown: boolean; children: ReactNode };
 
 /** Two knife strokes framing the wordmark, laid after it, dripping, and scraped off with it. */
-export default function WordmarkFlourish({ shown, makeRoom = false, children }: WordmarkFlourishProps) {
+export default function WordmarkFlourish({ shown, children }: WordmarkFlourishProps) {
   const wrapper = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const placement = usePlacement(wrapper);
@@ -70,12 +60,16 @@ export default function WordmarkFlourish({ shown, makeRoom = false, children }: 
   useFlourish(canvas, placement?.layout ?? null, shown, animate);
 
   return (
-    <div ref={wrapper} className="relative" style={makeRoom ? roomFor(placement) : undefined}>
+    // The margins keep the text around the wordmark clear of the strokes. A short screen has no room for them.
+    <div
+      ref={wrapper}
+      className="relative mb-[calc(var(--wordmark-size)*1.85)] still:mt-[calc(var(--wordmark-size)*0.85)] [@media(max-height:40rem)]:mt-0 [@media(max-height:40rem)]:mb-[calc(var(--wordmark-size)*0.65)]"
+    >
       {placement && (
         <canvas
           ref={canvas}
           aria-hidden="true"
-          className="pointer-events-none absolute"
+          className="pointer-events-none absolute [@media(max-height:40rem)]:invisible"
           style={{ left: placement.left, top: placement.top, width: placement.layout.width, height: placement.layout.height }}
         />
       )}

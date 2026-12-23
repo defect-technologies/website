@@ -45,7 +45,7 @@ function Lesson({ lesson, number }: { lesson: TasteLesson; number: number }) {
           defaultValue={lesson.text}
           required
           maxLength={MAX_NOTE_TEXT}
-          className="hover:bg-paper-shade/60 focus-visible:bg-surface focus-visible:outline-ink/20 -mx-2 field-sizing-content resize-none rounded-lg px-2 py-1 text-base text-pretty focus-visible:outline-2"
+          className="hover:bg-paper-shade/60 focus-visible:bg-surface focus-visible:outline-ink/20 -mx-2 field-sizing-content resize-none rounded-control px-2 py-1 text-base text-pretty focus-visible:outline-2"
         />
         <div className="flex gap-2">
           <SubmitButton size="sm" variant="ghost" icon={<FloppyDisk size={16} aria-hidden="true" />}>

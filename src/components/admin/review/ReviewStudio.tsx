@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { appendPhrase, useDictation } from "@/hooks/useDictation";
 import { useHydrated } from "@/hooks/useHydrated";
+import { attempt } from "@/lib/attempt";
 import { type BridgeState, useReviewBridge } from "@/hooks/useReviewBridge";
 import type { Device, NoteAnchor, ReviewNote } from "@/lib/review";
+import { STUDIO_LAYER } from "../layers";
 import { Button, buttonClasses } from "../../Button";
 import type { CriticKind } from "@/lib/critics";
 import { askAnchor, type ReviewAsk } from "@/lib/reviewAsks";
@@ -29,11 +31,12 @@ import { useProposalAnswer } from "./useProposalAnswer";
 import { useShowAsk } from "./useShowAsk";
 import { useStudioAsks } from "./useStudioAsks";
 import { usePhoneReview } from "./usePhoneReview";
+import { type ReviewNotice, useReviewNotice } from "./useReviewNotice";
 import DesignSwitch, { ADDRESS_LINK, DesignAddress, PhoneDesignBar } from "./DesignSwitch";
 import { type StagePicture } from "./PreviewStage";
 import { type DesignView, type StudioDesign, useDesignView } from "./useDesignView";
 import { reviewHref, type StudioActions, type StudioPaths, StudioProvider, useStudio } from "./StudioContext";
-import type { ReviewResult } from "@/server/review/verdicts";
+import { Card } from "../ui";
 
 export type StudioItem = { id: string; businessName: string; website: string; previewUrl: string; held: boolean; design: StudioDesign | null };
 
@@ -171,7 +174,7 @@ function useNotes(item: StudioItem) {
 }
 
 /** What the dock shows above its buttons: the last result, or why the mic can't be used. */
-function dockNotice(result: ReviewResult | null, micError: string) {
+function dockNotice(result: ReviewNotice | null, micError: string) {
   if (result?.message) return { text: result.message, bad: !result.ok };
   return micError ? { text: micError, bad: true } : null;
 }
@@ -179,15 +182,15 @@ function dockNotice(result: ReviewResult | null, micError: string) {
 type PointOptions = {
   bridgeState: BridgeState;
   setPointing: (update: (on: boolean) => boolean) => void;
-  setResult: (result: ReviewResult) => void;
+  setResult: (result: ReviewNotice) => void;
 };
 
 /** Points when the preview can. One that never connects is written about as a whole page. */
 function pointHandler({ bridgeState, setPointing, setResult }: PointOptions) {
   return () => {
     if (bridgeState === "connected") return setPointing((on) => !on);
-    if (bridgeState === "connecting") return setResult({ ok: false, message: "Still connecting to the preview. Try again in a moment." });
-    setResult({ ok: false, message: "This preview can't point at its parts. Write your note about the page as a whole." });
+    if (bridgeState === "connecting") return setResult({ ok: false, message: "Still connecting to the preview. Try again in a moment.", passing: true });
+    setResult({ ok: false, message: "This preview can't point at its parts. Write your note about the page as a whole.", passing: true });
   };
 }
 
@@ -207,7 +210,6 @@ function Studio({ item, ...queue }: Props) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [pointing, setPointing] = useState(false);
-  const [result, setResult] = useState<ReviewResult | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -242,6 +244,7 @@ function Studio({ item, ...queue }: Props) {
   }, [bridgeState, setPicking, pointing, draft.anchor]);
 
   const dictation = useDictation((phrase) => setDraft((current) => ({ ...current, text: appendPhrase(current.text, phrase) })));
+  const [result, setResult] = useReviewNotice({ connected: bridgeState === "connected", words: `${dictation.listening} ${draft.text}` });
 
   const steps = useSectionSteps(bridge, pointing);
   // Until the founder points somewhere else, a note is about the section they stepped to, or answers the open question
@@ -280,7 +283,7 @@ function Studio({ item, ...queue }: Props) {
     const all = target.text.trim() ? [...notes, noteFromDraft(target, device, bridge.path)] : notes;
     const input = { businessId: item.id, previewUrl: item.previewUrl, notes: all };
     startTransition(async () => {
-      const outcome = all.length ? await actions.send(input) : await actions.approve(input);
+      const outcome = await attempt(() => (all.length ? actions.send(input) : actions.approve(input)), { ok: false, message: "That didn't reach us. Your notes are still here, so try again." });
       setResult(outcome);
       if (!outcome.ok) return;
       dictation.stop();
@@ -298,7 +301,7 @@ function Studio({ item, ...queue }: Props) {
   const phone = usePhoneReview({ draft: target, setDraft, dictation, add, device, path: bridge.path, confirming, setConfirming, submit, ask: { open: Boolean(openQuestion), answered: flow.noted } });
 
   return (
-    <div className="bg-paper fixed inset-0 z-20 flex flex-col gap-3 lg:p-4">
+    <div className={`bg-paper fixed inset-0 ${STUDIO_LAYER} flex flex-col gap-3 lg:p-4`}>
       <StudioBar item={item} {...queue} />
       <PhoneTopBar item={item} position={queue.position} total={queue.total} nextId={queue.nextId} notes={count} notesOpen={notesOpen} onNotes={() => setNotesOpen((open) => !open)} />
       <PhoneDesignBar design={item.design} view={designView.view} onView={designView.setView} src={designView.picture?.src ?? null} />
@@ -309,9 +312,10 @@ function Studio({ item, ...queue }: Props) {
           </div>
           <PreviewStage frame={frame} previewUrl={item.previewUrl} businessName={item.businessName} device={device} pointing={pointing} onLoad={bridge.greet} picture={designView.picture ?? repair.picture} />
         </section>
-        <aside
+        <Card
+          as="aside"
           aria-label="Notes"
-          className={`bg-surface shadow-card flex min-h-0 flex-col overflow-hidden rounded-2xl ${notesOpen ? "max-lg:fixed max-lg:inset-x-3 max-lg:top-[calc(env(safe-area-inset-top)+4.5rem)] max-lg:bottom-3 max-lg:z-40 max-lg:shadow-lifted" : "max-lg:hidden"}`}
+          className={`flex min-h-0 flex-col overflow-hidden ${notesOpen ? "max-lg:fixed max-lg:inset-x-3 max-lg:top-[calc(env(safe-area-inset-top)+4.5rem)] max-lg:bottom-3 max-lg:z-40 max-lg:shadow-lifted" : "max-lg:hidden"}`}
         >
           {askCard("border-ink/8 hidden border-b p-4 lg:flex")}
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -326,7 +330,7 @@ function Studio({ item, ...queue }: Props) {
               {result?.message ?? ""}
             </p>
           </div>
-        </aside>
+        </Card>
       </div>
       <PhoneDock
         pointing={pointing}
