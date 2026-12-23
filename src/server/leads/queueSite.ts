@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "../db/client";
 import { businesses, type Business, type PreviewJob } from "../db/schema";
 import { record } from "../activity";
+import { websiteKey } from "@/lib/ownedDomain";
 import { domainOf } from "../mail/mime";
 import { requestPreview } from "../runner/jobs";
 import { newLinkCode, uniqueSlug } from "./import";
@@ -28,14 +29,15 @@ function nameFromDomain(domain: string): string {
 }
 
 /**
- * Queues a business's preview build by its website: the lead with that website's domain, or a new one. The business
+ * Queues a business's preview build by its website: the lead with that website (see websiteKey), or a new one. The business
  * never asked us, so a new lead is "queued" and gets the cold email, priced by the niche's alternation like any other.
  */
 export async function queueSite(input: QueueSiteInput): Promise<QueueSiteResult> {
   const database = await db();
   const domain = domainOf(input.website);
   const rows = await database.select().from(businesses);
-  let lead = rows.find((row) => domain && domainOf(row.website) === domain) ?? null;
+  const key = websiteKey(input.website);
+  let lead = rows.find((row) => key && websiteKey(row.website) === key) ?? null;
   const createdLead = !lead;
   if (!lead) {
     const businessName = input.businessName?.trim() || nameFromDomain(domain);

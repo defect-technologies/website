@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { PRICE_ARMS } from "@/lib/stages";
 import { db } from "../db/client";
 import { businesses } from "../db/schema";
-import { domainOf } from "../mail/mime";
+import { websiteKey } from "@/lib/ownedDomain";
 import { blockedContacts } from "./businesses";
 import { isBlocked } from "./contactKeys";
 import { parseCsv } from "./csv";
@@ -63,7 +63,7 @@ function assignArm(row: Record<string, string>, existing: Existing): number | nu
 }
 
 function isDuplicate(row: Record<string, string>, existing: Existing) {
-  const website = domainOf(row.website ?? "");
+  const website = websiteKey(row.website ?? "");
   return (row.place_id && existing.placeIds.has(row.place_id)) || (website && existing.websites.has(website));
 }
 
@@ -109,7 +109,7 @@ async function loadExisting(): Promise<Existing> {
   const existing: Existing = { placeIds: new Set(), websites: new Set(), slugs: new Set(), armCounts: new Map() };
   for (const row of rows) {
     if (row.placeId) existing.placeIds.add(row.placeId);
-    existing.websites.add(domainOf(row.website));
+    existing.websites.add(websiteKey(row.website));
     existing.slugs.add(row.slug);
     const counts: ArmCounts = existing.armCounts.get(row.niche) ?? [0, 0];
     if (row.arm) counts[PRICE_ARMS.indexOf(row.arm as 59 | 79)] += 1;
@@ -121,7 +121,7 @@ async function loadExisting(): Promise<Existing> {
 
 function remember(row: NewBusiness, existing: Existing) {
   if (row.placeId) existing.placeIds.add(row.placeId);
-  const website = domainOf(row.website ?? "");
+  const website = websiteKey(row.website ?? "");
   if (website) existing.websites.add(website);
 }
 
