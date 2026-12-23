@@ -37,7 +37,7 @@ after(async () => {
   globalThis.fetch = realFetch;
   await closeDatabase();
 });
-const { eq } = await import("drizzle-orm");
+const { and, eq, gt } = await import("drizzle-orm");
 const { db } = await import("../db/client");
 const { activity, businesses, messages, previewJobs } = await import("../db/schema");
 const { replyToLead } = await import("./reply");
@@ -178,6 +178,21 @@ test("a reply that failed Google's sender check is not the owner's answer", asyn
   await mail("out", OWNER, 30);
   await mail("in", OWNER, 20);
   await database.update(messages).set({ senderCheck: "unverified" }).where(eq(messages.businessId, lead.id));
+  await isRefused();
+});
+
+test("an unverified yes after the owner's earlier verified reply does not publish", async () => {
+  await mail("out", OWNER, 30);
+  await mail("in", OWNER, 20);
+  await mail("in", OWNER, 10);
+  await database.update(messages).set({ senderCheck: "unverified" }).where(and(eq(messages.businessId, lead.id), gt(messages.at, minutesAgo(15))));
+  await isRefused();
+});
+
+test("a stranger's yes after the owner's earlier reply does not publish", async () => {
+  await mail("out", OWNER, 30);
+  await mail("in", OWNER, 20);
+  await mail("in", "stranger@example.com", 10);
   await isRefused();
 });
 

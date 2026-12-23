@@ -148,7 +148,7 @@ export function senderCheck(authResults: string, from: string): SenderCheck {
   if (results.some((result) => result.startsWith("dmarc=pass"))) return "passed";
   if (results.some((result) => result.startsWith("dmarc=fail"))) return "unverified";
   const signers = [
-    ...passedDomains(results, "dkim", /header\.(?:i|d)=[^\s@]*@?([a-z0-9.-]+)/),
+    ...passedDomains(results, "dkim", /header\.(?:i|d)=(?:[^\s@]*@)?([a-z0-9.-]+)/),
     ...passedDomains(results, "spf", /smtp\.mailfrom=(?:[^\s@]*@)?([a-z0-9.-]+)/),
   ];
   return signers.some((signer) => isAligned(signer, domainOf(from))) ? "passed" : "unverified";

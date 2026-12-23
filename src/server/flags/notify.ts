@@ -61,17 +61,26 @@ function whoShort(flag: Flag): string {
   return NOT_WITH_CLAUDE.includes(claudeState(flag)) ? "press Hand to Claude" : "handed to Claude";
 }
 
+type WaitingBusiness = { id: string; businessName: string };
+
+/** A business whose card already says the client is waiting is listed once, under that card. */
+function withoutCarded(waiting: WaitingBusiness[], open: FlagRow[]): string[] {
+  const carded = new Set(open.filter(({ flag }) => flag.topic === "client-waiting").map(({ flag }) => flag.businessId));
+  return waiting.filter(({ id }) => !carded.has(id)).map(({ businessName }) => businessName);
+}
+
 function needsYouSection(open: FlagRow[], waiting: string[]): string[] {
   if (open.length === 0) return waiting.length ? [] : ["Nothing needs you today."];
   return ["Needs you", ...open.map((row) => `${line(row)} (${whoShort(row.flag)})`), reviewLink()];
 }
 
-/** The evening email's text, built from the review queue instead of written by a bot. */
 function waitingSection(waiting: string[]): string[] {
   return waiting.length ? ["Waiting for your answer", ...waiting.map((name) => `- ${name}`), `${env.siteUrl()}/admin/inbox`] : [];
 }
 
-export function digestEmail(open: FlagRow[], fyis: FlagRow[], waiting: string[], counts: string, now = new Date()) {
+/** The evening email's text, built from the review queue instead of written by a bot. */
+export function digestEmail(open: FlagRow[], fyis: FlagRow[], unanswered: WaitingBusiness[], counts: string, now = new Date()) {
+  const waiting = withoutCarded(unanswered, open);
   const date = now.toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" });
   const total = open.length + waiting.length;
   const needs = total === 0 ? "nothing needs you" : `${total} ${total === 1 ? "thing needs" : "things need"} you`;
@@ -80,7 +89,7 @@ export function digestEmail(open: FlagRow[], fyis: FlagRow[], waiting: string[],
 }
 
 /** Sends the evening email. The FYIs it mentions are closed, since that's all they needed. */
-export async function sendDigest(open: FlagRow[], fyis: FlagRow[], waiting: string[]) {
+export async function sendDigest(open: FlagRow[], fyis: FlagRow[], waiting: WaitingBusiness[]) {
   const { subject, body } = digestEmail(open, fyis, waiting, await todaysCounts());
   await emailFounders(subject, body);
   if (fyis.length) {

@@ -124,6 +124,10 @@ test("a link that didn't come from the admin is refused", async () => {
     "Sign in at evil-site.com/login.",
     "See www.evil.example",
     "Or evil-site.io",
+    "See evil-site.Com/login",
+    "Pay at buy-now.Shop/x?id=1",
+    "Or evil-site.Com today.",
+    "See great.It/login",
     "Go to https://defect.tech@evil.com/p",
     "https://google.com/search?q=acme",
     "https://defect.tech/welcome/someone-elses-code",
@@ -193,6 +197,13 @@ test("the same email goes once, also when two posts arrive together", async () =
   const results = await Promise.allSettled([answer(other, "Done."), answer(other, "Done.")]);
   assert.deepEqual(results.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
   assert.equal(sent.length, 2);
+});
+
+test("an email found only in Sent is not sent a second time", async () => {
+  const shop = await client({ website: "https://acme.example" });
+  await database.insert(messages).values({ businessId: shop.id, direction: "out", kind: "reply", sentBy: "gmail", fromAddress: "hello@defect.tech", toAddress: "owner@acme.example", subject: "Re: Hours", body: "Your menu (https://acme.example/menu) is updated.", at: new Date() });
+  await assert.rejects(answer(shop, "Your [menu](https://acme.example/menu) is updated."), { status: 409, message: "You already sent this." });
+  assert.equal(sent.length, 0);
 });
 
 test("a fourth email with no answer is refused and raises one card, and an auto-reply doesn't reset the count", async () => {

@@ -21,8 +21,8 @@ const FULL_LINK = /(?:https?:\/\/|www\.)[^\s<>"'`()[\]{}]+/giu;
 /** A domain written on its own, which mail apps turn into a link. The part around an @ is an address, not a link. */
 const BARE_LINK = /(?<![@\p{L}\p{N}_.-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}(?![\p{L}\p{N}@-]|\.[\p{L}\p{N}])(?:[/?#:][^\s<>"'`()[\]{}]*)?/gu;
 const TRAILING_PUNCTUATION = /[.,;:!?*]+$/;
-/** "great.It" is a sentence that lost its space, not a domain. */
-const CAPITALIZED = /^\p{Lu}\p{Ll}+$/u;
+/** Words that open a sentence and are also domain endings, so "great.It" is a sentence that lost its space. */
+const SENTENCE_STARTS = new Set(["Am", "As", "At", "Be", "Best", "By", "Call", "Do", "In", "Is", "It", "Me", "My", "New", "No", "Now", "One", "So", "To", "Us", "We"]);
 
 function linkFrom(text: string): Link | null {
   const trimmed = text.replace(TRAILING_PUNCTUATION, "");
@@ -31,9 +31,10 @@ function linkFrom(text: string): Link | null {
 }
 
 function isBareDomain(text: string): boolean {
-  const domain = text.split(/[/?#:]/)[0];
-  const ending = domain.slice(domain.lastIndexOf(".") + 1);
-  return !CAPITALIZED.test(ending) && Boolean(parse(domain.toLowerCase()).isIcann);
+  const trimmed = text.replace(TRAILING_PUNCTUATION, "");
+  const [domain] = trimmed.split(/[/?#:]/);
+  const lostSpace = domain === trimmed && SENTENCE_STARTS.has(domain.slice(domain.lastIndexOf(".") + 1));
+  return !lostSpace && Boolean(parse(domain.toLowerCase()).isIcann);
 }
 
 export function urlsIn(body: string): Link[] {

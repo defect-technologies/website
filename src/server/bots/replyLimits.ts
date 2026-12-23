@@ -1,6 +1,8 @@
 import "server-only";
-import { and, count, eq, gt, ne, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import { linksAsPlainText } from "@/lib/emailMarkup";
 import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
+import { SENT_FROM_GMAIL } from "@/lib/senders";
 import { isClient } from "@/lib/stages";
 import type { Bot } from "@/lib/bots";
 import { db } from "../db/client";
@@ -55,13 +57,16 @@ const lastDay = () => new Date(Date.now() - DAY_MS);
 
 const sentToLead = (key: BotKey, lead: Business) => and(eq(messages.businessId, lead.id), eq(messages.direction, "out"), eq(messages.sentBy, actorOf(key)));
 
-const comparable = (body: string) => body.replace(/\s+/g, " ").trim().toLowerCase();
+/** As the email reads once sent, which is how the Sent folder hands it back. */
+const comparable = (body: string) => linksAsPlainText(body).replace(/\s+/g, " ").trim().toLowerCase();
 
+/** Also looks at mail found in Sent: a send nobody confirmed is on record only there. */
 export async function checkDuplicate(key: BotKey, lead: Business, body: string) {
+  const byThisBotOrFromSent = inArray(messages.sentBy, [actorOf(key), SENT_FROM_GMAIL]);
   const recent = await (await db())
     .select({ body: messages.body })
     .from(messages)
-    .where(and(sentToLead(key, lead), gt(messages.at, lastDay())));
+    .where(and(eq(messages.businessId, lead.id), eq(messages.direction, "out"), byThisBotOrFromSent, gt(messages.at, lastDay())));
   if (recent.some((sent) => comparable(sent.body) === comparable(body))) throw new BotError(409, "You already sent this.");
 }
 

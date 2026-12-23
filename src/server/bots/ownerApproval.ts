@@ -51,12 +51,7 @@ async function ownerReplyAfter(lead: Business, changedAt: Date): Promise<Message
 
 const isFrom = (message: Message, address: string) => message.fromAddress.toLowerCase() === address && message.senderCheck !== "unverified";
 
-/**
- * Refuses unless the newest email a person sent about this business is the owner's and did not fail Google's sender
- * check. Mail stored before the check was recorded is accepted.
- */
-export async function requireOwnerMail(lead: Business): Promise<void> {
-  await syncMailIfStale(0);
+async function refuseUnlessOwnerWroteLast(lead: Business): Promise<void> {
   const rows = await (await db())
     .select()
     .from(messages)
@@ -68,8 +63,18 @@ export async function requireOwnerMail(lead: Business): Promise<void> {
 }
 
 /**
+ * Refuses unless the newest email a person sent about this business is the owner's and did not fail Google's sender
+ * check. Mail stored before the check was recorded is accepted.
+ */
+export async function requireOwnerMail(lead: Business): Promise<void> {
+  await syncMailIfStale(0);
+  await refuseUnlessOwnerWroteLast(lead);
+}
+
+/**
  * Refuses unless we emailed the owner after the newest change and they wrote back after that email. This shows they
- * saw something and answered; what they answered is the bot's to read. Returns that reply.
+ * saw something and answered; what they answered is the bot's to read. A later email that isn't verifiably the owner's
+ * refuses too, since it may be the answer the bot read. Returns the owner's reply.
  */
 export async function requireOwnerApproval(lead: Business, changedAt: Date): Promise<Message> {
   await syncMailIfStale(0);
@@ -80,5 +85,6 @@ export async function requireOwnerApproval(lead: Business, changedAt: Date): Pro
       "Not published. The owner hasn't answered since we sent them these changes. Send the link (POST /leads/<id>/review-link, or the previewLink for a design change) with POST /leads/<id>/reply, and publish after they write that it looks good. They can also press Publish on the review page.",
     );
   }
+  await refuseUnlessOwnerWroteLast(lead);
   return reply;
 }

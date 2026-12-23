@@ -9,6 +9,6 @@ import { pipeline } from "@/server/pipeline";
 export async function GET(request: Request) {
   if (!hasBearer(request, env.cronSecret())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const [open, fyis, { rows }] = await Promise.all([openFlags(), openFyis(), pipeline()]);
-  const waiting = rows.filter((row) => row.place.cause === "yours_to_answer").map((row) => row.business.businessName);
+  const waiting = rows.filter((row) => row.place.cause === "yours_to_answer").map((row) => row.business);
   return NextResponse.json(await sendDigest(open, fyis, waiting));
 }

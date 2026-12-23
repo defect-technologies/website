@@ -31,6 +31,11 @@ describe("senderCheck", () => {
     assert.equal(google("spf=pass (google.com: domain of owner@mail.acme.example designates 1.2.3.4 as permitted sender) smtp.mailfrom=owner@mail.acme.example"), "passed");
   });
 
+  it("reads the signing domain from header.d too", () => {
+    assert.equal(google("dkim=pass header.d=acme.example header.s=a"), "passed");
+    assert.equal(google("dkim=pass header.d=other.example header.s=a"), "unverified");
+  });
+
   it("is unverified on a DMARC failure or a signature for another domain", () => {
     assert.equal(google("dkim=pass header.i=@acme.example; dmarc=fail header.from=acme.example"), "unverified");
     assert.equal(google("dkim=pass header.i=@other.example; spf=pass smtp.mailfrom=bounce@other.example"), "unverified");
