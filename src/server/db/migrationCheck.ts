@@ -6,6 +6,9 @@ type Environment = Record<string, string | undefined>;
 
 const MIGRATE_COMMAND = "DATABASE_URL=... npm run db:migrate";
 const OVERRIDE = "In an emergency, SKIP_MIGRATION_CHECK=1 deploys without this check.";
+export const DATABASE_TIMEOUT_MS = 10_000;
+/** node-postgres gives its own timeouts no error code, so they are known by their message. */
+const TIMEOUT_MESSAGES = new Set(["timeout expired", "Query read timeout"]);
 
 /** The migrator's own rule: it applies every migration made after the newest one the database has recorded. */
 export function pendingMigrations(journal: MigrationJournal, lastApplied: number): string[] {
@@ -25,6 +28,14 @@ export function migrationCheckRequired(environment: Environment, forced: boolean
   return forced || environment.VERCEL_ENV === "production";
 }
 
+/** Safe for a public log: an error message can hold the database's address, so it is never repeated. */
+function failureReason(error: unknown): string {
+  const { code, message } = error as { code?: string; message?: string };
+  if (code) return code;
+  if (TIMEOUT_MESSAGES.has(message ?? "")) return `the database did not answer in ${DATABASE_TIMEOUT_MS / 1000} seconds`;
+  return "no error code";
+}
+
 /** Why this build must stop, or null when the database has every migration. The message never holds the address. */
 export async function migrationProblem(journal: MigrationJournal, readLastApplied: () => Promise<number>): Promise<string | null> {
   try {
@@ -32,7 +43,6 @@ export async function migrationProblem(journal: MigrationJournal, readLastApplie
     if (pending.length === 0) return null;
     return `The database is missing migrations. Run ${MIGRATE_COMMAND}, then deploy again: ${pending.join(", ")}. ${OVERRIDE}`;
   } catch (error) {
-    const code = (error as { code?: string }).code ?? "no error code";
-    return `The database's migrations could not be read (${code}). Check DATABASE_URL, then deploy again. ${OVERRIDE}`;
+    return `The database's migrations could not be read (${failureReason(error)}). Check DATABASE_URL, then deploy again. ${OVERRIDE}`;
   }
 }

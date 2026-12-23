@@ -42,6 +42,19 @@ test("a failed query stops the build without repeating the error text", async ()
   assert.doesNotMatch(problem!, /private/);
 });
 
+test("a failure with no error code says whether the database timed out, without the error text", async () => {
+  const problemFor = async (message: string) =>
+    (await migrationProblem(journal, async () => {
+      throw new Error(message);
+    }))!;
+  for (const timeout of ["timeout expired", "Query read timeout"]) {
+    assert.match(await problemFor(timeout), /could not be read \(the database did not answer in 10 seconds\)/);
+  }
+  const other = await problemFor("Connection to db.private.example terminated unexpectedly");
+  assert.match(other, /could not be read \(no error code\)/);
+  assert.doesNotMatch(other, /private/);
+});
+
 test("only a production build or --force checks, unless the override is set", () => {
   assert.equal(migrationCheckRequired({ VERCEL_ENV: "production" }, false), true);
   assert.equal(migrationCheckRequired({ VERCEL_ENV: "preview" }, false), false);

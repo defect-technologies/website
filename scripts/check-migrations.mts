@@ -5,15 +5,13 @@
  */
 import { readFile } from "node:fs/promises";
 import pg from "pg";
-import { lastAppliedMigration, migrationCheckRequired, migrationProblem, type MigrationJournal } from "../src/server/db/migrationCheck";
+import { DATABASE_TIMEOUT_MS, lastAppliedMigration, migrationCheckRequired, migrationProblem, type MigrationJournal } from "../src/server/db/migrationCheck";
 import { sslFor } from "../src/server/db/supabaseCa";
-
-const TIMEOUT_MS = 10_000;
 
 async function readLastApplied(): Promise<number> {
   const url = process.env.DATABASE_URL;
   if (!url) throw Object.assign(new Error("DATABASE_URL is not set."), { code: "DATABASE_URL is not set" });
-  const client = new pg.Client({ connectionString: url, ssl: sslFor(url), connectionTimeoutMillis: TIMEOUT_MS, query_timeout: TIMEOUT_MS });
+  const client = new pg.Client({ connectionString: url, ssl: sslFor(url), connectionTimeoutMillis: DATABASE_TIMEOUT_MS, query_timeout: DATABASE_TIMEOUT_MS });
   await client.connect();
   try {
     return await lastAppliedMigration(async (sql) => (await client.query(sql)).rows);
