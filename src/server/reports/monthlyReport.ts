@@ -9,6 +9,7 @@ import { settings } from "../db/schema";
 import { siteName } from "../editor/signInLinks";
 import { env } from "../env";
 import { analyticsBetween, type Period } from "../integrations/webAnalytics";
+import { SendOutcomeUnknown } from "../mail/gmail";
 import { deliver } from "../mail/outbox";
 import { withTeamSignatureHtml } from "../mail/teamSignature";
 import { STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
@@ -51,7 +52,7 @@ async function saveSent(key: string, slugs: Set<string>) {
 
 type Month = ReturnType<typeof lastTwoMonths>;
 
-type Outcome = "sent" | "unavailable" | "failed" | "stopped" | "not_live";
+type Outcome = "sent" | "unconfirmed" | "unavailable" | "failed" | "stopped" | "not_live";
 
 /** Whether the site was a client's live website for any part of the month. A yearly plan runs on after it is cancelled. */
 function wasLiveIn({ launchedAt, cancelledAt, planEndsAt }: SiteWithProject, { current }: Month): boolean {
@@ -97,7 +98,7 @@ async function reportOne(site: SiteWithProject, month: Month): Promise<Outcome> 
     await emailReport(site, month, data);
   } catch (error) {
     await noteFailed(site, (error as Error).message);
-    return "failed";
+    return error instanceof SendOutcomeUnknown ? "unconfirmed" : "failed";
   }
   return "sent";
 }
@@ -106,26 +107,35 @@ async function noteSent(site: SiteWithProject, month: Month) {
   await record("monthly report", "sent the monthly report", { businessId: site.businessId, detail: `${month.label} to ${site.ownerEmail}` }).catch((error) => console.error("[monthly report] log", error));
 }
 
-async function askAboutMissing(site: SiteWithProject, month: Month) {
-  if (!site.businessId) return;
-  await raiseFlag("runner", site.businessId, {
-    headline: `${site.businessName ?? site.slug} has no monthly report yet`,
-    needs: "fix",
-    ask: `Check the site's Web Analytics on Vercel and the studio inbox, then send the ${month.label} report.`,
-    options: [],
-    fixer: "either",
-    topic: "other",
-    urgent: false,
-    details: `The ${month.label} report was still unsent on day ${LAST_TRY_DAY}.`,
-  }).catch((error) => console.error("[monthly report] card", error));
+type Card = { headline: string; ask: string; details: string };
+
+async function askFounders(site: SiteWithProject, card: Card) {
+  await raiseFlag("runner", site.businessId, { ...card, needs: "fix", options: [], fixer: "either", topic: "other", urgent: false }).catch((error) => console.error("[monthly report] card", error));
 }
+
+const nameOf = (site: SiteWithProject) => site.businessName ?? site.slug;
+
+const missingCard = (site: SiteWithProject, month: Month): Card => ({
+  headline: `${nameOf(site)} has no monthly report yet`,
+  ask: `Check the site's Web Analytics on Vercel and the studio inbox, then send the ${month.label} report.`,
+  details: `The ${month.label} report was still unsent on day ${LAST_TRY_DAY}.`,
+});
+
+const unconfirmedCard = (site: SiteWithProject, month: Month): Card => ({
+  headline: `Did the monthly report to ${nameOf(site)} go out?`,
+  ask: `Look in Sent in Gmail for the ${month.label} report to ${site.ownerEmail}. If it is not there, send it by hand.`,
+  details: "Gmail did not confirm the send, so the report is not sent again by itself.",
+});
+
+/** An unconfirmed report may be in the owner's inbox already, so it counts as handled and is never sent again. */
+const isHandled = (outcome: Outcome) => outcome === "sent" || outcome === "unconfirmed";
 
 const isMissing = (outcome: Outcome) => outcome === "unavailable" || outcome === "failed";
 
 /**
  * Emails each live site's owner what last month brought: the taps on their buttons, visitors, the main source and
- * anything that needs a look. It runs on each of the first seven days until every report has gone, and each site is
- * emailed at most once a month.
+ * anything that needs a look. It runs on each of the first seven days until every report has gone. A send that Gmail
+ * did not confirm is left for a founder to check.
  */
 export async function sendMonthlyReports(now = new Date()): Promise<Record<string, Outcome>> {
   const month = lastTwoMonths(now);
@@ -135,11 +145,12 @@ export async function sendMonthlyReports(now = new Date()): Promise<Record<strin
     if (sent.has(site.slug)) continue;
     const outcome = await reportOne(site, month);
     outcomes[site.slug] = outcome;
-    if (isMissing(outcome) && now.getUTCDate() >= LAST_TRY_DAY) await askAboutMissing(site, month);
-    if (outcome !== "sent") continue;
+    if (isMissing(outcome) && now.getUTCDate() >= LAST_TRY_DAY) await askFounders(site, missingCard(site, month));
+    if (!isHandled(outcome)) continue;
     sent.add(site.slug);
     await saveSent(month.key, sent);
-    await noteSent(site, month);
+    if (outcome === "sent") await noteSent(site, month);
+    else await askFounders(site, unconfirmedCard(site, month));
   }
   return outcomes;
 }

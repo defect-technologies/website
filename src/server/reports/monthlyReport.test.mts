@@ -8,8 +8,15 @@ process.env.SITE_URL = "https://defect.tech";
 
 const delivered: string[] = [];
 let visitors = 3;
+let gmailAnswers = true;
+class SendOutcomeUnknown extends Error {}
+mock.module("../mail/gmail", { namedExports: { SendOutcomeUnknown } });
 mock.module("../onboarding/welcome", { namedExports: { STUDIO_NAME: "Defect Technologies", studioMailboxId: async () => null } });
-mock.module("../mail/outbox", { namedExports: { deliver: async (build: (from: null) => { to: string }) => void delivered.push(build(null).to) } });
+async function deliver(build: (from: null) => { to: string }) {
+  delivered.push(build(null).to);
+  if (!gmailAnswers) throw new SendOutcomeUnknown("Gmail did not answer. The email may have gone out.");
+}
+mock.module("../mail/outbox", { namedExports: { deliver } });
 mock.module("../portal/context", { namedExports: { analyticsProject: (site: { slug: string }) => site.slug } });
 const none = { now: 0, before: 0 };
 mock.module("../integrations/webAnalytics", {
@@ -40,6 +47,7 @@ const APRIL_1 = new Date("2031-04-01T16:00:00Z");
 beforeEach(async () => {
   delivered.length = 0;
   visitors = 3;
+  gmailAnswers = true;
   for (const table of [activity, flags, clientSites, businesses, settings]) await (await db()).delete(table);
 });
 
@@ -47,6 +55,17 @@ test("a quiet month still gets its report", async () => {
   await site("quiet");
   assert.deepEqual(await sendMonthlyReports(APRIL_1), { quiet: "sent" });
   assert.deepEqual(delivered, ["quiet@example.com"]);
+});
+
+test("a report Gmail did not confirm is handed over once and put in front of the founders", async () => {
+  await site("silent");
+  gmailAnswers = false;
+  assert.deepEqual(await sendMonthlyReports(APRIL_1), { silent: "unconfirmed" });
+  gmailAnswers = true;
+  assert.deepEqual(await sendMonthlyReports(new Date("2031-04-02T16:00:00Z")), {});
+  assert.deepEqual(delivered, ["silent@example.com"]);
+  const [card] = await (await db()).select().from(flags);
+  assert.equal(card.headline, "Did the monthly report to silent go out?");
 });
 
 test("all zeros are never emailed, are noted each day, and reach the founders on day 7", async () => {
