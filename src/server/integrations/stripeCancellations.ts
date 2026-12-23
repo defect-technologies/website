@@ -5,26 +5,34 @@ import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses } from "../db/schema";
 import { env } from "../env";
-import { flagCancellation, flagPastDueClients } from "../alerts/money";
+import { flagCancellation, flagPastDueClients, flagSecondPlan } from "../alerts/money";
 import { integration } from "./result";
-import { stripe } from "./stripe";
+import { allPages } from "./stripe";
 
-type ListedSubscription = SubscriptionCancelState & { id: string };
+type ListedSubscription = SubscriptionCancelState & { id: string; customer: string; created: number; metadata?: { lead_id?: string } };
 
-const PAGE_SIZE = 100;
 /** Stripe's statuses for a plan whose last charge failed. */
 const PAST_DUE = ["past_due", "unpaid"];
+const CHARGING = ["active", "trialing", ...PAST_DUE];
 
 async function everySubscription(): Promise<Map<string, ListedSubscription>> {
-  const found = new Map<string, ListedSubscription>();
-  let startingAfter = "";
-  for (;;) {
-    const cursor = startingAfter ? `&starting_after=${startingAfter}` : "";
-    const page = await stripe<{ data: ListedSubscription[]; has_more: boolean }>(`/subscriptions?status=all&limit=${PAGE_SIZE}${cursor}`);
-    for (const subscription of page.data) found.set(subscription.id, subscription);
-    const last = page.data.at(-1);
-    if (!page.has_more || !last) return found;
-    startingAfter = last.id;
+  const listed = await allPages<ListedSubscription>("/subscriptions?status=all&limit=100");
+  return new Map(listed.map((subscription) => [subscription.id, subscription]));
+}
+
+const isCharging = (subscription: ListedSubscription) => CHARGING.includes(subscription.status) && !subscription.cancel_at_period_end && !subscription.cancel_at;
+
+type PlanHolder = { id: string; businessName: string; slug: string; subscriptionId: string | null; stripeCustomerId: string | null };
+
+const plansOf = (client: PlanHolder, subscriptions: ListedSubscription[]) =>
+  subscriptions.filter((subscription) => subscription.metadata?.lead_id === client.id || (client.stripeCustomerId && subscription.customer === client.stripeCustomerId));
+
+async function flagSecondSubscriptions(clients: PlanHolder[], subscriptions: Map<string, ListedSubscription>) {
+  const listed = [...subscriptions.values()];
+  for (const client of clients) {
+    const stored = subscriptions.get(client.subscriptionId ?? "");
+    if (!stored || !isCharging(stored)) continue;
+    for (const extra of plansOf(client, listed).filter((subscription) => subscription.id !== stored.id && isCharging(subscription))) await flagSecondPlan(client, extra.id);
   }
 }
 
@@ -35,11 +43,12 @@ export function syncCancellations() {
   return integration({ STRIPE_API_KEY: env.stripeKey() }, async () => {
     const database = await db();
     const clients = await database
-      .select({ id: businesses.id, businessName: businesses.businessName, slug: businesses.slug, subscriptionId: businesses.stripeSubscriptionId, cancelledAt: businesses.cancelledAt })
+      .select({ id: businesses.id, businessName: businesses.businessName, slug: businesses.slug, subscriptionId: businesses.stripeSubscriptionId, stripeCustomerId: businesses.stripeCustomerId, cancelledAt: businesses.cancelledAt })
       .from(businesses)
       .where(isNotNull(businesses.stripeSubscriptionId));
     if (!clients.length) return { changed: 0 };
     const subscriptions = await everySubscription();
+    await flagSecondSubscriptions(clients, subscriptions);
     let changed = 0;
     for (const client of clients) {
       const subscription = subscriptions.get(client.subscriptionId ?? "");
