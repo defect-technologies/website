@@ -4,10 +4,11 @@ import type { BoardActions } from "./boardActions";
 import DecisionBar from "./DecisionBar";
 import WholePages from "./WholePages";
 import { BoardPicture, FirstScreens, Letter, OptionFacts, Reach } from "./parts";
+import { Card } from "../ui";
 
 function Choice({ option }: { option: BoardOption }) {
   return (
-    <label className="group bg-surface shadow-card has-[:checked]:ring-ink has-[:focus-visible]:outline-ink flex cursor-pointer flex-col gap-4 rounded-2xl p-3 transition-shadow duration-150 has-[:checked]:ring-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2">
+    <Card as="label" className="group has-[:checked]:ring-ink has-[:focus-visible]:outline-ink flex cursor-pointer flex-col gap-4 p-3 transition-shadow duration-150 has-[:checked]:ring-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2">
       <input type="radio" name="letter" value={option.letter} required className="sr-only" aria-label={`Option ${option.letter.toUpperCase()}: ${option.name}`} />
       <FirstScreens option={option} />
       <span className="flex flex-col gap-3 px-2 pb-2">
@@ -21,22 +22,22 @@ function Choice({ option }: { option: BoardOption }) {
         <span className="text-ink-soft text-pretty">{option.idea}</span>
         <OptionFacts option={option} />
       </span>
-    </label>
+    </Card>
   );
 }
 
 /** One option's whole board, opened one at a time: the first screens above are for comparing, this is for reading. */
 function FullBoard({ option, open }: { option: BoardOption; open: boolean }) {
   return (
-    <details name="full-board" open={open} className="group/board bg-surface shadow-card rounded-2xl">
+    <Card as="details" name="full-board" open={open} className="group/board">
       <summary className="hover:bg-paper-shade/50 flex cursor-pointer list-none items-center gap-3 rounded-2xl px-5 py-4 font-medium [&::-webkit-details-marker]:hidden">
         <CaretRight size={16} weight="bold" className="ease-knife transition-transform duration-150 group-open/board:rotate-90" aria-hidden="true" />
         The whole board of {option.letter.toUpperCase()}, {option.name}
       </summary>
       <div className="px-3 pb-3">
-        <BoardPicture src={option.pictures.board} alt={`The board of option ${option.letter.toUpperCase()}: its first screen, colours, type, buttons, photos, logo and motif`} className="rounded-lg" />
+        <BoardPicture src={option.pictures.board} alt={`The board of option ${option.letter.toUpperCase()}: its first screen, colours, type, buttons, photos, logo and motif`} className="rounded-picture" />
       </div>
-    </details>
+    </Card>
   );
 }
 

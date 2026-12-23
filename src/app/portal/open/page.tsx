@@ -19,7 +19,7 @@ export default async function OpenPortalLinkPage({ searchParams }: { searchParam
         {good ? (
           <form action={openLinkAction} className="flex w-full flex-col gap-4">
             <input type="hidden" name="code" value={code} />
-            <h1 className="text-2xl font-semibold text-balance">Sign in to your portal</h1>
+            <h1 className="heading-card">Sign in to your portal</h1>
             <SubmitButton variant="solid" icon={<ArrowRight size={20} weight="bold" aria-hidden="true" />}>
               Continue
             </SubmitButton>
@@ -27,7 +27,7 @@ export default async function OpenPortalLinkPage({ searchParams }: { searchParam
         ) : (
           <div className="flex w-full flex-col items-center gap-4">
             <LinkBreak size={32} className="text-ink" aria-hidden="true" />
-            <h1 className="text-2xl font-semibold text-balance">Ask for a new link</h1>
+            <h1 className="heading-card">Ask for a new link</h1>
             <p className="text-ink-soft text-pretty">This link has been used or has expired. Each one works once, within 15 minutes.</p>
             <ButtonLink href="/portal/sign-in">Sign in</ButtonLink>
           </div>

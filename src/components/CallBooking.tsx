@@ -61,7 +61,7 @@ function Confirmation({ title, children }: { title: string; children: ReactNode 
   return (
     <Card className="flex max-w-2xl flex-col items-start gap-4 p-6 sm:p-8" role="status">
       <CheckCircle size={40} weight="fill" className="text-good" aria-hidden="true" />
-      <h2 className="font-display text-4xl leading-none font-black">{title}</h2>
+      <h2 className="heading-page">{title}</h2>
       <p className="text-ink-soft text-lg text-pretty">{children}</p>
     </Card>
   );

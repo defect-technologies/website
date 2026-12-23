@@ -21,6 +21,7 @@ import RunnerHold from "../RunnerHold";
 import CriticSettings from "../setup/CriticSettings";
 import Ratings from "./Ratings";
 import { SettingNumber, SettingSwitch, SettingText } from "./SettingControls";
+import { Card } from "../ui";
 
 const STATE_TONE = { quiet: "text-ink-soft", warn: "text-warn", bad: "text-bad" };
 
@@ -30,16 +31,16 @@ const STATE_TONE = { quiet: "text-ink-soft", warn: "text-warn", bad: "text-bad" 
  */
 function Block({ step, worker, children }: { step: LadderStep; worker: Worker; children?: ReactNode }) {
   return (
-    <section id={stepSlug(step)} aria-labelledby={`${stepSlug(step)}-name`} className="bg-surface shadow-card target:ring-ink/40 scroll-mt-6 rounded-2xl p-5 target:ring-2">
+    <Card as="section" id={stepSlug(step)} aria-labelledby={`${stepSlug(step)}-name`} className="target:ring-ink/40 scroll-mt-6 p-5 target:ring-2">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pb-1">
-        <h2 id={`${stepSlug(step)}-name`} className="flex items-baseline gap-2 text-lg font-semibold">
+        <h2 id={`${stepSlug(step)}-name`} className="heading-section flex items-baseline gap-2">
           {STEP_LABEL[step]}
           <span className="text-ink-faint text-base font-normal">{worker.name}</span>
         </h2>
         <p className={`text-sm ${STATE_TONE[worker.tone]}`}>{worker.state}</p>
       </header>
       {children && <div className="divide-ink/8 divide-y">{children}</div>}
-    </section>
+    </Card>
   );
 }
 

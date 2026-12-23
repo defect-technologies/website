@@ -3,7 +3,7 @@ import { previewWithoutBanner } from "@/lib/previewAddress";
 /** The owner's actual new site, live and scrollable, in a browser window addressed to their own domain. */
 export default function SitePreviewFrame({ previewUrl, businessName, domain }: { previewUrl: string; businessName: string; domain: string }) {
   return (
-    <figure>
+    <figure className="min-w-0">
       <div className="bg-surface shadow-lifted overflow-hidden rounded-2xl">
         <div className="bg-paper-shade flex h-9 items-center gap-3 px-3">
           <span className="flex gap-1.5" aria-hidden="true">

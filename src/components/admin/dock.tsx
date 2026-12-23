@@ -160,7 +160,7 @@ export function DockTypeField({ id, label, text, onChange, onKeep, keepLabel, ch
             keep();
           }}
           placeholder="What should change?"
-          className="bg-surface border-ink/15 placeholder:text-ink-faint focus-visible:border-ink min-w-0 flex-1 resize-none rounded-lg border px-3 py-2 text-base focus-visible:outline-none"
+          className="bg-surface border-ink/15 placeholder:text-ink-faint focus-visible:border-ink min-w-0 flex-1 resize-none rounded-control border px-3 py-2 text-base focus-visible:outline-none"
         />
         <button type="button" onClick={keep} disabled={!text.trim()} className="bg-ink text-paper grid size-11 shrink-0 place-items-center rounded-control disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
           <Plus size={18} weight="bold" aria-hidden="true" />

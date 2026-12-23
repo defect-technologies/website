@@ -7,6 +7,7 @@ import KnifeStroke from "../KnifeStroke";
 import Segmented, { type Segment } from "../Segmented";
 import type { AsksState } from "./useReviewAsks";
 import type { AskAnswer, AskFlow } from "./useAskFlow";
+import { Button } from "../../Button";
 
 const TOPIC_ICON: Record<AskTopic, Icon> = {
   "first-screen": AppWindow,
@@ -36,8 +37,6 @@ function Progress({ state, flow }: { state: AsksState; flow: AskFlow }) {
     </ol>
   );
 }
-
-const CHOICE = "inline-flex min-h-10 items-center gap-1.5 rounded-control px-3.5 text-sm font-medium transition-[background-color,scale] duration-150 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 
 function Writing() {
   return (
@@ -93,14 +92,14 @@ function RepairViews({ repair, controls }: { repair: AskRepair; controls: Repair
 function RepairChoices({ onAnswer }: { onAnswer: (fixed: boolean) => void }) {
   return (
     <>
-      <button type="button" onClick={() => onAnswer(true)} className={`${CHOICE} bg-ink text-paper hover:bg-ink/85`}>
+      <Button onClick={() => onAnswer(true)} variant="solid" size="chip">
         <Check size={16} weight="bold" aria-hidden="true" />
         Fixed
-      </button>
-      <button type="button" onClick={() => onAnswer(false)} className={`${CHOICE} bg-paper-shade text-ink hover:bg-paper-shade/70`}>
+      </Button>
+      <Button onClick={() => onAnswer(false)} size="chip">
         <X size={16} weight="bold" aria-hidden="true" />
         Still wrong
-      </button>
+      </Button>
     </>
   );
 }
@@ -108,14 +107,14 @@ function RepairChoices({ onAnswer }: { onAnswer: (fixed: boolean) => void }) {
 function QuestionChoices({ flow }: { flow: AskFlow }) {
   return (
     <>
-      <button type="button" onClick={flow.good} className={`${CHOICE} bg-paper-shade text-ink hover:bg-paper-shade/70`}>
+      <Button onClick={flow.good} size="chip">
         <Check size={16} weight="bold" aria-hidden="true" />
         Good
-      </button>
-      <button type="button" onClick={flow.skip} className={`${CHOICE} text-ink-soft hover:bg-paper-shade`}>
+      </Button>
+      <Button onClick={flow.skip} variant="ghost" size="chip">
         <SkipForward size={16} aria-hidden="true" />
         Skip
-      </button>
+      </Button>
     </>
   );
 }
@@ -123,14 +122,14 @@ function QuestionChoices({ flow }: { flow: AskFlow }) {
 function ProposalChoices({ onAnswer }: { onAnswer: (accepted: boolean) => void }) {
   return (
     <>
-      <button type="button" onClick={() => onAnswer(true)} className={`${CHOICE} bg-ink text-paper hover:bg-ink/85`}>
+      <Button onClick={() => onAnswer(true)} variant="solid" size="chip">
         <Check size={16} weight="bold" aria-hidden="true" />
         Yes
-      </button>
-      <button type="button" onClick={() => onAnswer(false)} className={`${CHOICE} bg-paper-shade text-ink hover:bg-paper-shade/70`}>
+      </Button>
+      <Button onClick={() => onAnswer(false)} size="chip">
         <X size={16} weight="bold" aria-hidden="true" />
         No
-      </button>
+      </Button>
     </>
   );
 }

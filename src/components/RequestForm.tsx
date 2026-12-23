@@ -38,7 +38,7 @@ function Sent({ email, onSendAgain }: { email: string; onSendAgain: () => void }
   return (
     <Card className="flex flex-col items-start gap-4 p-6 sm:p-8" role="status">
       <CheckCircle size={40} weight="fill" className="text-good" aria-hidden="true" />
-      <h2 className="font-display text-4xl leading-none font-black">Got it</h2>
+      <h2 className="heading-page">Got it</h2>
       <p className="text-ink-soft text-lg text-pretty">
         We&apos;ll build your new website. Then we&apos;ll email the link to <span className="text-ink font-medium wrap-break-word">{email}</span>.
       </p>

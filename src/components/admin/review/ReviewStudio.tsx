@@ -36,6 +36,7 @@ import DesignSwitch, { ADDRESS_LINK, DesignAddress, PhoneDesignBar } from "./Des
 import { type StagePicture } from "./PreviewStage";
 import { type DesignView, type StudioDesign, useDesignView } from "./useDesignView";
 import { reviewHref, type StudioActions, type StudioPaths, StudioProvider, useStudio } from "./StudioContext";
+import { Card } from "../ui";
 
 export type StudioItem = { id: string; businessName: string; website: string; previewUrl: string; held: boolean; design: StudioDesign | null };
 
@@ -311,9 +312,10 @@ function Studio({ item, ...queue }: Props) {
           </div>
           <PreviewStage frame={frame} previewUrl={item.previewUrl} businessName={item.businessName} device={device} pointing={pointing} onLoad={bridge.greet} picture={designView.picture ?? repair.picture} />
         </section>
-        <aside
+        <Card
+          as="aside"
           aria-label="Notes"
-          className={`bg-surface shadow-card flex min-h-0 flex-col overflow-hidden rounded-2xl ${notesOpen ? "max-lg:fixed max-lg:inset-x-3 max-lg:top-[calc(env(safe-area-inset-top)+4.5rem)] max-lg:bottom-3 max-lg:z-40 max-lg:shadow-lifted" : "max-lg:hidden"}`}
+          className={`flex min-h-0 flex-col overflow-hidden ${notesOpen ? "max-lg:fixed max-lg:inset-x-3 max-lg:top-[calc(env(safe-area-inset-top)+4.5rem)] max-lg:bottom-3 max-lg:z-40 max-lg:shadow-lifted" : "max-lg:hidden"}`}
         >
           {askCard("border-ink/8 hidden border-b p-4 lg:flex")}
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -328,7 +330,7 @@ function Studio({ item, ...queue }: Props) {
               {result?.message ?? ""}
             </p>
           </div>
-        </aside>
+        </Card>
       </div>
       <PhoneDock
         pointing={pointing}

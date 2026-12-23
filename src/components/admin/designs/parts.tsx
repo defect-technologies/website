@@ -61,9 +61,9 @@ export function FirstScreens({ option }: { option: BoardOption }) {
   const name = `option ${option.letter.toUpperCase()}, ${option.name}`;
   return (
     <span className="relative block pb-6">
-      <BoardPicture src={option.pictures.desktop} alt={`The first screen of ${name}, on a desktop`} className="aspect-[16/10] rounded-lg object-cover object-top" />
-      <span className="shadow-lifted absolute right-3 bottom-0 block w-[22%] rounded-lg">
-        <BoardPicture src={option.pictures.phone} alt={`The first screen of ${name}, on a phone`} className="aspect-[390/844] rounded-lg object-cover object-top" />
+      <BoardPicture src={option.pictures.desktop} alt={`The first screen of ${name}, on a desktop`} className="aspect-[16/10] rounded-picture object-cover object-top" />
+      <span className="shadow-lifted absolute right-3 bottom-0 block w-[22%] rounded-picture">
+        <BoardPicture src={option.pictures.phone} alt={`The first screen of ${name}, on a phone`} className="aspect-[390/844] rounded-picture object-cover object-top" />
       </span>
     </span>
   );

@@ -125,7 +125,7 @@ export default function SearchBox({ autoFocus = false }: { autoFocus?: boolean }
           onBlur={() => window.setTimeout(() => document.activeElement !== input.current && setQuery(""), 150)}
           className="placeholder:text-ink-faint min-w-0 flex-1 bg-transparent text-base outline-none"
         />
-        <kbd className="text-ink-faint border-ink/15 hidden rounded border px-1.5 text-xs lg:inline">/</kbd>
+        <kbd className="text-ink-faint bg-paper-shade rounded-control hidden px-1.5 text-xs lg:inline">/</kbd>
       </label>
       {open && (
         <ul id={listId} role="listbox" aria-label="Results" className={`${PANEL} max-h-96 overflow-auto`}>
@@ -138,7 +138,7 @@ export default function SearchBox({ autoFocus = false }: { autoFocus?: boolean }
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => go(hit)}
               onMouseEnter={() => setActive(index)}
-              className={`flex cursor-pointer flex-col gap-0.5 rounded-lg px-3 py-2 text-sm ${index === active ? "bg-paper-shade" : ""}`}
+              className={`flex cursor-pointer flex-col gap-0.5 rounded-control px-3 py-2 text-sm ${index === active ? "bg-paper-shade" : ""}`}
             >
               <span className="flex items-center justify-between gap-3">
                 <span className="truncate font-semibold">{hit.name}</span>

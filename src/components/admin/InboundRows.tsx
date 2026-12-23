@@ -70,7 +70,7 @@ export function PastRow({ request }: { request: InboundRequest }) {
   return (
     <li className="border-ink/8 border-b pb-3 text-sm last:border-b-0 last:pb-0">
       <details>
-        <summary className="focus-visible:outline-ink grid min-h-11 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-md focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
+        <summary className="focus-visible:outline-ink grid min-h-11 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-control focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
             <span className="min-w-0 truncate font-medium">{sender(request)}</span>
             <span className="text-ink-soft">

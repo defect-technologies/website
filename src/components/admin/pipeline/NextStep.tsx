@@ -21,6 +21,7 @@ import SubmitButton from "../SubmitButton";
 import { StatusMark, When } from "../ui";
 import SendNow from "./SendNow";
 import AdminLink from "@/components/admin/shell/AdminLink";
+import { Card } from "../ui";
 
 /** Everything a card may need about the open business, read once by the panel. */
 export type StepContext = {
@@ -40,14 +41,14 @@ type CardParts = { say: string; sub?: ReactNode; actions?: ReactNode; body?: Rea
 
 function Shell({ stuck, say, sub, actions, body, more, moreTitle = "More actions" }: CardParts & { stuck: boolean }) {
   return (
-    <section className="bg-surface shadow-card flex flex-col gap-3 rounded-2xl p-5">
+    <Card as="section" className="flex flex-col gap-3 p-5">
       {stuck && <StatusMark icon={WarningCircle} tone="bad" label="Stuck" detail="Nothing moves this business until a founder acts." />}
       <h4 className="text-2xl leading-tight font-semibold text-balance">{say}</h4>
       {sub && <div className="text-ink-soft max-w-prose text-pretty">{sub}</div>}
       {body}
       {actions && <div className="flex flex-wrap items-center gap-2 pt-1">{actions}</div>}
       {more && <Fold title={moreTitle}>{more}</Fold>}
-    </section>
+    </Card>
   );
 }
 

@@ -15,7 +15,7 @@ type Props = {
 };
 
 const BASE =
-  "w-full min-w-0 rounded-md bg-transparent px-2 py-1.5 text-sm text-ink outline-none transition-[background-color,box-shadow] duration-150 hover:bg-paper-shade/70 focus:bg-surface focus:ring-2 focus:ring-ink/25 aria-invalid:ring-2 aria-invalid:ring-bad/60 disabled:opacity-60";
+  "w-full min-w-0 rounded-control bg-transparent px-2 py-1.5 text-sm text-ink outline-none transition-[background-color,box-shadow] duration-150 hover:bg-paper-shade/70 focus:bg-surface focus:ring-2 focus:ring-ink/25 aria-invalid:ring-2 aria-invalid:ring-bad/60 disabled:opacity-60";
 
 /** A spreadsheet cell: looks like text, edits in place, saves on Enter or leaving the cell, and Esc puts it back. */
 export default function SheetCell({ label, value, save, type = "text", options, max }: Props) {

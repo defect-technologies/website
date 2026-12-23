@@ -1,5 +1,6 @@
 import type { BoardOption } from "@/lib/boards";
 import { BoardPicture, FirstScreens, Letter, OptionFacts, Reach, reachLabel } from "../designs/parts";
+import { Card } from "../ui";
 
 /** The option's whole home page, or its board of colours, type and photos when it was drawn before whole pages. */
 function WholePage({ option }: { option: BoardOption }) {
@@ -14,8 +15,8 @@ function WholePage({ option }: { option: BoardOption }) {
         <span className="hidden group-open/page:inline">Hide its {what}</span>
       </summary>
       <div className="px-3 pb-3">
-        <BoardPicture src={narrow} alt={`The ${what} of ${name}`} className="rounded-lg lg:hidden" />
-        <BoardPicture src={wide} alt={`The ${what} of ${name}`} className="rounded-lg max-lg:hidden" />
+        <BoardPicture src={narrow} alt={`The ${what} of ${name}`} className="rounded-picture lg:hidden" />
+        <BoardPicture src={wide} alt={`The ${what} of ${name}`} className="rounded-picture max-lg:hidden" />
       </div>
     </details>
   );
@@ -24,7 +25,7 @@ function WholePage({ option }: { option: BoardOption }) {
 /** One of the three designs, picked by tapping it. Its whole page opens below it for a closer look. */
 export default function DesignOption({ option, selected, onSelect }: { option: BoardOption; selected: boolean; onSelect: () => void }) {
   return (
-    <div className={`bg-surface shadow-card flex flex-col rounded-2xl transition-shadow duration-150 ${selected ? "ring-ink ring-2" : ""}`}>
+    <Card className={`flex flex-col transition-shadow duration-150 ${selected ? "ring-ink ring-2" : ""}`}>
       <label className="group has-[:focus-visible]:outline-ink flex cursor-pointer flex-col gap-4 rounded-2xl p-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2">
         <input type="radio" name="letter" value={option.letter} checked={selected} onChange={onSelect} className="sr-only" aria-label={`Option ${option.letter.toUpperCase()}, ${option.name}`} />
         <FirstScreens option={option} />
@@ -42,6 +43,6 @@ export default function DesignOption({ option, selected, onSelect }: { option: B
         </span>
       </label>
       <WholePage option={option} />
-    </div>
+    </Card>
   );
 }

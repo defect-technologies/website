@@ -41,7 +41,7 @@ function pagerFor(lane: Lane, at: number, of: number): PagerLinks {
 function BusinessLink({ id }: { id: string | null }) {
   if (!id) return null;
   return (
-    <AdminLink href={businessPath(id)} className="text-ink-soft hover:text-ink focus-visible:outline-ink inline-flex min-h-11 w-fit items-center gap-1.5 rounded-md text-sm font-medium focus-visible:outline-2">
+    <AdminLink href={businessPath(id)} className="text-ink-soft hover:text-ink focus-visible:outline-ink inline-flex min-h-11 w-fit items-center gap-1.5 rounded-control text-sm font-medium focus-visible:outline-2">
       Open the business in Pipeline
       <ArrowRight size={14} weight="bold" aria-hidden="true" />
     </AdminLink>
@@ -145,7 +145,7 @@ export default async function LanePage({ params, searchParams }: Props) {
       <PassedRow id={passed} />
       {setupProblems.length > 0 && <SetupRow />}
       {/* The cards for an email, a rating and a month name their own subject; a build and a question do not. */}
-      {NAMED_BY_PAGE.includes(item.kind) ? <h1 className="font-display text-4xl leading-none font-black break-words sm:text-5xl">{item.title}</h1> : <h1 className="sr-only">{item.title}</h1>}
+      {NAMED_BY_PAGE.includes(item.kind) ? <h1 className="heading-page break-words">{item.title}</h1> : <h1 className="sr-only">{item.title}</h1>}
       {/* The key gives each item its own card state: a card that shows "Sent" must not carry it to the next business. */}
       <div key={item.id} className="flex flex-col gap-4">
         <Item item={item} email={{ setupProblems, lane: later }} />

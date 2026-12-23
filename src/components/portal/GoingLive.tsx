@@ -73,7 +73,7 @@ function LiveStep({ going }: { going: GoingLive }) {
 export default function GoingLiveSteps({ going, slug, name, connect = null }: { going: GoingLive; slug: string; name: string; connect?: ConnectResult | null }) {
   return (
     <Card className="flex flex-col gap-6 p-6 sm:p-8">
-      <h2 className="text-2xl font-semibold">Getting your website live</h2>
+      <h2 className="heading-card">Getting your website live</h2>
       <ol className="flex flex-col gap-7">
         <Step number={1} title="Tell us what to change" state={going.steps.changes}>
           <ChangesStep going={going} slug={slug} name={name} />

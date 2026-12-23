@@ -85,7 +85,7 @@ export default async function Money({ signedIn }: { signedIn: string }) {
       <AddExpenseForm founders={[...FOUNDERS]} signedIn={signedIn} today={today} />
       {current && (
         <section aria-labelledby="money-this-month" className="flex flex-col gap-3">
-          <h2 id="money-this-month" className="text-lg font-semibold tabular-nums">
+          <h2 id="money-this-month" className="heading-section tabular-nums">
             {monthTitle(current)}
           </h2>
           <Month balance={current} expenses={inMonth(current)} frequencies={frequencies} today={today} />

@@ -8,6 +8,7 @@ import { FREQUENCIES, FREQUENCY_LABEL } from "@/lib/recurrence";
 import SubmitButton from "./SubmitButton";
 import { controlClass, TextField } from "./fields";
 import { Card, Problems } from "./ui";
+import { SEGMENT, SEGMENT_RADIO, SEGMENT_TRACK } from "./segment";
 
 export type FounderOption = { email: string; name: string };
 type Option = { value: string; label: string };
@@ -19,11 +20,11 @@ function Segmented({ legend, name, options, selected }: { legend: string; name: 
   return (
     <fieldset className="flex flex-col">
       <legend className="mb-1.5 text-sm font-medium">{legend}</legend>
-      <div className="bg-paper-shade flex rounded-control p-1">
+      <div className={SEGMENT_TRACK}>
         {options.map((option) => (
           <label
             key={option.value}
-            className="text-ink-soft has-checked:bg-surface has-checked:text-ink has-checked:shadow-card has-focus-visible:outline-ink flex min-h-9 flex-1 cursor-pointer items-center justify-center rounded-control-inset px-4 text-sm font-medium whitespace-nowrap transition-colors duration-150 has-focus-visible:outline-2"
+            className={`${SEGMENT} ${SEGMENT_RADIO} flex min-h-9 flex-1 cursor-pointer justify-center px-4`}
           >
             <input type="radio" name={name} value={option.value} defaultChecked={option.value === selected} required className="sr-only" />
             {option.label}

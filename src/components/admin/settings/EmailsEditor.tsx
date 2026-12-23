@@ -86,7 +86,7 @@ function Body({ id, value, onChange }: { id: string; value: string; onChange: (n
             onClick={() => insert(name)}
             aria-label={`Insert {${name}}: ${PLACEHOLDERS[name]}`}
             title={PLACEHOLDERS[name]}
-            className="bg-paper-shade hover:bg-ink/10 focus-visible:outline-ink min-h-8 rounded-md px-2 font-mono text-sm focus-visible:outline-2"
+            className="bg-paper-shade hover:bg-ink/10 focus-visible:outline-ink min-h-8 rounded-control px-2 font-mono text-sm focus-visible:outline-2"
           >
             {`{${name}}`}
           </button>

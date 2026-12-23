@@ -129,7 +129,7 @@ export default async function BuildsPage({ searchParams }: { searchParams: Promi
   const [status, day, history] = await Promise.all([runnerStatus(), runnerDay(), buildHistory(pageFrom(page), hiddenOutcomes(hide))]);
 
   return (
-    <>
+    <div data-wide className="flex flex-col gap-6">
       <PathBar always crumbs={[{ label: "Pipeline", href: pipelinePath() }, { label: "Build", href: pipelinePath("build") }]} />
       <PageHeader title="Builds">
         <span className="text-ink-soft text-sm tabular-nums" title={`A build usually takes ${minutesText(status.minutes)}.`}>
@@ -142,6 +142,6 @@ export default async function BuildsPage({ searchParams }: { searchParams: Promi
       <Queue jobs={status.queue} now={status.now} />
       <Abandoned jobs={status.abandoned} />
       <BuildHistory history={history} now={status.now} />
-    </>
+    </div>
   );
 }

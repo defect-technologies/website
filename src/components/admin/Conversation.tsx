@@ -54,7 +54,7 @@ export default function Conversation({ business, thread, mailboxes, heading = tr
       <header className="flex flex-wrap items-center justify-between gap-3">
         {heading && (
           <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-2xl font-semibold">
+            <h2 className="heading-card">
               <Link href={`/admin/business/${business.id}`} className="hover:underline focus-visible:outline-2 focus-visible:outline-ink">
                 {business.businessName}
               </Link>

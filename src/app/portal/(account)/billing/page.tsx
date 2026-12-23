@@ -93,7 +93,7 @@ function ManageBilling({ slug, ended }: { slug: string; ended: boolean }) {
 function BillingForEditor({ context }: { context: PortalContext }) {
   return (
     <PortalShell context={context} path="/portal/billing">
-      <h1 className="text-3xl font-semibold sm:text-4xl">Billing</h1>
+      <h1 className="heading-page">Billing</h1>
       <Card className="max-w-2xl p-6 sm:p-8">
         <p className="text-ink-soft text-pretty">
           {context.site.ownerEmail} owns {siteName(context.site.businessName, context.site.url)} and looks after its plan.
@@ -115,7 +115,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
 
   return (
     <PortalShell context={context} path="/portal/billing">
-      <h1 className="text-3xl font-semibold sm:text-4xl">Billing</h1>
+      <h1 className="heading-page">Billing</h1>
       {problem && <Notice tone="bad">{problem}</Notice>}
       <Card className="flex max-w-2xl flex-col gap-6 p-6 sm:p-8">
         <PlanSummary plan={current} site={site} />

@@ -29,7 +29,7 @@ export function CheckoutLoading() {
       {[0, 1, 2].map((row) => (
         <div key={row} className="flex flex-col gap-2" aria-hidden="true">
           <span className="bg-paper-shade h-4 w-32 rounded-sm" />
-          <span className="bg-paper-shade h-11 rounded-lg" />
+          <span className="bg-paper-shade h-11 rounded-control" />
         </div>
       ))}
     </Card>

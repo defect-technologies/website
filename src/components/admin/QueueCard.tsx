@@ -53,7 +53,7 @@ function ProblemEditor({ value, onChange, onDone }: { value: string; onChange: (
       onFocus={(event) => event.target.select()}
       onBlur={onDone}
       onKeyDown={(event) => event.key === "Enter" && onDone()}
-      className="bg-surface border-ink/30 my-0.5 w-full rounded-md border px-2 py-1 focus-visible:outline-2 focus-visible:outline-ink/20"
+      className="bg-surface border-ink/30 my-0.5 w-full rounded-control border px-2 py-1 focus-visible:outline-2 focus-visible:outline-ink/20"
     />
   );
 }
@@ -68,7 +68,7 @@ function ProblemMark({ text, onEdit }: { text: string; onEdit: () => void }) {
         onClick={onEdit}
         aria-label="Edit the problem line"
         title="Edit the problem line"
-        className="text-ink-faint hover:bg-paper-shade hover:text-ink mx-0.5 inline-grid size-7 place-items-center rounded-md align-middle focus-visible:outline-2 focus-visible:outline-ink"
+        className="text-ink-faint hover:bg-paper-shade hover:text-ink mx-0.5 inline-grid size-7 place-items-center rounded-control align-middle focus-visible:outline-2 focus-visible:outline-ink"
       >
         <PencilSimple size={16} aria-hidden="true" />
       </button>

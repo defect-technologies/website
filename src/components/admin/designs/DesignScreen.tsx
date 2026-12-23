@@ -42,11 +42,11 @@ function ScreenHeader({ title, website, claimedBy, close, pager }: HeaderProps) 
 async function DecidedScreen({ board, missed, header }: { board: BoardWithLead; missed: boolean; header: ReactNode }) {
   const decider = (await deciders())(board.chosenBy ?? "").name;
   return (
-    <>
+    <div data-wide className="contents">
       {header}
       {missed && <MissedNotice by={decider} />}
       <Decided board={board} by={decider} />
-    </>
+    </div>
   );
 }
 
@@ -68,7 +68,7 @@ export default async function DesignScreen({ board, actions, close, pager = null
   const inspo = (heading: "h2" | "h3") => <InspoPhotos leadId={board.businessId} photos={photos.map(({ id, url, note }) => ({ id, url, note }))} heading={heading} />;
   // A phone gets the chooser made for a thumb; a wide screen gets the three options side by side.
   return (
-    <>
+    <div data-wide className="contents">
       <PhoneChooser
         key={board.id}
         boardId={board.id}
@@ -88,6 +88,6 @@ export default async function DesignScreen({ board, actions, close, pager = null
         <BoardChooser boardId={board.id} options={board.options} actions={actions} />
         {inspo("h2")}
       </div>
-    </>
+    </div>
   );
 }

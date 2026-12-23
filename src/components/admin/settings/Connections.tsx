@@ -13,6 +13,7 @@ import HealthChecks from "../setup/HealthChecks";
 import Inboxes, { MAILBOX_NOTICE } from "../setup/Inboxes";
 import { ConfirmForm } from "../ConfirmSubmit";
 import { Notice, StatusMark, When } from "../ui";
+import { Card } from "../ui";
 
 const SPEC_BOTS = BOTS.filter((bot) => bot !== "runner");
 
@@ -80,8 +81,8 @@ export default async function Connections({ mailbox }: { mailbox?: string }) {
     <div className="flex max-w-3xl flex-col gap-6">
       {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
       <Inboxes inboxes={inboxes} />
-      <section aria-labelledby="bots" className="bg-surface shadow-card flex flex-col rounded-2xl p-5">
-        <h2 id="bots" className="pb-1 text-lg font-semibold">
+      <Card as="section" aria-labelledby="bots" className="flex flex-col p-5">
+        <h2 id="bots" className="heading-section pb-1">
           Bots
         </h2>
         {statuses.some((status) => status.kind === "unconfigured") && <Notice tone="warn">Set GITHUB_READ_TOKEN in Vercel (read-only Contents on defect-technologies/defect-tech) so that the bots can get their instructions.</Notice>}
@@ -104,7 +105,7 @@ export default async function Connections({ mailbox }: { mailbox?: string }) {
             );
           })}
         </div>
-      </section>
+      </Card>
       <HealthChecks result={checks} />
     </div>
   );

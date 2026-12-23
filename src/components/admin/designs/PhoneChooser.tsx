@@ -98,7 +98,7 @@ function NewSlide({ businessName, inspo, clearance }: SlideProps & { businessNam
     <section aria-label="Three new designs" className={`grid w-full shrink-0 snap-center place-items-center overflow-y-auto px-6 pb-44 ${clearance}`}>
       <div className="flex max-w-sm flex-col gap-3">
         <ArrowsClockwise size={40} aria-hidden="true" className="text-ink-soft" />
-        <h2 className="text-2xl font-semibold text-balance">Three new designs</h2>
+        <h2 className="heading-card">Three new designs</h2>
         <p className="text-ink-soft text-pretty">The builder draws three more for {businessName}. It follows what you say or type first.</p>
         {inspo && <div className="mt-4">{inspo}</div>}
       </div>
@@ -123,7 +123,7 @@ function DecisionPreview({ option, businessName, note }: { option: BoardOption |
   return (
     <div className="flex items-start gap-3">
       <span className="w-14 shrink-0">
-        <BoardPicture src={option.pictures.phone} alt="" className="aspect-[390/844] rounded-md object-cover object-top" />
+        <BoardPicture src={option.pictures.phone} alt="" className="aspect-[390/844] rounded-picture object-cover object-top" />
       </span>
       <p className={`line-clamp-5 text-sm text-pretty ${words ? "text-ink" : "text-ink-soft"}`}>{words || "No note. The site is built from this design as it is."}</p>
     </div>

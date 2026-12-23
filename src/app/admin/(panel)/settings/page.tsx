@@ -42,7 +42,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const query = await searchParams;
   const section = sectionIn(query.s);
   return (
-    <>
+    <div className={`flex flex-col gap-6 ${section === "activity" ? "max-w-5xl" : "max-w-3xl"}`}>
       <PageTop title="Settings" settings={false}>
         <FreshOnArrival renderedAt={readStarted()} />
         <form action={founderSignOut} className="flex items-center gap-2">
@@ -53,9 +53,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </form>
       </PageTop>
       <SectionTabs current={section} />
-      <div className={section === "activity" ? "" : "max-w-3xl"}>
-        <Section section={section} founder={founder} query={query} />
-      </div>
-    </>
+      <Section section={section} founder={founder} query={query} />
+    </div>
   );
 }
