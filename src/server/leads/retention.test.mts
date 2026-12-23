@@ -181,3 +181,28 @@ test("an opted-out business's designs are not offered for a choice", async () =>
   assert.equal(await countBoardsWaiting(), 0);
   assert.deepEqual(await boardsWaiting(), []);
 });
+
+test("a newer build held for a founder keeps the older link from expiring", async () => {
+  const business = await withPreview(40, { stage: "sent" });
+  await database.insert(previewJobs).values({ businessId: business.id, requestedBy: "one@example.com", status: "done", previewUrl: "https://held.preview.defect.tech", finishedAt: daysAgo(1) });
+  process.env.PREVIEW_EXPIRY = "1";
+  assert.deepEqual((await applyRetention(new Date())).removed, []);
+});
+
+test("an opted-out preview built by hand at our alias is deleted, and a founder's own link is not", async () => {
+  const byHand = await lead({ stage: "opted_out", previewUrl: "https://by-hand.preview.defect.tech" });
+  await lead({ stage: "opted_out", previewUrl: "https://preview.defect.tech.elsewhere.example" });
+  assert.deepEqual((await applyRetention(new Date())).removed, [byHand.slug]);
+});
+
+test("a note saved on a job of an opted-out business queues nothing when the job ends", async () => {
+  for (const end of [succeed, fail]) {
+    const business = await lead();
+    await requestPreview(business, "one@example.com");
+    const { job } = await claim();
+    await requestPreview(business, "one@example.com", "Use the blue logo.");
+    await database.update(businesses).set({ stage: "opted_out" }).where(eq(businesses.id, business.id));
+    await end(job.id);
+    assert.equal((await jobsOf(business.id)).length, 1);
+  }
+});

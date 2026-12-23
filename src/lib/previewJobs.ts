@@ -26,7 +26,9 @@ export const SKIPPED_STEP = "Skipped: their site is already good";
 export const CANCELLED_STEP = "Cancelled: they opted out";
 
 /** The steps of a failed job that never ran a build, so it is neither a failure nor one of the day's builds. */
-export const NOT_BUILT_STEPS: string[] = [SKIPPED_STEP, CANCELLED_STEP];
+export const ERASED_STEP = "Cancelled: a founder is deleting them";
+
+export const NOT_BUILT_STEPS: string[] = [SKIPPED_STEP, CANCELLED_STEP, ERASED_STEP];
 
 export function isSkipped(job: { status: PreviewJobStatus; step?: string | null } | null | undefined): boolean {
   return job?.status === "failed" && job.step === SKIPPED_STEP;

@@ -28,7 +28,7 @@ const { closeDatabase, database, lead, openFlags, resetQueue } = await import(".
 after(closeDatabase);
 const { eq, sql } = await import("drizzle-orm");
 const schema = await import("../db/schema");
-const { businesses, clientSites, doNotContact, fontBans, inboundRequests, prospects, tasteLessons } = schema;
+const { activity, businesses, clientSites, doNotContact, flags, fontBans, inboundRequests, previewJobs, prospects, tasteLessons } = schema;
 const { eraseBusiness } = await import("./erase");
 const { addLeadRows } = await import("./import");
 const { upsertProspects, ProspectInput } = await import("../prospects");
@@ -159,4 +159,40 @@ test("of two businesses with Facebook pages, deleting one keeps the other's audi
   assert.deepEqual(await eraseBusiness(gone, "one@example.com"), { ok: true });
   const left = (await database.select().from(prospects)).map((row) => [row.key, row.businessId]).sort();
   assert.deepEqual(left, [["site:kept", kept.id], ["site:mislinked", null]]);
+});
+
+const attached = (name: string) => [{ name, contentType: "application/pdf", size: 1, savedUrl: `https://store.example/${name}` }] as never;
+
+test("their unfiled mail goes with its file, card and activity, and a client with the same address keeps theirs", async () => {
+  const client = await lead({ email: "shared@gmail.com", paidAt: new Date(), stage: "paid" });
+  const gone = await lead({ email: "shared@gmail.com", ownerEmail: "me@gone.example" });
+  const [card] = await database.insert(flags).values({ bot: "client_care", priority: "review" }).returning();
+  await database.insert(inboundRequests).values([
+    { source: "email", email: "shared@gmail.com", businessId: client.id, attachments: attached("client.pdf") },
+    { source: "email", kind: "held", email: "shared@gmail.com" },
+    { source: "email", kind: "held", email: "Me@Gone.example", attachments: attached("held.pdf"), flagId: card.id },
+  ]);
+  await database.insert(activity).values([
+    { actor: "bot:client_care", action: "sorted an email to hello@ as founder", detail: "me@gone.example: asks about price" },
+    { actor: "website form", action: "website request received", detail: "Gone (Me@Gone.example)" },
+    { actor: "website form", action: "website request received", detail: "Other (acme@gone.example)" },
+  ]);
+
+  assert.deepEqual(await eraseBusiness(gone, "one@example.com"), { ok: true });
+
+  assert.deepEqual((await database.select().from(inboundRequests)).map((row) => row.email).sort(), ["shared@gmail.com", "shared@gmail.com"]);
+  assert.ok(filesDeleted.includes("https://store.example/held.pdf"));
+  assert.ok(!filesDeleted.includes("https://store.example/client.pdf"));
+  assert.equal((await database.select().from(flags).where(eq(flags.id, card.id))).length, 0);
+  const named = await database.select().from(activity).where(sql`lower(${activity.detail}) like '%@gone.example%'`);
+  assert.deepEqual(named.map((row) => row.detail), ["Other (acme@gone.example)"]);
+});
+
+test("a waiting build is cancelled before anything is deleted, so no runner can start it", async () => {
+  const business = await seeded();
+  await database.insert(previewJobs).values({ businessId: business.id, requestedBy: "one@example.com" });
+  vercelRefuses = true;
+  assert.equal((await eraseBusiness(business, "one@example.com")).ok, false);
+  const waiting = await database.select().from(previewJobs).where(eq(previewJobs.status, "queued"));
+  assert.deepEqual(waiting, []);
 });

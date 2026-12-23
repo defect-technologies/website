@@ -1,8 +1,9 @@
 /** Deleting one unpaid business and everything kept about it, when a founder asks. */
 import "server-only";
 import { del, list } from "@vercel/blob";
-import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { websiteKey } from "@/lib/ownedDomain";
+import { ERASED_STEP } from "@/lib/previewJobs";
 import { record } from "../activity";
 import { raiseFlag } from "../bots/flags";
 import { boardFolder, repairFolder } from "../boards/pictures";
@@ -11,6 +12,7 @@ import {
   activity,
   brandFiles,
   businesses,
+  clientSites,
   criticAnswers,
   designBoards,
   designerClaims,
@@ -43,8 +45,18 @@ async function buildIsRunning(businessId: string): Promise<boolean> {
   return Boolean(job);
 }
 
+/** Takes their waiting builds out of the queue, so no runner starts one while their previews and files are deleted. */
+async function cancelWaitingBuilds(businessId: string) {
+  await (await db())
+    .update(previewJobs)
+    .set({ status: "failed", step: ERASED_STEP, finishedAt: new Date() })
+    .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.status, "queued")));
+}
+
+/** Why they can't be deleted, or null once nothing of theirs can start building. */
 async function refusal(businessId: string): Promise<string | null> {
   if (await isClientLead(businessId)) return CLIENT_REFUSAL;
+  await cancelWaitingBuilds(businessId);
   return (await buildIsRunning(businessId)) ? BUILDING_REFUSAL : null;
 }
 
@@ -54,13 +66,13 @@ async function deletePreviewsOf(business: Business, founder: string): Promise<Re
 }
 
 /** The files the database names: their artwork, inspo photos and saved email attachments. */
-async function namedFiles(businessId: string): Promise<string[]> {
+async function namedFiles(businessId: string, theirInbound: InboundOfTheirs): Promise<string[]> {
   const database = await db();
   const [brand, inspo, mail, inbound] = await Promise.all([
     database.select({ url: brandFiles.url }).from(brandFiles).where(eq(brandFiles.businessId, businessId)),
     database.select({ url: inspoPhotos.url }).from(inspoPhotos).where(eq(inspoPhotos.businessId, businessId)),
     database.select({ attachments: messages.attachments }).from(messages).where(eq(messages.businessId, businessId)),
-    database.select({ attachments: inboundRequests.attachments }).from(inboundRequests).where(eq(inboundRequests.businessId, businessId)),
+    database.select({ attachments: inboundRequests.attachments }).from(inboundRequests).where(theirInbound),
   ]);
   const attached = [...mail, ...inbound].flatMap((row) => row.attachments.map((attachment) => attachment.savedUrl ?? ""));
   return [...brand, ...inspo].map((row) => row.url).concat(attached).filter(Boolean);
@@ -78,8 +90,8 @@ async function filesIn(folder: string, token: string): Promise<string[]> {
 }
 
 /** Deletes their files from our store: the named ones, and every board and repair picture in their folders. */
-async function deleteFiles(businessId: string): Promise<Removal> {
-  const named = await namedFiles(businessId);
+async function deleteFiles(businessId: string, theirInbound: InboundOfTheirs): Promise<Removal> {
+  const named = await namedFiles(businessId, theirInbound);
   const token = env.brandFilesToken();
   // Nothing can have been stored without the token, unless it was taken away since.
   if (!token) return named.length ? { ok: false, error: "Their files can't be deleted: BRAND_FILES_READ_WRITE_TOKEN isn't set on this server." } : { ok: true };
@@ -102,6 +114,32 @@ async function addressesOf(business: Business): Promise<string[]> {
   const all = [business.email, business.ownerEmail, ...written.map((message) => message.from)];
   return [...new Set(all.map((address) => address.trim().toLowerCase()).filter(Boolean))];
 }
+
+/** Their addresses that no other business or client uses, so mail filed under no business is safely theirs. */
+async function addressesOnlyTheirs(businessId: string, addresses: string[]): Promise<string[]> {
+  if (!addresses.length) return [];
+  const database = await db();
+  const [others, sites] = await Promise.all([
+    database
+      .select({ email: businesses.email, ownerEmail: businesses.ownerEmail })
+      .from(businesses)
+      .where(and(ne(businesses.id, businessId), or(inArray(sql`lower(${businesses.email})`, addresses), inArray(sql`lower(${businesses.ownerEmail})`, addresses)))),
+    database
+      .select({ ownerEmail: clientSites.ownerEmail })
+      .from(clientSites)
+      .where(and(sql`${clientSites.businessId} is distinct from ${businessId}`, inArray(sql`lower(${clientSites.ownerEmail})`, addresses))),
+  ]);
+  const shared = new Set([...others.flatMap((row) => [row.email, row.ownerEmail]), ...sites.map((row) => row.ownerEmail)].map((address) => address.toLowerCase()));
+  return addresses.filter((address) => !shared.has(address));
+}
+
+/** Their inbound rows: the ones filed under them, and the unfiled ones (held, or mail to hello@) from an address only they use. */
+function inboundOf(businessId: string, ownAddresses: string[]) {
+  const fromThem = ownAddresses.length ? inArray(sql`lower(${inboundRequests.email})`, ownAddresses) : sql`false`;
+  return or(eq(inboundRequests.businessId, businessId), and(isNull(inboundRequests.businessId), fromThem));
+}
+
+type InboundOfTheirs = ReturnType<typeof inboundOf>;
 
 function blockedKeys(business: Business, addresses: string[]) {
   const { website, placeId } = business;
@@ -141,16 +179,33 @@ async function unlink(transaction: Transaction, businessId: string) {
   await transaction.update(inboundRequests).set({ flagId: null }).where(inArray(inboundRequests.flagId, theirFlags));
 }
 
+const wordsOf = (detail: string) => detail.toLowerCase().split(/[\s()<>:;,"]+/).map((word) => word.replace(/\.+$/, ""));
+
+/** Activity filed under no business that names one of their addresses, such as how an email to hello@ was sorted. */
+async function eraseUnfiledActivity(transaction: Transaction, ownAddresses: string[]) {
+  if (!ownAddresses.length) return;
+  const mentions = or(...ownAddresses.map((address) => like(sql`lower(${activity.detail})`, `%${address}%`)));
+  const candidates = await transaction.select({ id: activity.id, detail: activity.detail }).from(activity).where(and(isNull(activity.businessId), mentions));
+  const theirs = candidates.filter((row) => wordsOf(row.detail).some((word) => ownAddresses.includes(word))).map((row) => row.id);
+  if (theirs.length) await transaction.delete(activity).where(inArray(activity.id, theirs));
+}
+
+/** Deletes their inbound rows, and the cards filed under no business that those emails raised. */
+async function eraseInbound(transaction: Transaction, theirInbound: InboundOfTheirs) {
+  const removed = await transaction.delete(inboundRequests).where(theirInbound).returning({ flagId: inboundRequests.flagId });
+  const raised = removed.flatMap((row) => row.flagId ?? []);
+  if (raised.length) await transaction.delete(flags).where(and(inArray(flags.id, raised), isNull(flags.businessId)));
+}
+
 /** Tables that hold one business's rows, in an order their foreign keys allow. */
 const ROWS_OF_A_BUSINESS = [criticAnswers, spotChecks, previewReviews, designBoards, designerClaims, brandFiles, inspoPhotos, messages, flags, activity] as const;
 
-async function eraseRows(business: Business) {
-  const addresses = await addressesOf(business);
+async function eraseRows(business: Business, addresses: string[], ownAddresses: string[]) {
   const keys = blockedKeys(business, addresses);
   await (await db()).transaction(async (transaction) => {
     if (keys.length) await transaction.insert(doNotContact).values(keys).onConflictDoNothing();
-    const sameSender = addresses.length ? inArray(sql`lower(${inboundRequests.email})`, addresses) : undefined;
-    await transaction.delete(inboundRequests).where(or(eq(inboundRequests.businessId, business.id), sameSender));
+    await eraseInbound(transaction, inboundOf(business.id, ownAddresses));
+    await eraseUnfiledActivity(transaction, ownAddresses);
     await unlink(transaction, business.id);
     for (const table of ROWS_OF_A_BUSINESS) await transaction.delete(table).where(eq(table.businessId, business.id));
     await eraseProspects(transaction, business);
@@ -183,9 +238,11 @@ export async function eraseBusiness(business: Business, founder: string): Promis
   if (refused) return { ok: false, error: refused };
   const previews = await deletePreviewsOf(business, founder);
   if (!previews.ok) return previews;
-  const files = await deleteFiles(business.id);
+  const addresses = await addressesOf(business);
+  const ownAddresses = await addressesOnlyTheirs(business.id, addresses);
+  const files = await deleteFiles(business.id, inboundOf(business.id, ownAddresses));
   if (!files.ok) return files;
-  await eraseRows(business);
+  await eraseRows(business, addresses, ownAddresses);
   await record(founder, "erased a business", { detail: business.id });
   await askForBuildComputerCleanup(business.slug);
   return { ok: true };

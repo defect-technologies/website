@@ -1,6 +1,7 @@
 /** Removing previews: by a founder's press, and by the daily job as the privacy page promises. */
 import "server-only";
 import { and, asc, eq, ne, not, or, sql } from "drizzle-orm";
+import { PREVIEW_ALIAS_DOMAIN } from "@/lib/previewHosts";
 import { UNUSED_PREVIEW_DAYS } from "@/lib/previewJobs";
 import { record } from "../activity";
 import { closeFlagsOn } from "../bots/flags";
@@ -65,10 +66,15 @@ const noActiveJob = sql`not exists (select 1 from preview_jobs where preview_job
 
 const builtThisLink = sql`preview_jobs where preview_jobs.business_id = businesses.id and preview_jobs.status = 'done' and preview_jobs.preview_url = businesses.preview_url`;
 
-/** A preview the runner built, or one at a vercel.app address. Any other link a founder typed in is left alone. */
-const madeByUs = or(sql`exists (select 1 from ${builtThisLink})`, sql`businesses.preview_url ~* '^https://[^/]+\\.vercel\\.app(/|$)'`);
+const OUR_PREVIEW_HOSTS = `^https://[^/]+\\.(vercel\\.app|${PREVIEW_ALIAS_DOMAIN.replaceAll(".", "\\.")})(/|$)`;
 
-const builtAt = sql`coalesce((select max(preview_jobs.finished_at) from ${builtThisLink}), businesses.preview_built_at, businesses.created_at)`;
+/** A preview the runner built, or one at a preview host of ours. Any other link a founder typed in is left alone. */
+const madeByUs = or(sql`exists (select 1 from ${builtThisLink})`, sql`businesses.preview_url ~* ${OUR_PREVIEW_HOSTS}`);
+
+/** When their newest preview was built, which may be one still held for a founder behind the link they have. */
+const builtAt = sql`coalesce(greatest(
+  (select max(preview_jobs.finished_at) from preview_jobs where preview_jobs.business_id = businesses.id and preview_jobs.status = 'done' and preview_jobs.preview_url <> ''),
+  businesses.preview_built_at), businesses.created_at)`;
 
 /** Opted-out businesses, and with expiry on every unpaid preview past its age. */
 function expired(now: Date) {
