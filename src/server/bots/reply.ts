@@ -9,7 +9,6 @@ import { db } from "../db/client";
 import { messages, type BotKey, type Business, type Message } from "../db/schema";
 import { blockedContacts, updateBusiness } from "../leads/businesses";
 import { isBlocked } from "../leads/contactKeys";
-import { SendOutcomeUnknown } from "../mail/gmail";
 import { connectedMailboxes, deliverExactly } from "../mail/outbox";
 import { answerAddress, answerRoute } from "../mail/route";
 import type { OutgoingEmail } from "../mail/mime";
@@ -22,6 +21,8 @@ import { closeFlagsOn } from "./flags";
 import { actorOf, BotError } from "./http";
 import { ownedLead } from "./leads";
 import { accountOwnerOf } from "./ownerApproval";
+import { checkCaps, checkDuplicate, checkPrices, oneReplyAtATime } from "./replyLimits";
+import { checkLinks } from "./replyLinks";
 
 export const ReplyBody = z.object({ body: z.string().trim().min(1).max(10_000) });
 
@@ -86,11 +87,10 @@ export function htmlFor(body: string): string | undefined {
 type Reply = { to: string; subject: string; body: string };
 type Route = ReturnType<typeof answerRoute<Mailbox>>;
 
-async function outgoing(route: Route, { to, subject, body }: Reply): Promise<(from: Mailbox | null) => OutgoingEmail> {
+function outgoing(route: Route, { to, subject, body }: Reply): (from: Mailbox | null) => OutgoingEmail {
   const studio = route.asStudio;
-  const name = studio ? STUDIO_NAME : (await outreachSettings()).senderName;
   return (from) => ({
-    from: { name, email: from?.email ?? "outbox@dev.localhost" },
+    from: { name: STUDIO_NAME, email: from?.email ?? "outbox@dev.localhost" },
     to,
     subject,
     body,
@@ -106,7 +106,7 @@ async function outgoing(route: Route, { to, subject, body }: Reply): Promise<(fr
  */
 async function routeFor(lead: Business, answering: Message): Promise<Route> {
   const route = answerRoute(lead, answering, await connectedMailboxes());
-  if (!route.mailbox && !route.asStudio) throw new BotError(409, "This prospect's thread isn't on a cold inbox the admin knows. Reply with the Gmail tool this once and flag it.");
+  if (!route.mailbox && !route.asStudio) throw new BotError(409, "This prospect's thread isn't on a cold inbox the admin knows. Flag it for a founder.");
   return route;
 }
 
@@ -121,34 +121,17 @@ async function refuseUnreachable(lead: Business, to: string) {
   if (lead.bouncedEmail && to.toLowerCase() === lead.bouncedEmail) throw new BotError(409, "That address bounced, so nothing reaches it. Flag it for a founder.");
 }
 
-async function deliverReply(compose: (from: Mailbox | null) => OutgoingEmail, route: Route) {
-  try {
-    return await deliverExactly(compose, route.mailbox);
-  } catch (error) {
-    if (error instanceof SendOutcomeUnknown) throw new BotError(409, "The email may have gone out. Do not send it again; check the lead's messages on your next run.");
-    throw error;
-  }
-}
+type Checked = { lead: Business; body: string; to: string; answering: Message; unwrapped: number };
 
-/**
- * POST /leads/:id/reply: sends the bot's reply in the lead's own thread. Links come out
- * unwrapped and the subject gets a single "Re:", whatever the bot pasted.
- */
-export async function replyToLead(key: BotKey, id: string, input: z.infer<typeof ReplyBody>) {
-  const addressTo = ADDRESSERS[key.bot];
-  if (!addressTo) throw new BotError(403, "Only Outreach, Onboarding and Client care send email.");
-  const lead = await ownedLead(key, id);
-  if (lead.founderAnswers) throw new BotError(409, "A founder answers this business themselves, so send it nothing. Leave a note on the lead if you have something for them.");
-  const { text, unwrapped } = unwrapLinks(withoutSubjectLine(input.body));
-  checkBody(text);
-  const finePrinted = withSalesFinePrint(lead, text, await outreachSettings());
-  if (!finePrinted.ok) throw new BotError(409, finePrinted.error);
-  const body = finePrinted.body;
-  const { to, answering } = await addressTo(lead);
-  await refuseUnreachable(lead, to);
+/** The part that holds the lead's reply lease: every check that counts earlier sends, then the send and its record. */
+async function sendLocked(key: BotKey, { lead, body, to, answering, unwrapped }: Checked) {
+  await checkLinks(body, { lead, to });
+  checkPrices(lead, body);
+  await checkDuplicate(key, lead, body);
+  await checkCaps(key, lead);
   const subject = replySubject(answering.subject);
   const route = await routeFor(lead, answering);
-  const delivery = await deliverReply(await outgoing(route, { to, subject, body }), route);
+  const delivery = await deliverExactly(outgoing(route, { to, subject, body }), route.mailbox);
   await (await db()).insert(messages).values({
     businessId: lead.id,
     mailboxId: delivery.mailbox?.id ?? null,
@@ -167,4 +150,22 @@ export async function replyToLead(key: BotKey, id: string, input: z.infer<typeof
   await closeFlagsOn(lead.id, ["client-waiting"], "Closed itself: the client got a reply.", actorOf(key));
   await record(actorOf(key), "replied", { businessId: lead.id, detail: `${subject} → ${to}${unwrapped ? ` (unwrapped ${unwrapped} link${unwrapped === 1 ? "" : "s"})` : ""}` });
   return { ok: true, to, subject, unwrappedLinks: unwrapped };
+}
+
+/**
+ * POST /leads/:id/reply: sends the bot's reply in the lead's own thread. Links come out
+ * unwrapped and the subject gets a single "Re:", whatever the bot pasted.
+ */
+export async function replyToLead(key: BotKey, id: string, input: z.infer<typeof ReplyBody>) {
+  const addressTo = ADDRESSERS[key.bot];
+  if (!addressTo) throw new BotError(403, "Only Outreach, Onboarding and Client care send email.");
+  const lead = await ownedLead(key, id);
+  if (lead.founderAnswers) throw new BotError(409, "A founder answers this business themselves, so send it nothing. Leave a note on the lead if you have something for them.");
+  const { text, unwrapped } = unwrapLinks(withoutSubjectLine(input.body));
+  checkBody(text);
+  const finePrinted = withSalesFinePrint(lead, text, await outreachSettings());
+  if (!finePrinted.ok) throw new BotError(409, finePrinted.error);
+  const { to, answering } = await addressTo(lead);
+  await refuseUnreachable(lead, to);
+  return oneReplyAtATime(lead.id, () => sendLocked(key, { lead, body: finePrinted.body, to, answering, unwrapped }));
 }

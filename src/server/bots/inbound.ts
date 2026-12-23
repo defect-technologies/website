@@ -11,6 +11,8 @@ import { BOT_READ_FRESH_MS, syncMailIfStale } from "../mail/sync";
 import { FlagBody, raiseFlag } from "./flags";
 import { actorOf, BotError } from "./http";
 import { checkBody, ReplyBody } from "./reply";
+import { checkInboundCaps, oneReplyAtATime } from "./replyLimits";
+import { checkLinks } from "./replyLinks";
 import { normalizeEmail, sitesEditedBy, type EditedSiteOf } from "../sites/siteEditors";
 
 /** Client care sorts and answers mail from unknown senders; the Overseer may read it. */
@@ -51,6 +53,7 @@ function inboundView(request: InboundRequest, edited: EditedSiteOf[], answers: M
     name: request.name,
     subject: request.subject,
     body: request.body,
+    attachments: request.attachments,
     businessName: request.businessName,
     website: request.website,
     about: request.about,
@@ -158,7 +161,11 @@ export async function replyToInbound(key: BotKey, id: string, input: z.infer<typ
   if (request.kind !== "bot" || request.status !== "open") throw new BotError(409, "Only open emails you sorted as bot can be answered here. Requests and founder emails wait for a founder.");
   const { text: body } = unwrapLinks(withoutSubjectLine(input.body));
   checkBody(body);
-  await claimForReply(id, actorOf(key));
-  await withClaim(request, () => replyToRequest(request, body, actorOf(key)));
+  await checkLinks(body, { lead: null, to: request.email });
+  await oneReplyAtATime(`sender.${request.email.toLowerCase()}`, async () => {
+    await checkInboundCaps(key, request.email);
+    await claimForReply(id, actorOf(key));
+    await withClaim(request, () => replyToRequest(request, body, actorOf(key)));
+  });
   return { ok: true, to: request.email };
 }

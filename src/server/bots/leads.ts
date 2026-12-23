@@ -1,11 +1,12 @@
 import "server-only";
-import { and, asc, desc, eq, ilike, inArray, notInArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { BOT_LABEL, canMove, ownerOfStage, type Bot } from "@/lib/bots";
 import { STAGES, type Stage } from "@/lib/stages";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { activity, businesses, messages, type Business, type BotKey } from "../db/schema";
+import { brandFilesFor } from "../leads/brandFiles";
 import { businessById, optOut, updateBusiness } from "../leads/businesses";
 import { domainFacts, launchDomainOf } from "../integrations/domain";
 import { pendingOneClick } from "../integrations/oneClickDns";
@@ -59,6 +60,8 @@ export const LeadQuery = z.object({
   stage: z.enum(STAGES).optional(),
   email: z.string().trim().toLowerCase().max(200).optional(),
   q: z.string().trim().max(100).optional(),
+  /** Only leads whose latest email is from a person there. */
+  waiting: z.stringbool().optional(),
 });
 
 function visibleStages(key: BotKey, stage?: Stage): Stage[] {
@@ -75,6 +78,8 @@ function searchClause({ email, q }: z.infer<typeof LeadQuery>) {
     : undefined;
   return and(byEmail, byText);
 }
+
+const latestByAPersonIsTheirs = sql`(select ${messages.direction} from ${messages} where ${messages.businessId} = ${businesses.id} and ${ne(messages.kind, "automatic")} order by ${messages.at} desc limit 1) = 'in'`;
 
 /**
  * For a sender search, which other bot owns any match this key can't see, so a bot
@@ -99,7 +104,7 @@ export async function listLeads(key: BotKey, query: z.infer<typeof LeadQuery>) {
     (await db())
       .select()
       .from(businesses)
-      .where(and(inArray(businesses.stage, visibleStages(key, query.stage)), searchClause(query)))
+      .where(and(inArray(businesses.stage, visibleStages(key, query.stage)), searchClause(query), query.waiting ? latestByAPersonIsTheirs : undefined))
       .orderBy(desc(businesses.updatedAt))
       .limit(100),
     ownedElsewhere(key, query),
@@ -131,7 +136,7 @@ export async function leadDetail(key: BotKey, id: string) {
   const database = await db();
   const [thread, history, domain] = await Promise.all([
     database
-      .select({ direction: messages.direction, from: messages.fromAddress, to: messages.toAddress, subject: messages.subject, body: messages.body, at: messages.at, kind: messages.kind })
+      .select({ direction: messages.direction, from: messages.fromAddress, to: messages.toAddress, subject: messages.subject, body: messages.body, at: messages.at, kind: messages.kind, senderCheck: messages.senderCheck, attachments: messages.attachments })
       .from(messages)
       .where(eq(messages.businessId, id))
       .orderBy(asc(messages.at)),
@@ -140,8 +145,9 @@ export async function leadDetail(key: BotKey, id: string) {
   ]);
   const notes = history.filter((entry) => NOTE_ACTIONS.includes(entry.action)).map(({ at, actor, action, detail }) => ({ at, by: actor, handoff: action === "handoff note", text: detail }));
   const builds = await buildAndLaunchState(lead);
-  const [editors, launch] = await Promise.all([editorEmailsOfBusiness(lead.id), offeredLaunch(lead, domain?.dnsHost ?? null, builds.launch)]);
-  return { lead: { ...leadView(lead), editorEmails: editors }, domain, ...builds, launch, messages: thread.map(({ kind, ...message }) => ({ ...message, automatic: kind === "automatic" })), notes, activity: history.map(({ at, actor, action, detail }) => ({ at, actor, action, detail })) };
+  const [editors, launch, brand] = await Promise.all([editorEmailsOfBusiness(lead.id), offeredLaunch(lead, domain?.dnsHost ?? null, builds.launch), brandFilesFor(lead.id)]);
+  const files = brand.map(({ name, url, createdAt }) => ({ name, url, addedAt: createdAt }));
+  return { lead: { ...leadView(lead), editorEmails: editors }, domain, ...builds, launch, files, messages: thread.map(({ kind, ...message }) => ({ ...message, automatic: kind === "automatic" })), notes, activity: history.map(({ at, actor, action, detail }) => ({ at, actor, action, detail })) };
 }
 
 export const NoteBody = z.object({ text: z.string().trim().min(1).max(4000), handoff: z.boolean().default(false) });

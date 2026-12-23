@@ -17,7 +17,7 @@ function Tile({ file, leadId }: { file: BrandFile; leadId: string }) {
         <span className="text-ink-soft min-w-0 flex-1 truncate text-sm" title={file.name}>
           {file.name}
         </span>
-        <ConfirmRowButton action={removeBrandFileAction.bind(null, leadId)} id={file.id} label={`Remove ${file.name}`} confirmLabel="Remove" icon={<Trash size={18} aria-hidden="true" />} />
+        <ConfirmRowButton action={removeBrandFileAction.bind(null, leadId)} id={file.id} label={`Remove ${file.name}`} confirmLabel="Remove" warning="A site that uses this file will show a broken image." icon={<Trash size={18} aria-hidden="true" />} />
       </div>
     </li>
   );

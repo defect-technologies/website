@@ -12,12 +12,12 @@ import { Pager, type PagerLinks } from "@/components/admin/shell/PathBar";
 import SpotCheckCard from "@/components/admin/SpotCheckCard";
 import { businessPath } from "@/lib/adminPaths";
 import { requireFounder } from "@/server/auth/session";
-import { isLane, laneItems, type Lane, type LaneItem } from "@/server/today";
+import { hasOwnPage, isLane, laneItems, type Lane, type LaneItem } from "@/server/today";
 import AdminLink from "@/components/admin/shell/AdminLink";
 
 type Props = { params: Promise<{ lane: string }>; searchParams: Promise<{ at?: string }> };
 
-const TITLE: Record<Lane, string> = { designs: "Choose designs", sites: "Check sites", questions: "Answer the bots", builds: "Fix builds", emails: "Send emails", ratings: "Rate sites", settle: "Settle up" };
+const TITLE: Record<Lane, string> = { designs: "Choose designs", sites: "Check sites", replies: "Answer owners", questions: "Answer the bots", builds: "Fix builds", emails: "Send emails", ratings: "Rate sites", settle: "Settle up" };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { lane } = await params;
@@ -79,8 +79,8 @@ export default async function LanePage({ params, searchParams }: Props) {
   await requireFounder();
   const { lane } = await params;
   if (!isLane(lane)) notFound();
-  // Designs and sites are taken one at a time on their own pages.
-  if (lane === "designs" || lane === "sites") redirect("/admin");
+  // Designs and sites are taken one at a time on their own pages, and replies in Inbox.
+  if (hasOwnPage(lane)) redirect("/admin");
   const items = await laneItems(lane);
   if (items.length === 0) {
     return (

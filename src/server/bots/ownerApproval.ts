@@ -37,7 +37,7 @@ async function latestReplyAfter(businessId: string, owner: string, after: Date):
   const rows = await (await db())
     .select()
     .from(messages)
-    .where(and(eq(messages.businessId, businessId), eq(messages.direction, "in"), ne(messages.kind, "automatic"), sql`lower(${messages.fromAddress}) = ${owner}`, gt(messages.at, after)))
+    .where(and(eq(messages.businessId, businessId), eq(messages.direction, "in"), ne(messages.kind, "automatic"), ne(messages.senderCheck, "unverified"), sql`lower(${messages.fromAddress}) = ${owner}`, gt(messages.at, after)))
     .orderBy(desc(messages.at));
   return rows.find(writtenByAPerson) ?? null;
 }
@@ -47,6 +47,24 @@ async function ownerReplyAfter(lead: Business, changedAt: Date): Promise<Message
   if (!owner) return null;
   const sent = await firstEmailAfter(lead.id, owner, changedAt);
   return sent && latestReplyAfter(lead.id, owner, sent.at);
+}
+
+const isFrom = (message: Message, address: string) => message.fromAddress.toLowerCase() === address && message.senderCheck !== "unverified";
+
+/**
+ * Refuses unless the newest email a person sent about this business is the owner's and did not fail Google's sender
+ * check. Mail stored before the check was recorded is accepted.
+ */
+export async function requireOwnerMail(lead: Business): Promise<void> {
+  await syncMailIfStale(0);
+  const rows = await (await db())
+    .select()
+    .from(messages)
+    .where(and(eq(messages.businessId, lead.id), eq(messages.direction, "in"), ne(messages.kind, "automatic")))
+    .orderBy(desc(messages.at));
+  const latest = rows.find(writtenByAPerson);
+  if (latest && isFrom(latest, (await ownerOf(lead)).trim().toLowerCase())) return;
+  throw new BotError(409, "We couldn't confirm the owner wrote that. Send them the review link, or ask them to press the button in their portal.");
 }
 
 /**

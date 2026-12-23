@@ -26,6 +26,7 @@ const lead = (facts: Partial<LadderFacts> = {}): LadderFacts => ({
   flagged: false,
   requestOpen: false,
   founderAnswers: false,
+  unanswered: false,
   ...facts,
 });
 
@@ -149,4 +150,12 @@ test("a step has an address and a number, and Closed has no number", () => {
   assert.equal(stepFromSlug("nowhere"), null);
   assert.deepEqual(LADDER.map(stepNumber), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.equal(stepNumber("closed"), null);
+});
+
+test("a reply no bot will answer waits for a founder at every stage that talks", () => {
+  for (const stage of ["replied", "paid", "live"] as const) {
+    assert.equal(causeOf(lead({ stage, lastMessage: "in", unanswered: true })), "yours_to_answer");
+  }
+  assert.equal(causeOf(lead({ stage: "replied", lastMessage: "in" })), "talking_ours");
+  assert.equal(causeOf(lead({ stage: "live", paid: true, cancelled: true, lastMessage: "in", unanswered: true })), "yours_to_answer");
 });

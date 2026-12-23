@@ -154,9 +154,10 @@ async function contextFor(row: PipelineRow): Promise<StepContext> {
 
 /** Where an email from the panel would go and which inbox would send it, or nowhere when none may. */
 async function emailRoute(business: Business, thread: Message[]) {
-  const { to, mailbox } = replyPlan(business, thread, await connectedMailboxes());
+  const mailboxes = await connectedMailboxes();
+  const { to, mailbox } = replyPlan(business, thread, mailboxes);
   const reachable = business.stage !== "opted_out" && Boolean(mailbox || devShortcutsEnabled);
-  return { emailTo: reachable ? to || null : null, emailFrom: mailbox?.email ?? null };
+  return { emailTo: reachable ? to || null : null, emailFrom: mailbox?.email ?? null, mailboxes };
 }
 
 function UnconfirmedSend({ businessId }: { businessId: string }) {
@@ -181,7 +182,7 @@ export default async function BusinessPanel({ row, emailsOpen = false }: { row: 
   const context = await contextFor(row);
   const { detail } = context;
   if (emailsOpen) await markThreadRead(business.id);
-  const { emailTo, emailFrom } = await emailRoute(business, detail.thread);
+  const { emailTo, emailFrom, mailboxes } = await emailRoute(business, detail.thread);
   const emails = detail.thread.length;
   // A bot writes to a business only once it has had its first email, so the switch starts there.
   const bot = business.firstSentAt || business.paidAt ? ownerOfStage(business.stage) : null;
@@ -198,7 +199,7 @@ export default async function BusinessPanel({ row, emailsOpen = false }: { row: 
       {readsLikeOptOut(business, detail.thread) && <Notice tone="warn">Their last email reads like a no. You can mark them opted out in Details.</Notice>}
       {emails > 0 && (
         <Fold title={emails === 1 ? "1 email" : `${emails} emails`} open={emailsOpen}>
-          <Thread business={business} thread={detail.thread} />
+          <Thread business={business} thread={detail.thread} mailboxes={mailboxes} />
         </Fold>
       )}
       <Events detail={detail} />

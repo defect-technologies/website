@@ -2,7 +2,10 @@ import "server-only";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { cache } from "react";
 import { boardStateOf, causeSpec, placeOf, STEP_CAUSES, STEPS, type Cause, type LadderFacts, type LadderSettings, type Place, type Step } from "@/lib/ladder";
+import type { Bot } from "@/lib/bots";
+import { needsFounder } from "@/lib/botWatch";
 import type { FlagRow } from "./bots/flags";
+import { lastCheckIns } from "./bots/watch";
 import { db } from "./db/client";
 import { businesses, designBoards, previewJobs, previewReviews, type Business, type PreviewJob } from "./db/schema";
 import { choiceBuildFailed } from "./boards/store";
@@ -115,6 +118,7 @@ type Sources = {
   threads: Map<string, ThreadSummary>;
   abandoned: Set<string>;
   blockers: Map<string, string[]>;
+  checkIns: Map<Bot, Date | null>;
 };
 
 /** What the business's own row says, before its builds, boards and emails are asked. */
@@ -141,7 +145,8 @@ function jobFacts(job: PipelineJob | null, abandoned: Set<string>): LadderFacts[
 function factsOf(business: Business, sources: Sources): LadderFacts {
   const boards = sources.boards.get(business.id);
   const built = sources.built.get(business.id);
-  const lastMessage = sources.threads.get(business.id)?.lastDirection ?? null;
+  const thread = sources.threads.get(business.id);
+  const lastMessage = thread?.lastDirection ?? null;
   return {
     ...ownFacts(business),
     job: jobFacts(sources.jobs.get(business.id) ?? null, sources.abandoned),
@@ -153,6 +158,7 @@ function factsOf(business: Business, sources: Sources): LadderFacts {
     lastMessage,
     flagged: (sources.flags.get(business.id)?.length ?? 0) > 0,
     requestOpen: lastMessage === "in",
+    unanswered: needsFounder({ lastDirection: lastMessage, lastAt: thread?.lastAt ?? null, stage: business.stage, founderAnswers: business.founderAnswers }, sources.checkIns, new Date()),
   };
 }
 
@@ -184,7 +190,7 @@ function grouped<Key, Value>(items: Value[], keyOf: (item: Value) => Key | null)
 }
 
 async function readSources(): Promise<Sources & { all: Business[]; settings: LadderSettings }> {
-  const [all, jobs, boards, reviews, built, flags, threads, runner, queue, settings] = await Promise.all([
+  const [all, jobs, boards, reviews, built, flags, threads, runner, queue, settings, checkIns] = await Promise.all([
     (await db()).select().from(businesses).orderBy(desc(businesses.updatedAt)),
     latestJobs(),
     boardFacts(),
@@ -195,6 +201,7 @@ async function readSources(): Promise<Sources & { all: Business[]; settings: Lad
     runnerStatus(),
     queueOnce(),
     runnerSettingsOnce(),
+    lastCheckIns(),
   ]);
   const unsent = [...queue.requested, ...queue.firstEmails];
   return {
@@ -207,6 +214,7 @@ async function readSources(): Promise<Sources & { all: Business[]; settings: Lad
     threads: new Map(threads.map((thread) => [thread.business.id, thread])),
     abandoned: new Set(runner.abandoned.map((job) => job.id)),
     blockers: new Map(unsent.map((item) => [item.business.id, item.blockers])),
+    checkIns,
     settings: { designBoards: settings.designBoards, autoSend: queue.settings.autoSend },
   };
 }

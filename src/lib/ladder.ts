@@ -145,6 +145,8 @@ export type LadderFacts = {
   requestOpen: boolean;
   /** A founder answers this business themselves, so the bots send it nothing. */
   founderAnswers: boolean;
+  /** They wrote last and no bot is going to answer in time. */
+  unanswered: boolean;
 };
 
 export type LadderSettings = { designBoards: boolean; autoSend: boolean };
@@ -225,16 +227,19 @@ const founderPlace = (step: Step, facts: LadderFacts): Place => at(step, facts.l
 
 function talkingPlace(facts: LadderFacts): Place {
   if (facts.founderAnswers) return founderPlace("talking", facts);
+  if (facts.unanswered) return at("talking", "yours_to_answer");
   return at("talking", facts.lastMessage === "in" ? "talking_ours" : "talking_theirs");
 }
 
 function setupPlace(facts: LadderFacts): Place {
   if (isActiveJob(facts.job) && facts.job.kind === "launch") return at("setting_up", "setup_launching");
+  if (facts.unanswered) return at("setting_up", "yours_to_answer");
   if (facts.cancelled) return at("setting_up", "setup_cancelled");
   return facts.founderAnswers ? founderPlace("setting_up", facts) : at("setting_up", "setup_working");
 }
 
 function livePlace(facts: LadderFacts): Place {
+  if (facts.unanswered) return at("live", "yours_to_answer");
   if (facts.cancelled) return at("live", "live_cancelled");
   if (facts.founderAnswers) return founderPlace("live", facts);
   return at("live", facts.requestOpen ? "live_request" : "live_ok");
