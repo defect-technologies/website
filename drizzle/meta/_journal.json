@@ -239,6 +239,13 @@
       "when": 1796678806496,
       "tag": "0033_design_note_reading",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798012189536,
+      "tag": "0034_full_review_columns",
+      "breakpoints": true
     }
   ]
 }

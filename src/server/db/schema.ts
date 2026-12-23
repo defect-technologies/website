@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, date, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uniqueIndex, index, uuid } from "drizzle-orm/pg-core";
+import type { Attachment } from "../../lib/attachments";
 import type { BoardOption, BoardPick } from "../../lib/boards";
 import { BOTS, FLAG_STATUSES } from "../../lib/bots";
 import type { CriticKind, CriticNote, CriticTarget } from "../../lib/critics";
@@ -16,7 +17,7 @@ export { STAGES, type Stage };
 
 export const stage = pgEnum("stage", STAGES);
 export const direction = pgEnum("direction", ["out", "in"]);
-export const messageKind = pgEnum("message_kind", ["first", "follow_up", "reply", "inbound", "welcome", "requested"]);
+export const messageKind = pgEnum("message_kind", ["first", "follow_up", "reply", "inbound", "welcome", "requested", "automatic"]);
 
 /** One row per business, from the lead finder's CSV through to a paying client. */
 export const businesses = pgTable(
@@ -73,6 +74,9 @@ export const businesses = pgTable(
     stripeSubscriptionId: text("stripe_subscription_id"),
     /** When the client cancelled their plan, from the Stripe sync. Null while the plan runs, or again once they resume it. */
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    planEndsAt: timestamp("plan_ends_at", { withTimezone: true }),
+    bouncedEmail: text("bounced_email").notNull().default(""),
+    reportStoppedAt: timestamp("report_stopped_at", { withTimezone: true }),
     ownerEmail: text("owner_email").notNull().default(""),
     siteUrl: text("site_url").notNull().default(""),
     vercelProjectId: text("vercel_project_id").notNull().default(""),
@@ -133,6 +137,8 @@ export const messages = pgTable(
     sentBy: text("sent_by").notNull().default(""),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
     readAt: timestamp("read_at", { withTimezone: true }),
+    senderCheck: text("sender_check").notNull().default(""),
+    attachments: jsonb("attachments").$type<Attachment[]>().notNull().default([]),
   },
   (table) => [
     uniqueIndex("messages_gmail_id").on(table.gmailId),
@@ -365,6 +371,10 @@ export const previewJobs = pgTable(
     repair: boolean("repair").notNull().default(false),
     /** The site-kit version the runner built this preview on, as it reported it. Empty for a build that reported none. */
     kitVersion: text("kit_version").notNull().default(""),
+    faults: integer("faults").notNull().default(0),
+    reportingAt: timestamp("reporting_at", { withTimezone: true }),
+    nextNote: text("next_note").notNull().default(""),
+    nextNoteBy: text("next_note_by").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -743,6 +753,7 @@ export const inboundRequests = pgTable(
     repliedAt: timestamp("replied_at", { withTimezone: true }),
     /** A keyed hash of the form sender's IP address, kept only to limit how often one address can send the form. */
     ipHash: text("ip_hash").notNull().default(""),
+    attachments: jsonb("attachments").$type<Attachment[]>().notNull().default([]),
   },
   (table) => [
     uniqueIndex("inbound_requests_gmail_id").on(table.gmailId),
