@@ -40,6 +40,11 @@ test("cold email links to the outreach host and a requested one to the site", ()
   assert.match(composeBody("requested", business, DEFAULT_SETTINGS), /https:\/\/main\.example\/p\/abc123/);
 });
 
+test("an outreach host typed without https still makes a full link", () => {
+  process.env.OUTREACH_URL = "go.example.com";
+  assert.match(composeBody("first", business, DEFAULT_SETTINGS), /https:\/\/go\.example\.com\/p\/abc123/);
+});
+
 test("with no outreach host every link is on the site", () => {
   assert.match(composeBody("first", business, DEFAULT_SETTINGS), /https:\/\/main\.example\/p\/abc123/);
 });

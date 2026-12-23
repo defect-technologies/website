@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withScheme } from "./src/lib/webAddress";
 
 /** Only our own pages may show this site in a frame, and browsers take each file as the type we name. */
 const PAGE_HEADERS = [
@@ -18,8 +19,8 @@ const hostnameOf = (address: string | undefined) => (address?.trim() ? new URL(a
 
 /** With OUTREACH_URL on its own host, that host serves the links in cold email and sends the main site's pages home. */
 function outreachHostRedirects() {
-  const { OUTREACH_URL, SITE_URL } = process.env;
-  const host = hostnameOf(OUTREACH_URL);
+  const { OUTREACH_URL = "", SITE_URL } = process.env;
+  const host = hostnameOf(withScheme(OUTREACH_URL.trim()));
   if (!host || !SITE_URL || host === hostnameOf(SITE_URL)) return [];
   const site = new URL(SITE_URL.trim()).origin;
   return MAIN_SITE_PATHS.map((source) => ({ source, has: [{ type: "host" as const, value: host }], destination: `${site}${source}`, permanent: false }));

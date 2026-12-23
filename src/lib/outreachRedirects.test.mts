@@ -20,6 +20,11 @@ test("the cold-link host sends the main site's pages home and leaves the links a
   assert.equal(redirects[2].destination, "https://main.example/portal/:path*");
 });
 
+test("a cold-link host typed without https still redirects", async () => {
+  const redirects = await redirectsWith({ OUTREACH_URL: "go.example.com", SITE_URL: "https://main.example" });
+  assert.deepEqual(redirects[0].has, [{ type: "host", value: "go.example.com" }]);
+});
+
 test("unset, or on the site's own host, nothing is redirected", async () => {
   assert.deepEqual(await redirectsWith({ SITE_URL: "https://main.example" }), []);
   assert.deepEqual(await redirectsWith({ OUTREACH_URL: "https://main.example", SITE_URL: "https://main.example" }), []);
