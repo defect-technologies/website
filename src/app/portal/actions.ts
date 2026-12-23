@@ -12,6 +12,7 @@ import { record } from "@/server/activity";
 import { businessById } from "@/server/leads/businesses";
 import { launchBlocker, requestPreview } from "@/server/runner/jobs";
 import { clientSite } from "@/server/sites/clientSites";
+import { backUpDomain } from "@/server/sites/domainCare";
 import { addEditorAndRecord, removeEditorAndRecord } from "@/server/sites/siteEditors";
 
 export type SignInState = { status: "idle" | "sent" | "wrong" | "locked" | "limited" | "invalid" | "not-ready"; email: string };
@@ -77,6 +78,8 @@ export async function connectDomainAction(form: FormData) {
   const slug = String(form.get("site") ?? "");
   const site = await portalSite(user, slug);
   const oneClick = site && isOwnerOf(site) ? await oneClickForSite(site) : null;
+  const lead = oneClick && site?.businessId ? await businessById(site.businessId) : null;
+  if (lead) await backUpDomain(lead);
   if (oneClick) await record(user.email, `went to ${oneClick.provider} to connect their domain`, { businessId: site?.businessId ?? null });
   redirect(oneClick ? await oneClick.url(slug) : `/portal?site=${encodeURIComponent(slug)}`);
 }

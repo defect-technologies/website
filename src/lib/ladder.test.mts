@@ -108,6 +108,7 @@ test("a closed business says how it closed", () => {
   assert.equal(causeOf(lead({ stage: "lost" })), "closed_by_you");
   assert.equal(causeOf(lead({ stage: "lost", firstSent: true })), "closed_lost");
   assert.equal(causeOf(lead({ stage: "lost", firstSent: true, paid: true })), "closed_cancelled");
+  assert.deepEqual(placeOf(lead({ stage: "paid", paid: true, cancelled: true }), SETTINGS), { step: "setting_up", cause: "setup_cancelled" });
   assert.equal(causeOf(lead({ stage: "opted_out", firstSent: true })), "closed_opted_out");
 });
 

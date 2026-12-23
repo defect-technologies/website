@@ -53,6 +53,16 @@ async function openFlagOn(businessId: string, topic: FlagTopic): Promise<Flag | 
   return flag ?? null;
 }
 
+/** Whether this lead ever had a card with this headline, open or resolved. */
+export async function everFlagged(businessId: string, headline: string): Promise<boolean> {
+  const [flag] = await (await db())
+    .select({ id: flags.id })
+    .from(flags)
+    .where(and(eq(flags.businessId, businessId), eq(flags.headline, headline)))
+    .limit(1);
+  return Boolean(flag);
+}
+
 /** The newest report says what's true now, so it replaces the card's text; the earlier ones stay in details. */
 async function mergeInto(existing: Flag, flag: NewFlag, by: string): Promise<Flag> {
   const urgent = existing.priority === "urgent" || flag.urgent;

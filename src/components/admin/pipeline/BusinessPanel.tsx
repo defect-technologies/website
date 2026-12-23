@@ -68,6 +68,7 @@ function facts(business: Business): [string, ReactNode][] {
   if (business.clickCount > 0) rows.push(["Opens", <span key="opens">{business.clickCount}, first <When date={business.clickedAt} /></span>]);
   if (business.placeId) rows.push(["Google Maps", <ExternalLink key="maps" href={`https://www.google.com/maps/place/?q=place_id:${business.placeId}`}>Open</ExternalLink>]);
   if (business.plan) rows.push(["Plan", business.plan]);
+  if (business.dnsBackup) rows.push(["Old domain settings", <pre key="dns" className="overflow-x-auto font-mono text-xs">{business.dnsBackup}</pre>]);
   return rows;
 }
 

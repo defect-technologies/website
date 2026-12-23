@@ -77,3 +77,12 @@ test("the billing link of another client's site never opens Stripe for it", asyn
   assert.equal(location.pathname, "/portal/billing");
   assert.equal(location.searchParams.get("problem"), "missing");
 });
+
+test("an owner whose site hasn't launched lands on their checklist, not on the preview's editor", async () => {
+  const [lead] = await (await db()).insert(schema.businesses).values({ businessName: "Florist", slug: "florist", linkCode: "florist" } as never).returning();
+  await addClientSite({ slug: "florist", ownerEmail: "owner@florist.example", url: "https://florist-preview.vercel.app", businessId: lead.id, createdBy: "test" });
+  assert.equal(await signInWithGoogle("owner@florist.example"), true);
+  const response = await openEditor(new Request("https://defect.tech/portal/edit/florist"), routeContext("florist"));
+  const location = new URL(response.headers.get("location") ?? "");
+  assert.equal(`${location.pathname}${location.search}`, "/portal?site=florist");
+});

@@ -5,6 +5,7 @@ import { SignJWT } from "jose";
 import { db } from "../db/client";
 import { businesses, clientSites, editorLinks, type ClientSite } from "../db/schema";
 import { env, isDevelopment } from "../env";
+import { answeringUrl } from "../sites/siteAddress";
 import { canEditSite } from "../sites/siteEditors";
 import { signInLinkSender } from "./linkSender";
 
@@ -35,7 +36,7 @@ export function linksReady(): boolean {
  * The URL site-kit's /edit/enter route accepts: an HS256 token signed with the
  * EDITOR_SECRET every client site shares, naming who signs in (owner, editor or founder) and this one site.
  */
-export async function enterUrl(site: Pick<ClientSite, "slug" | "url">, email: string): Promise<string> {
+export async function enterUrl(site: Pick<ClientSite, "slug" | "url" | "businessId">, email: string): Promise<string> {
   const key = editorSecret();
   if (!key) throw new Error("EDITOR_SECRET is not set.");
   const token = await new SignJWT({ site: site.slug, typ: "sign-in" })
@@ -44,7 +45,7 @@ export async function enterUrl(site: Pick<ClientSite, "slug" | "url">, email: st
     .setIssuedAt()
     .setExpirationTime(`${ENTER_SECONDS}s`)
     .sign(key);
-  const url = new URL("/edit/enter", site.url);
+  const url = new URL("/edit/enter", await answeringUrl(site));
   url.searchParams.set("token", token);
   return url.toString();
 }
@@ -68,7 +69,7 @@ export async function emailSignInLink(site: Pick<ClientSite, "id" | "url" | "own
   const url = new URL("/edit/open", env.siteUrl());
   url.searchParams.set("code", code);
   const name = siteName(await businessNameOf(site.businessId), site.url);
-  const askAgainAt = to === site.ownerEmail ? `${site.url}/edit` : new URL("/portal/sign-in", env.siteUrl()).toString();
+  const askAgainAt = to === site.ownerEmail ? new URL("/edit", await answeringUrl(site)).toString() : new URL("/portal/sign-in", env.siteUrl()).toString();
   await signInLinkSender().send({ to, siteName: name, editUrl: askAgainAt, url: url.toString(), expiresInMinutes: LINK_MINUTES });
 }
 

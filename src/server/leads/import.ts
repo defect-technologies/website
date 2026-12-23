@@ -31,10 +31,13 @@ function slugify(name: string) {
   );
 }
 
+/** Names that defect.tech's own subdomains use, so a free launch address never takes one. */
+const RESERVED_SLUGS = new Set(["www", "send", "preview", "mail", "admin", "api", "call", "app"]);
+
 export function uniqueSlug(name: string, taken: Set<string>) {
   const base = slugify(name);
   let slug = base;
-  for (let n = 2; taken.has(slug); n += 1) slug = `${base}-${n}`;
+  for (let n = 2; taken.has(slug) || RESERVED_SLUGS.has(slug); n += 1) slug = `${base}-${n}`;
   taken.add(slug);
   return slug;
 }

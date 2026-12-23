@@ -30,3 +30,8 @@ test("ordinary names keep the slug they always had", () => {
   assert.equal(uniqueSlug("Joe's Plumbing & Heating", new Set()), "joe-s-plumbing-heating");
   assert.equal(uniqueSlug("!!!", new Set()), "business");
 });
+
+test("a name that is one of our own subdomains gets a number", () => {
+  assert.equal(uniqueSlug("Send", new Set()), "send-2");
+  assert.equal(uniqueSlug("WWW", new Set()), "www-2");
+});
