@@ -27,6 +27,12 @@ const KNOWN: Cause[] = [
     fixer: "either",
   },
   {
+    pattern: /fails its checks on site-kit/i,
+    cause: "The site fails its quality checks on the current site kit.",
+    step: "Rebuild it with a note about the failed checks and show the owner the new preview, then",
+    fixer: "either",
+  },
+  {
     pattern: /couldn't run on this machine/i,
     cause: "The launch couldn't run on the build computer.",
     step: "Copy the fix prompt into Claude Code, or",
