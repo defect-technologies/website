@@ -1,5 +1,6 @@
 import "server-only";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { OWNER_STEPS, type OwnerStep } from "@/lib/ownerSteps";
 import { stagesBefore } from "@/lib/stages";
 import { db } from "../db/client";
 import { businesses, doNotContact, type Business, type Stage } from "../db/schema";
@@ -86,11 +87,14 @@ export async function stageCounts(): Promise<Record<string, number>> {
   return Object.fromEntries(rows.map((row) => [row.stage, row.count]));
 }
 
-export type ArmFunnel = { arm: number; leads: number; sent: number; clicked: number; replied: number; paid: number };
+export type ArmFunnel = { arm: number; leads: number; sent: number; clicked: number; replied: number; welcomed: number; triedToPay: number; paid: number };
 
 /** How far each price arm's leads got, counting a lead at every step it has reached. */
 export async function funnelByArm(): Promise<ArmFunnel[]> {
   const reached = (column: unknown) => sql<number>`count(*) filter (where ${column} is not null)::int`;
+  // Spelled out because Drizzle drops table names inside a selected field, and "id" would then mean the activity's own.
+  const took = (step: OwnerStep) =>
+    sql<number>`count(*) filter (where exists (select 1 from activity where activity.business_id = businesses.id and activity.action = ${OWNER_STEPS[step]}))::int`;
   const rows = await (await db())
     .select({
       arm: businesses.priceArm,
@@ -98,6 +102,8 @@ export async function funnelByArm(): Promise<ArmFunnel[]> {
       sent: reached(businesses.firstSentAt),
       clicked: reached(businesses.clickedAt),
       replied: reached(businesses.repliedAt),
+      welcomed: took("welcomed"),
+      triedToPay: took("triedToPay"),
       paid: reached(businesses.paidAt),
     })
     .from(businesses)

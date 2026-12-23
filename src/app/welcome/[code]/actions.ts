@@ -3,6 +3,7 @@
 import { env } from "@/server/env";
 import { recordEarlierPayment, recordTermsAccepted, startWelcomeCheckout } from "@/server/integrations/stripe";
 import { businessByLinkCode } from "@/server/leads/businesses";
+import { recordOwnerStep } from "@/server/leads/ownerSteps";
 
 async function businessThatCanPay(code: string) {
   const business = await businessByLinkCode(code);
@@ -15,6 +16,11 @@ export async function recordEarlierPaymentAction(code: string): Promise<boolean>
   const business = await businessByLinkCode(code);
   if (!business) return false;
   return Boolean(business.paidAt) || recordEarlierPayment(business);
+}
+
+export async function noteWelcomeOpenedAction(code: string): Promise<void> {
+  const business = await businessByLinkCode(code);
+  if (business?.previewUrl && !business.paidAt) await recordOwnerStep(business, "welcomed");
 }
 
 /** Starts the owner's checkout and hands the page its client secret. The email comes with the payment. */
@@ -32,5 +38,7 @@ export async function startCheckoutAction(code: string): Promise<string> {
 
 /** Runs just before the payment, so a checkout that went through has the time the owner agreed to the terms. */
 export async function acceptTermsAction(code: string, sessionId: string): Promise<void> {
-  await recordTermsAccepted(sessionId, await businessThatCanPay(code));
+  const business = await businessThatCanPay(code);
+  await recordOwnerStep(business, "triedToPay");
+  await recordTermsAccepted(sessionId, business);
 }
