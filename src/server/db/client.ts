@@ -3,7 +3,7 @@ import { neon } from "@neondatabase/serverless";
 import { drizzle as drizzleNeon, type NeonHttpDatabase } from "drizzle-orm/neon-http";
 import { env, isDevelopment } from "../env";
 import * as schema from "./schema";
-import { SUPABASE_CA } from "./supabaseCa";
+import { sslFor } from "./supabaseCa";
 
 export type Db = NeonHttpDatabase<typeof schema>;
 
@@ -19,10 +19,6 @@ export function isNeon(url: string): boolean {
   } catch {
     return false;
   }
-}
-
-function isSupabase(url: string): boolean {
-  return /\.supabase\.(com|co)$/.test(new URL(url).hostname);
 }
 
 const SESSION_PORT = 5432;
@@ -50,7 +46,7 @@ type PgPoolClass = typeof import("pg").Pool;
 function poolOptions(url: string) {
   return {
     connectionString: url,
-    ssl: isSupabase(url) ? { ca: SUPABASE_CA } : undefined,
+    ssl: sslFor(url),
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     idleTimeoutMillis: IDLE_TIMEOUT_MS,
     query_timeout: STATEMENT_TIMEOUT_MS + 5_000,
