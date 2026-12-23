@@ -141,13 +141,14 @@ export async function addNote(key: BotKey, id: string, body: z.infer<typeof Note
 
 export const StageBody = z.object({
   to: z.enum(STAGES),
+  /** Accepted from older callers and ignored: the launch records the address. */
   siteUrl: z.url({ protocol: /^https$/ }).optional(),
   note: z.string().trim().max(4000).optional(),
 });
 
 const STAGE_EFFECTS: Partial<Record<Stage, (lead: Business, body: z.infer<typeof StageBody>, reason: string) => Promise<void>>> = {
   opted_out: (lead, _body, reason) => optOut(lead, reason),
-  live: (lead, body) => updateBusiness(lead.id, { stage: "live", siteUrl: body.siteUrl, launchedAt: new Date() }),
+  live: (lead) => updateBusiness(lead.id, { stage: "live", launchedAt: lead.launchedAt ?? new Date() }),
 };
 
 async function applyStage(lead: Business, body: z.infer<typeof StageBody>, actor: string) {
@@ -160,10 +161,10 @@ export async function moveStage(key: BotKey, id: string, body: z.infer<typeof St
   const lead = await ownedLead(key, id);
   const bot = key.bot as Bot;
   if (!canMove(bot, lead.stage, body.to)) throw new BotError(403, `You can't move a lead from ${lead.stage} to ${body.to}. Flag it for a founder instead.`);
-  if (body.to === "live" && !body.siteUrl) throw new BotError(400, "Moving a lead to live needs siteUrl, the live https address.");
+  if (body.to === "live" && !lead.siteUrl) throw new BotError(409, "This site hasn't launched, so it can't be marked live. Launch it, or flag it for a founder.");
   const actor = actorOf(key);
   if (body.note) await record(actor, "handoff note", { businessId: lead.id, detail: body.note });
   await applyStage(lead, body, actor);
-  await record(actor, `moved to ${body.to}`, { businessId: lead.id, detail: body.siteUrl ?? "" });
+  await record(actor, `moved to ${body.to}`, { businessId: lead.id, detail: body.to === "live" ? lead.siteUrl : "" });
   return { ok: true, stage: body.to };
 }
