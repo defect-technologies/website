@@ -35,3 +35,18 @@ test("a website without a dot in its host is rejected", () => {
   assert.equal(checked.ok, false);
   if (!checked.ok) assert.match(checked.errors.website ?? "", /sunrisebakery\.com/);
 });
+
+test("an email address, a placeholder word and a mistyped host are not websites", () => {
+  for (const website of ["a@b.com", "none", "none.", "joes,com", "192.168.0.1"]) {
+    assert.equal(checkRequest(formWith({ ...COMPLETE, website })).ok, false, website);
+  }
+});
+
+test("a full stop after the address is dropped, and a social page counts", () => {
+  const website = (typed: string) => {
+    const checked = checkRequest(formWith({ ...COMPLETE, website: typed }));
+    return checked.ok && checked.values.website;
+  };
+  assert.equal(website("sunrisebakery.com."), "https://sunrisebakery.com");
+  assert.equal(website("facebook.com/joes"), "https://facebook.com/joes");
+});

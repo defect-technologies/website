@@ -124,12 +124,13 @@ async function Conversation({ id }: { id: string }) {
 
 /** Mail from someone who is not a business yet, with what a founder can do about its kind. */
 async function Request({ request }: { request: InboundRequest }) {
-  if (request.kind === "request") {
+  const heldCall = request.kind === "held" && request.source === "call";
+  if (request.kind === "founder" || heldCall) return <FounderEmailCard request={request} />;
+  if (request.kind === "request" || request.kind === "held") {
     const lead = (await leadMatcher())(request);
     const matched: MatchedLead = lead ? { id: lead.id, businessName: lead.businessName, stage: lead.stage } : null;
     return <RequestCard request={request} lead={matched} />;
   }
-  if (request.kind === "founder") return <FounderEmailCard request={request} />;
   const sorted = request.kind === "bot";
   return (
     <div className="bg-surface shadow-card flex flex-col gap-3 rounded-2xl p-5">
@@ -148,6 +149,15 @@ function Selected({ item }: { item: InboxItem }) {
       <Heading title={item.name} />
       <Request request={item.request} />
     </>
+  );
+}
+
+function Held({ items, all, selectedId }: { items: InboxItem[]; all: boolean; selectedId: string | null }) {
+  if (items.length === 0) return null;
+  return (
+    <Fold title={`Caught by the spam check, ${items.length}`} open={items.some((item) => item.id === selectedId)}>
+      <List items={items} all={all} selectedId={selectedId} />
+    </Fold>
   );
 }
 
@@ -173,11 +183,11 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const readAt = readStarted();
   const query = await searchParams;
   const all = query.view === "all";
-  const { waiting, all: everything, past } = await inbox();
+  const { waiting, all: everything, held, past } = await inbox();
   const items = all ? everything : waiting;
   const selectedId = query.b ?? query.r ?? null;
   // A conversation opened from a link stays open when it is not in the short list.
-  const selected = selectedId ? (everything.find((item) => item.id === selectedId) ?? null) : null;
+  const selected = selectedId ? ([...everything, ...held].find((item) => item.id === selectedId) ?? null) : null;
   const listHidden = selected ? "max-lg:hidden" : "";
 
   return (
@@ -192,6 +202,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         <div className={`flex flex-col gap-4 ${listHidden}`}>
           <Views all={all} waiting={waiting.length} />
           {items.length === 0 ? <EmptyState title={all ? "No conversations yet" : "Nobody waits for you"} /> : <List items={items} all={all} selectedId={selectedId} />}
+          <Held items={held} all={all} selectedId={selectedId} />
           {all && <Past requests={past} />}
         </div>
         <div className={`flex max-w-2xl min-w-0 flex-col gap-5 ${selected ? "" : "max-lg:hidden"}`}>

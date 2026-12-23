@@ -12,8 +12,8 @@ export type InboxItem =
 
 const requestName = (request: InboundRequest) => request.businessName || request.name || request.email;
 
-/** A form request shows what they told us; an email shows its subject, or its first words when it has none. */
-const requestPreview = (request: InboundRequest) => (request.source === "form" ? request.about : request.subject || request.body);
+/** A form shows what they told us; an email shows its subject, or its first words when it has none. */
+const requestPreview = (request: InboundRequest) => (request.source === "email" ? request.subject || request.body : request.about || request.subject);
 
 function requestItem(request: InboundRequest, waits: boolean): InboxItem {
   return { kind: "request", id: request.id, name: requestName(request), preview: requestPreview(request), at: request.at, unread: 0, waits, ours: false, request };
@@ -22,9 +22,10 @@ function requestItem(request: InboundRequest, waits: boolean): InboxItem {
 /**
  * Inbox as it is listed: who waits for a founder's answer, and every conversation, the newest first. Mail a bot answers
  * is in the full list only, and mail a program sent is in neither.
+ * Forms held for review are their own list, so they add nothing to the count of who waits.
  */
 export async function inbox() {
-  const [threads, { rows }, forFounders, forBots, past] = await Promise.all([threadsOnce(), pipeline(), openFromPeople(["request", "founder", "unsorted"]), openFromPeople(["bot"]), pastRequests(30)]);
+  const [threads, { rows }, forFounders, forBots, held, past] = await Promise.all([threadsOnce(), pipeline(), openFromPeople(["request", "founder", "unsorted"]), openFromPeople(["bot"]), openFromPeople(["held"]), pastRequests(30)]);
   const places = new Map(rows.map((row) => [row.business.id, row.place]));
   const conversations: InboxItem[] = threads.map((thread) => ({
     kind: "thread",
@@ -38,7 +39,7 @@ export async function inbox() {
     step: places.get(thread.business.id)?.step ?? "closed",
   }));
   const all = [...conversations, ...forFounders.map((request) => requestItem(request, true)), ...forBots.map((request) => requestItem(request, false))].sort((a, b) => b.at.getTime() - a.at.getTime());
-  return { waiting: all.filter((item) => item.waits), all, past };
+  return { waiting: all.filter((item) => item.waits), all, held: held.map((request) => requestItem(request, false)), past };
 }
 
 export type Inbox = Awaited<ReturnType<typeof inbox>>;

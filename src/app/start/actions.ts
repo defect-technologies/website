@@ -2,7 +2,10 @@
 
 import { headers } from "next/headers";
 import { checkRequest, type RequestErrors } from "@/lib/requestForm";
-import { createFormRequest, formIsBusy, hashAddress } from "@/server/inbound/requests";
+import { filledTrap } from "@/lib/spamTrap";
+import { takeSlots } from "@/server/attempts";
+import { holdForReview, type HeldEntry } from "@/server/inbound/held";
+import { createFormRequest, formCaps, hashAddress, type FormRequest } from "@/server/inbound/requests";
 
 /** "failed" never comes from the server: the form sets it when the request itself doesn't get through. */
 export type RequestFormState =
@@ -20,19 +23,33 @@ async function clientAddress() {
   return list.get("x-forwarded-for")?.split(",")[0]?.trim() || list.get("x-real-ip") || "unknown";
 }
 
-/** Bots fill the hidden field or post faster than anyone types. They're told it went through, so they don't retry. */
-function looksAutomated(form: FormData) {
+function trapReason(form: FormData): string | null {
+  if (filledTrap(form)) return "Filled the hidden field";
   const elapsed = Number(form.get("elapsed"));
-  return Boolean(form.get("company")) || !Number.isFinite(elapsed) || elapsed < FASTEST_HUMAN_MS;
+  return Number.isFinite(elapsed) && elapsed >= FASTEST_HUMAN_MS ? null : "Sent faster than a person types";
+}
+
+/** A held request is told it went through, so a script doesn't retry and a person isn't turned away. */
+async function hold(entry: Partial<HeldEntry> & Pick<HeldEntry, "source" | "email">, reason: string): Promise<RequestFormState> {
+  return (await holdForReview(entry, reason)) ? { state: "sent", email: entry.email } : { state: "busy" };
+}
+
+async function takeRequest(request: FormRequest, ipHash: string): Promise<RequestFormState> {
+  const slots = await takeSlots(formCaps(ipHash));
+  if (!slots.ok) return slots.refused.bucket === "start-day" ? hold({ ...request, source: "form", ipHash }, "Over the day's limit") : { state: "busy" };
+  try {
+    await createFormRequest(request, ipHash);
+  } catch (error) {
+    await slots.release();
+    throw error;
+  }
+  return { state: "sent", email: request.email };
 }
 
 export async function submitRequest(_previous: RequestFormState, form: FormData): Promise<RequestFormState> {
   const checked = checkRequest(form);
   if (!checked.ok) return { state: "invalid", errors: checked.errors };
-  const request = checked.values;
-  if (looksAutomated(form)) return { state: "sent", email: request.email };
   const ipHash = hashAddress(await clientAddress());
-  if (await formIsBusy(ipHash)) return { state: "busy" };
-  await createFormRequest(request, ipHash);
-  return { state: "sent", email: request.email };
+  const reason = trapReason(form);
+  return reason ? hold({ ...checked.values, source: "form", ipHash }, reason) : takeRequest(checked.values, ipHash);
 }
