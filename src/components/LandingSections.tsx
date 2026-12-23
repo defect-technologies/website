@@ -1,8 +1,8 @@
-import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
 import { CLOSING, SAVINGS, WEBSITES } from "@/content/headlines";
 import { DEFECT, FREELANCER, FREELANCER_SOURCE, firstYear, priceRange, type PriceRow } from "@/content/pricing";
 import { ButtonLink } from "./Button";
 import PaintedHeadline from "./PaintedHeadline";
+import RequestWebsiteLink from "./RequestWebsiteLink";
 import ScrapeReveal from "./ScrapeReveal";
 
 const SECTION = "mx-auto w-full max-w-6xl px-4 py-[14vh] sm:px-8";
@@ -108,7 +108,7 @@ export function SavingsSection() {
         <PriceTable />
         <PriceStack />
       </div>
-      <p className={BODY}>Hosting and every change you send us are included.</p>
+      <p className={BODY}>Hosting and everyday updates are included. We never charge for anything bigger without asking you. You can cancel anytime.</p>
       <p className="text-ink-soft text-sm">
         Freelancer prices come from{" "}
         <a className="decoration-ink/30 hover:decoration-ink underline underline-offset-4" href={FREELANCER_SOURCE.href}>
@@ -125,9 +125,7 @@ export function Closing() {
     <section className={`${SECTION} flex flex-col items-center gap-12 pb-[20vh] text-center`}>
       <PaintedHeadline as="h2" headline={CLOSING} style={{ fontSize: "clamp(1.75rem, 6vw, 5rem)" }} />
       <div className="flex flex-wrap justify-center gap-3">
-        <ButtonLink href="/start" icon={<ArrowRight size={20} weight="bold" aria-hidden="true" />}>
-          Request a website
-        </ButtonLink>
+        <RequestWebsiteLink />
         <ButtonLink href="/team" variant="soft">
           Meet the team
         </ButtonLink>
