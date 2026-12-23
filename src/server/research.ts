@@ -1,9 +1,11 @@
 import "server-only";
 import { DEFAULT_RESEARCH, searchKey, type ResearchSettings, type Search } from "@/lib/research";
+import { and, desc, eq, isNull, ne } from "drizzle-orm";
 import { db } from "./db/client";
-import { settings } from "./db/schema";
+import { prospects, settings } from "./db/schema";
 import { addLeadRows } from "./leads/import";
 import type { ProspectInput } from "./prospects";
+import { leadsWaitingToBuild } from "./runner/jobs";
 import { storedSetting } from "./settings";
 
 const RESEARCH_KEY = "research";
@@ -50,12 +52,60 @@ function leadRow(input: ProspectInput): Record<string, string> {
 }
 
 /**
- * With the nightly search on, every audited business that needs a redesign and shows an email becomes a lead, and the
- * runner builds it on its own. The lead finder already left out online stores, chains and directories.
+ * Every admin page reads every lead, and the runner builds a few a day, so a large search leaves most of what it found
+ * in the prospect database until there is room.
+ */
+export const LEADS_WAITING_AT_MOST = 1000;
+
+async function roomForLeads(): Promise<number> {
+  if (!(await researchSettings()).enabled) return 0;
+  return Math.max(0, LEADS_WAITING_AT_MOST - (await leadsWaitingToBuild()));
+}
+
+const EMAIL_READY = "email-ready";
+
+/**
+ * With the nightly search on, the audited businesses that need a redesign and show an email become leads, the most
+ * outdated first, and the runner builds them on its own. The lead finder already left out online stores, chains and
+ * directories. Those that don't fit under LEADS_WAITING_AT_MOST wait as prospects for topUpLeads.
  */
 export async function addLeadsFromProspects(inputs: ProspectInput[]): Promise<number> {
-  if (!(await researchSettings()).enabled) return 0;
-  const ready = inputs.filter((input) => input.lead_type === "email-ready" && input.email && input.website);
+  const ready = inputs.filter((input) => input.lead_type === EMAIL_READY && input.email && input.website);
   if (!ready.length) return 0;
-  return (await addLeadRows(ready.map(leadRow))).added;
+  const mostOutdated = ready.sort((a, b) => b.outdated_score - a.outdated_score).slice(0, await roomForLeads());
+  if (!mostOutdated.length) return 0;
+  return (await addLeadRows(mostOutdated.map(leadRow))).added;
+}
+
+function storedLeadRow(prospect: typeof prospects.$inferSelect): Record<string, string> {
+  return {
+    place_id: prospect.placeId ?? "",
+    business_name: prospect.businessName,
+    website: prospect.website,
+    email: prospect.email,
+    instagram: prospect.instagram,
+    platform: prospect.platform,
+    copyright_year: prospect.copyrightYear?.toString() ?? "",
+    outdated_score: prospect.outdatedScore.toString(),
+    outdated_signals: prospect.signals.join(","),
+    problem_summary: prospect.problemSummary,
+    lead_type: prospect.leadType,
+    niche: prospect.niche,
+    area: prospect.area,
+    found_date: prospect.foundAt.toISOString().slice(0, 10),
+  };
+}
+
+/** Moves the most outdated prospects that need a redesign and show an email into the leads, as far as there is room. */
+export async function topUpLeads(): Promise<{ added: number }> {
+  const room = await roomForLeads();
+  if (!room) return { added: 0 };
+  const best = await (await db())
+    .select()
+    .from(prospects)
+    .where(and(eq(prospects.leadType, EMAIL_READY), isNull(prospects.businessId), ne(prospects.email, ""), ne(prospects.website, ""), ne(prospects.businessName, "")))
+    .orderBy(desc(prospects.outdatedScore))
+    .limit(room);
+  if (!best.length) return { added: 0 };
+  return { added: (await addLeadRows(best.map(storedLeadRow))).added };
 }
