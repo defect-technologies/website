@@ -37,11 +37,23 @@ async function insertThenCount(caps: Cap[]): Promise<Slots> {
   return { ok: true, release: () => giveBack(taken) };
 }
 
-let earlierTurns: Promise<unknown> = Promise.resolve();
+const lastTurnByBucket = new Map<string, Promise<unknown>>();
 
-/** Requests that reach one instance together take turns, so a burst fills a cap instead of refusing all of itself. */
+/**
+ * On one instance, requests that share a bucket take turns, so a burst fills a cap instead of refusing all of itself.
+ * Requests with no bucket in common never wait for each other.
+ */
 export function takeSlots(caps: Cap[]): Promise<Slots> {
-  const turn = earlierTurns.then(() => insertThenCount(caps));
-  earlierTurns = turn.catch(() => undefined);
+  const buckets = caps.map((cap) => cap.bucket);
+  const turn = Promise.all(buckets.map((bucket) => lastTurnByBucket.get(bucket))).then(() => insertThenCount(caps));
+  const settled: Promise<void> = turn.then(
+    () => forget(buckets, settled),
+    () => forget(buckets, settled),
+  );
+  for (const bucket of buckets) lastTurnByBucket.set(bucket, settled);
   return turn;
+}
+
+function forget(buckets: string[], settled: Promise<unknown>) {
+  for (const bucket of buckets) if (lastTurnByBucket.get(bucket) === settled) lastTurnByBucket.delete(bucket);
 }
