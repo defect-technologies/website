@@ -57,7 +57,7 @@ export default async function Team({ signedIn }: { signedIn: string }) {
         ))}
       </div>
       <section aria-labelledby="add-designer" className="flex flex-col gap-3">
-        <h2 id="add-designer" className="text-lg font-semibold">
+        <h2 id="add-designer" className="heading-section">
           Add a designer
         </h2>
         <p className="text-ink-soft max-w-prose text-sm text-pretty">A designer signs in with Google, takes waiting designs, chooses one and reviews the build. They earn one month of the fee for each design that a business signs up for.</p>

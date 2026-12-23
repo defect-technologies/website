@@ -118,13 +118,13 @@ async function prepare(kind: EmailKind, id: string, problem?: string, edits?: Em
   if (refused) return refused;
   const business = edits ? { ...stored, email: edits.to[0] } : stored;
   const body = edits?.body ?? composeBody(kind, business, settings, problem);
-  const problems = blockers(business, settings, context, body, { kind, edited: Boolean(edits) });
+  const thread = kind === "requested" ? ((await requestThreads([business.id])).get(business.id) ?? null) : null;
+  const subject = edits?.subject ?? composeSubject(kind, business, settings, await firstSubject(business), thread);
+  const problems = blockers(business, settings, context, body, { kind, edited: Boolean(edits), subject });
   if (problems.length > 0) return problems[0];
   const recipients = recipientsOf(business, edits);
   const unreachable = await unreachableReason(business, recipients, context);
   if (unreachable) return unreachable;
-  const thread = kind === "requested" ? ((await requestThreads([business.id])).get(business.id) ?? null) : null;
-  const subject = edits?.subject ?? composeSubject(kind, business, settings, await firstSubject(business), thread);
   return { business, recipients, subject, body, thread };
 }
 

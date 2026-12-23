@@ -15,6 +15,7 @@ export const metadata: Metadata = { title: "To do" };
 const MISSED: Record<string, string> = {
   taken: "Another designer decided on those designs first.",
   gone: "Those designs were decided or cleared before you chose.",
+  notes: "Write what the new designs should do differently, then ask for them again.",
 };
 
 const DONE: Record<string, string> = {
@@ -36,10 +37,10 @@ export default async function DesignerHomePage({ searchParams }: { searchParams:
     <>
       <div className="flex flex-col gap-4">
         <PageHeader title="To do" />
+        {missedMessage && <Notice tone="warn">{missedMessage}</Notice>}
+        {doneMessage && <Notice tone="good">{doneMessage}</Notice>}
         <HowItWorks open={!businesses.length} />
       </div>
-      {missedMessage && <Notice tone="warn">{missedMessage}</Notice>}
-      {doneMessage && <Notice tone="good">{doneMessage}</Notice>}
       {next && <UpNext turn={next} />}
       {sites.length > 0 && (
         <Section title="Your sites to check" count={sites.length}>

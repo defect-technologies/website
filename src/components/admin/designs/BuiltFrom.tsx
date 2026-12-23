@@ -11,8 +11,8 @@ export default function BuiltFrom({ design }: { design: BuiltDesign | null }) {
   const { option } = design;
   return (
     <Card className="flex flex-col gap-3 p-3">
-      <a href={option.pictures.board} target="_blank" rel="noreferrer" className="focus-visible:outline-ink rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2">
-        <BoardPicture src={option.pictures.desktop} alt={`The first screen of design ${design.letter.toUpperCase()}, ${option.name}, which the preview was built from. Opens its whole board.`} className="aspect-[16/10] rounded-lg object-cover object-top" />
+      <a href={option.pictures.board} target="_blank" rel="noreferrer" className="focus-visible:outline-ink rounded-picture focus-visible:outline-2 focus-visible:outline-offset-2">
+        <BoardPicture src={option.pictures.desktop} alt={`The first screen of design ${design.letter.toUpperCase()}, ${option.name}, which the preview was built from. Opens its whole board.`} className="aspect-[16/10] rounded-picture object-cover object-top" />
       </a>
       <div className="flex flex-col gap-2 px-2 pb-2">
         <h2 className="flex min-w-0 items-center gap-3">

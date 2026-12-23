@@ -69,7 +69,7 @@ function NoteField({ leadId, photo, number, onProblem }: { leadId: string; photo
         onChange={(event) => setNote(event.target.value)}
         onBlur={save}
         onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), event.currentTarget.blur())}
-        className="bg-surface border-ink/15 focus-visible:border-ink focus-visible:outline-ink/20 h-10 min-w-0 flex-1 rounded-lg border px-2.5 text-base focus-visible:outline-2 focus-visible:outline-offset-0 sm:text-sm"
+        className="bg-surface border-ink/15 focus-visible:border-ink focus-visible:outline-ink/20 h-10 min-w-0 flex-1 rounded-control border px-2.5 text-base focus-visible:outline-2 focus-visible:outline-offset-0 sm:text-sm"
       />
     </>
   );
@@ -177,7 +177,7 @@ export default function InspoPhotos({ leadId, photos, heading: Heading = "h2", h
       className={`-m-2 flex flex-col gap-3 rounded-2xl p-2 transition-shadow duration-150 ${dragging ? "ring-ink/40 ring-2" : ""}`}
     >
       <div className="flex flex-col gap-1">
-        <Heading id={headingId} className="flex items-baseline gap-2 text-lg font-semibold">
+        <Heading id={headingId} className="heading-section flex items-baseline gap-2">
           Inspo photos
           {photos.length > 0 && <span className="text-ink-faint font-normal tabular-nums">{photos.length}</span>}
         </Heading>

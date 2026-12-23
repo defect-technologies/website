@@ -55,7 +55,7 @@ export default function Conversation({ business, thread, mailboxes, heading = tr
       <header className="flex flex-wrap items-center justify-between gap-3">
         {heading && (
           <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-2xl font-semibold">
+            <h2 className="heading-card">
               <Link href={`/admin/business/${business.id}`} className="hover:underline focus-visible:outline-2 focus-visible:outline-ink">
                 {business.businessName}
               </Link>
@@ -71,7 +71,7 @@ export default function Conversation({ business, thread, mailboxes, heading = tr
         <Notice tone="bad">Opted out. Nothing more can be sent.</Notice>
       ) : (
         <Card className="p-4">
-          <ReplyBox businessId={business.id} to={to} from={mailbox?.email ?? null} />
+          <ReplyBox key={business.id} businessId={business.id} to={to} from={mailbox?.email ?? null} />
         </Card>
       )}
       <Thread business={business} thread={thread} mailboxes={mailboxes} />

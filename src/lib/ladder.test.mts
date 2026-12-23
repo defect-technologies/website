@@ -13,6 +13,7 @@ const lead = (facts: Partial<LadderFacts> = {}): LadderFacts => ({
   previewRequested: false,
   firstSent: false,
   followedUp: false,
+  followUpDue: false,
   opened: false,
   paid: false,
   cancelled: false,
@@ -158,4 +159,9 @@ test("a reply no bot will answer waits for a founder at every stage that talks",
   }
   assert.equal(causeOf(lead({ stage: "replied", lastMessage: "in" })), "talking_ours");
   assert.equal(causeOf(lead({ stage: "live", paid: true, cancelled: true, lastMessage: "in", unanswered: true })), "yours_to_answer");
+});
+
+test("a due follow-up that only a founder can send waits for the founder", () => {
+  const sent = lead({ stage: "sent", firstSent: true, opened: true, followUpDue: true });
+  assert.deepEqual(placeOf(sent, SETTINGS), { step: "emailed", cause: "emailed_follow_up_due" });
 });

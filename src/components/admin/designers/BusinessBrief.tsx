@@ -18,7 +18,7 @@ function Problems({ summary }: { summary: string }) {
   if (!problems.length) return null;
   return (
     <Card className="flex flex-col gap-3 p-5">
-      <h2 className="text-lg font-semibold">What&rsquo;s wrong with their site today</h2>
+      <h2 className="heading-section">What&rsquo;s wrong with their site today</h2>
       <ul className="flex flex-col gap-1.5">
         {problems.map((problem) => (
           <li key={problem} className="text-ink-soft flex items-start gap-2 text-pretty">
@@ -41,7 +41,7 @@ export default function BusinessBrief({ businessName, place, website, problemSum
       </ButtonLink>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-2">
-          <h1 className="font-display text-5xl leading-none font-black text-balance">{businessName}</h1>
+          <h1 className="heading-page text-balance">{businessName}</h1>
           {place && <p className="text-ink-soft text-lg">{place}</p>}
         </div>
         {website && (
@@ -54,7 +54,7 @@ export default function BusinessBrief({ businessName, place, website, problemSum
         <Problems summary={problemSummary} />
         {notesBehind && (
           <Card className="flex flex-col gap-2 p-5">
-            <h2 className="text-lg font-semibold">These were drawn again with this note</h2>
+            <h2 className="heading-section">These were drawn again with this note</h2>
             <p className="text-ink-soft max-w-prose text-pretty whitespace-pre-line">{notesBehind}</p>
           </Card>
         )}

@@ -117,7 +117,7 @@ function Signals({ prospect }: { prospect: Prospect }) {
         <li key={signal.name} className="text-pretty">
           <span className="font-medium">{signal.plain ? signal.plain.charAt(0).toUpperCase() + signal.plain.slice(1) : signalLabel(signal.name)}</span>
           {signal.points !== undefined && <span className="text-ink-faint tabular-nums"> −{signal.points}</span>}
-          {signal.detail && <span className="text-ink-soft"> · {signal.detail}</span>}
+          {signal.detail && <span className="text-ink-soft block">{signal.detail}</span>}
         </li>
       ))}
     </ul>
@@ -209,7 +209,7 @@ function ProspectRow({ prospect }: { prospect: Prospect }) {
               Open the lead
             </Link>
           ) : (
-            <div className="relative flex min-h-9 items-center">
+            <div className="relative flex min-h-9 items-center justify-end pr-2">
               <ConfirmRowButton action={suppressProspectAction} id={prospect.id} label={`Delete and block ${prospect.businessName || prospect.domain}`} confirmLabel="Delete and block" />
             </div>
           )}
@@ -232,7 +232,7 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
   const filtered = params({ ...filters, sort: "newest", page: 1 }).size > 0;
 
   return (
-    <>
+    <div data-wide className="flex flex-col gap-6">
       <StepPageTop title="Searched businesses" step="found" />
       <FilterBar
         action="/admin/sites/prospects"
@@ -293,6 +293,6 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
           <Pages filters={filters} total={total} />
         </section>
       )}
-    </>
+    </div>
   );
 }

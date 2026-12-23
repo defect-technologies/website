@@ -2,7 +2,7 @@ import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import type { ComponentProps, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 
 const CONTROL =
-  "bg-surface border-ink/15 w-full rounded-lg border px-3 py-2 text-base text-ink placeholder:text-ink-faint focus-visible:border-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ink/20";
+  "bg-surface border-ink/15 w-full rounded-control border px-3 py-2 text-base text-ink placeholder:text-ink-faint focus-visible:border-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ink/20";
 
 /** error is shown under the field, and the control points to it so screen readers read it with the field. */
 type Labelled = { label: string; hint?: ReactNode; error?: string };

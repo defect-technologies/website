@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "Dashboard" };
 function SiteHeading({ name, liveAt }: { name: string; liveAt: string | null }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <h1 className="text-3xl font-semibold text-balance sm:text-4xl">{name}</h1>
+      <h1 className="heading-page text-balance">{name}</h1>
       {liveAt && (
         <a href={liveAt} target="_blank" rel="noreferrer" className="text-ink-soft hover:text-ink inline-flex items-center gap-1 self-start underline decoration-ink/20 underline-offset-4">
           {new URL(liveAt).host}

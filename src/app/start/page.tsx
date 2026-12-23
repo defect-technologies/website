@@ -21,7 +21,7 @@ export default function StartPage() {
     <>
       <SiteNav page="start" />
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-12 px-4 pt-32 pb-[16vh] sm:px-8">
-        <PaintedHeadline as="h1" headline={QUESTION} style={{ fontSize: "clamp(min(2.5rem, 11vw), 8vw, 6.5rem)" }} />
+        <PaintedHeadline as="h1" headline={QUESTION} className="text-painted-start" />
         <RequestForm />
         <p className="text-ink-soft -mt-6 w-full self-end lg:max-w-[34rem]">
           Rather talk first?{" "}

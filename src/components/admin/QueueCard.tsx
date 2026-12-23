@@ -1,15 +1,20 @@
 "use client";
 
-import { ArrowCounterClockwise, Check, CheckCircle, FloppyDisk, LinkSimple, PaperPlaneTilt, PencilSimple, PencilSimpleLine, Plus } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowRight, Check, CheckCircle, FloppyDisk, LinkSimple, PaperPlaneTilt, PencilSimple, PencilSimpleLine, Plus } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, useTransition, type ReactNode } from "react";
-import { discardDraft, saveDraft, sendFromQueue, skipFromQueue, undoSkip } from "@/app/admin/(panel)/outreachActions";
+import { discardDraft, saveDraft, sendFromQueue } from "@/app/admin/(panel)/outreachActions";
+import { confirmNameAction, passAction } from "@/app/admin/(panel)/pipeline/actions";
 import type { EmailDraft } from "@/lib/emailDraft";
+import { MAYBE_SENT } from "@/lib/failures";
 import { withLinkMarkup } from "@/lib/emailMarkup";
+import { attempt } from "@/lib/attempt";
 import { asClause, fillTemplate, type TemplateValues } from "@/lib/emailTemplate";
 import type { Business } from "@/server/db/schema";
 import type { EmailKind } from "@/server/outreach/compose";
-import { Button } from "../Button";
+import { Button, ButtonLink } from "../Button";
+import ConfirmButton from "./ConfirmButton";
+import SubmitButton from "./SubmitButton";
 import { TextAreaField, TextField } from "./fields";
 import Letter from "./Letter";
 import PreviewThumb from "./PreviewThumb";
@@ -24,12 +29,17 @@ type QueueCardProps = {
   values: TemplateValues;
   blockers: string[];
   editBlockers: string[];
+  nameToConfirm: string | null;
   limitReached: boolean;
+  /** Reasons the page shows once above the card, so the card leaves them out. */
+  setupProblems?: string[];
+  /** On a lane of Today: where this card is, and where Later goes. */
+  lane?: { at: number; next: string };
   /** Inside another card: no frame of its own and no preview picture. */
   plain?: boolean;
 };
 
-type Outcome = { state: "idle" } | { state: "sent"; to: string } | { state: "skipped" } | { state: "error"; message: string };
+type Outcome = { state: "idle" } | { state: "sent"; to: string } | { state: "error"; message: string };
 
 const REFRESH_AFTER_MS = 1600;
 
@@ -43,7 +53,7 @@ function ProblemEditor({ value, onChange, onDone }: { value: string; onChange: (
       onFocus={(event) => event.target.select()}
       onBlur={onDone}
       onKeyDown={(event) => event.key === "Enter" && onDone()}
-      className="bg-surface border-ink/30 my-0.5 w-full rounded-md border px-2 py-1 focus-visible:outline-2 focus-visible:outline-ink/20"
+      className="bg-surface border-ink/30 my-0.5 w-full rounded-control border px-2 py-1 focus-visible:outline-2 focus-visible:outline-ink/20"
     />
   );
 }
@@ -58,7 +68,7 @@ function ProblemMark({ text, onEdit }: { text: string; onEdit: () => void }) {
         onClick={onEdit}
         aria-label="Edit the problem line"
         title="Edit the problem line"
-        className="text-ink-faint hover:bg-paper-shade hover:text-ink mx-0.5 inline-grid size-7 place-items-center rounded-md align-middle focus-visible:outline-2 focus-visible:outline-ink"
+        className="text-ink-faint hover:bg-paper-shade hover:text-ink mx-0.5 inline-grid size-7 place-items-center rounded-control align-middle focus-visible:outline-2 focus-visible:outline-ink"
       >
         <PencilSimple size={16} aria-hidden="true" />
       </button>
@@ -73,19 +83,6 @@ function SentRow({ name, to }: { name: string; to: string }) {
       <p role="status">
         Sent to {name} at <span className="font-medium">{to}</span>
       </p>
-    </Card>
-  );
-}
-
-function SkippedRow({ name, onUndo, pending }: { name: string; onUndo: () => void; pending: boolean }) {
-  return (
-    <Card className="flex items-center justify-between gap-3 px-5 py-3">
-      <p role="status" className="text-ink-soft">
-        Skipped {name}. It&apos;s marked lost in the pipeline.
-      </p>
-      <Button size="sm" variant="ghost" onClick={onUndo} disabled={pending} icon={<ArrowCounterClockwise size={16} aria-hidden="true" />}>
-        Undo
-      </Button>
     </Card>
   );
 }
@@ -149,21 +146,35 @@ const sameDraft = (draft: EmailDraft, saved: EmailDraft | null) => DRAFT_FIELDS.
 function useEmailEdits(business: Business, kind: EmailKind, subject: string, composedBody: () => string) {
   const [saved, setSaved] = useState(() => savedDraftFor(business, kind));
   const [edits, setEdits] = useState<EmailDraft | null>(saved);
+  const [typed, setTyped] = useState(false);
+  const [failure, setFailure] = useState("");
   const [saving, startSaving] = useTransition();
-  const start = () => setEdits({ to: business.email, cc: "", bcc: "", subject, body: composedBody() });
-  const change = (field: keyof EmailDraft, value: string) => setEdits((current) => current && { ...current, [field]: value });
+  const start = () => {
+    setTyped(false);
+    setEdits({ to: business.email, cc: "", bcc: "", subject, body: composedBody() });
+  };
+  const change = (field: keyof EmailDraft, value: string) => {
+    setTyped(true);
+    setEdits((current) => current && { ...current, [field]: value });
+  };
   const save = () =>
     startSaving(async () => {
-      if (edits && (await saveDraft(kind, business.id, edits)).ok) setSaved(edits);
+      if (!edits) return;
+      const { ok } = await attempt(() => saveDraft(kind, business.id, edits), { ok: false });
+      setFailure(ok ? "" : "The draft wasn't saved. Check your connection and try again.");
+      if (ok) setSaved(edits);
     });
+  const forget = () => {
+    setFailure("");
+    setEdits(null);
+    setSaved(null);
+  };
   const discard = () =>
     startSaving(async () => {
-      setEdits(null);
-      if (!saved) return;
-      setSaved(null);
-      await discardDraft(business.id);
+      if (saved && !(await attempt(async () => discardDraft(business.id).then(() => true), false))) return setFailure("The draft wasn't removed. Check your connection and try again.");
+      forget();
     });
-  return { edits, start, change, save, discard, saving, unsaved: edits !== null && !sameDraft(edits, saved) };
+  return { edits, start, change, save, discard, saving, failure, hasOwnWords: typed || saved !== null, unsaved: edits !== null && !sameDraft(edits, saved) };
 }
 
 type EmailEditing = ReturnType<typeof useEmailEdits>;
@@ -281,42 +292,93 @@ function EditControls({ editing, pending, onStart, onDiscard }: { editing: Email
   return (
     <>
       <SaveDraftButton editing={editing} busy={busy} />
-      <Button variant="ghost" onClick={onDiscard} disabled={busy} icon={<ArrowCounterClockwise size={18} aria-hidden="true" />}>
-        Use the template
-      </Button>
+      <UseTemplate editing={editing} busy={busy} onDiscard={onDiscard} />
     </>
   );
 }
 
-type ActionsProps = { blockers: string[]; error: string; cannotSend: boolean; pending: boolean; onSend: () => void; onSkip: () => void; editControls: ReactNode };
+/** Goes back to the template. It asks first when that would lose what a founder wrote. */
+function UseTemplate({ editing, busy, onDiscard }: { editing: EmailEditing; busy: boolean; onDiscard: () => void }) {
+  const icon = <ArrowCounterClockwise size={18} aria-hidden="true" />;
+  if (!editing.hasOwnWords) {
+    return (
+      <Button variant="ghost" onClick={onDiscard} disabled={busy} icon={icon}>
+        Use the template
+      </Button>
+    );
+  }
+  return <ConfirmButton label="Use the template" icon={icon} warning="Your changes to this email are removed." confirmLabel="Remove them" onConfirm={async () => onDiscard()} />;
+}
 
-function QueueActions({ blockers, error, cannotSend, pending, onSend, onSkip, editControls }: ActionsProps) {
+type ActionsProps = {
+  business: Business;
+  blockers: string[];
+  nameToConfirm: string | null;
+  error: string;
+  cannotSend: boolean;
+  pending: boolean;
+  lane?: QueueCardProps["lane"];
+  onSend: () => void;
+  editControls: ReactNode;
+};
+
+function ConfirmName({ business }: { business: Business }) {
+  return (
+    <form action={confirmNameAction} className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <input type="hidden" name="id" value={business.id} />
+      <span>Check that &ldquo;{business.businessName}&rdquo; is the real business name.</span>
+      <SubmitButton variant="soft" size="sm" icon={<Check size={16} weight="bold" aria-hidden="true" />}>
+        This name is right
+      </SubmitButton>
+    </form>
+  );
+}
+
+function Blockers({ business, blockers, nameToConfirm }: Pick<ActionsProps, "business" | "blockers" | "nameToConfirm">) {
+  if (blockers.length === 0) return null;
+  return (
+    <Notice tone="warn">
+      <ul className="flex flex-col gap-1">
+        {blockers.map((blocker) => (
+          <li key={blocker}>{blocker === nameToConfirm ? <ConfirmName business={business} /> : blocker}</li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
+
+function PassButton({ business, lane }: Pick<ActionsProps, "business" | "lane">) {
+  return (
+    <form action={passAction}>
+      <input type="hidden" name="id" value={business.id} />
+      {lane && <input type="hidden" name="at" value={lane.at} />}
+      <SubmitButton variant="ghost">Pass on this business</SubmitButton>
+    </form>
+  );
+}
+
+function QueueActions({ business, blockers, nameToConfirm, error, cannotSend, pending, lane, onSend, editControls }: ActionsProps) {
   return (
     <>
-      {blockers.length > 0 && (
-        <Notice tone="warn">
-          <ul className="flex flex-col gap-1">
-            {blockers.map((blocker) => (
-              <li key={blocker}>{blocker}</li>
-            ))}
-          </ul>
-        </Notice>
-      )}
+      <Blockers business={business} blockers={blockers} nameToConfirm={nameToConfirm} />
       {error && <Notice tone="bad">{error}</Notice>}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="solid" onClick={onSend} disabled={cannotSend || pending} aria-busy={pending} icon={<PaperPlaneTilt size={18} weight="bold" aria-hidden="true" />}>
           {pending ? "Sending" : "Send"}
         </Button>
         {editControls}
-        <Button variant="ghost" onClick={onSkip} disabled={pending}>
-          Skip
-        </Button>
+        {lane && (
+          <ButtonLink href={lane.next} variant="ghost" icon={<ArrowRight size={18} aria-hidden="true" />}>
+            Later
+          </ButtonLink>
+        )}
+        <PassButton business={business} lane={lane} />
       </div>
     </>
   );
 }
 
-export default function QueueCard({ business, kind, subject, template, values, blockers, editBlockers, limitReached, plain = false }: QueueCardProps) {
+export default function QueueCard({ business, kind, subject, template, values, blockers, editBlockers, nameToConfirm, limitReached, setupProblems = [], lane, plain = false }: QueueCardProps) {
   const router = useRouter();
   const editorId = useId();
   const [pending, startTransition] = useTransition();
@@ -332,26 +394,12 @@ export default function QueueCard({ business, kind, subject, template, values, b
 
   const send = () =>
     startTransition(async () => {
-      const result = await sendFromQueue(kind, business.id, line.edited ? line.problem : undefined, editing.edits ?? undefined);
+      const result = await attempt(() => sendFromQueue(kind, business.id, line.edited ? line.problem : undefined, editing.edits ?? undefined), { ok: false as const, error: MAYBE_SENT });
       setOutcome(result.ok ? { state: "sent", to: result.to } : { state: "error", message: result.error });
       if (result.ok) setTimeout(() => router.refresh(), REFRESH_AFTER_MS);
     });
 
-  const skip = () =>
-    startTransition(async () => {
-      if (!(await skipFromQueue(business.id)).ok) return;
-      setOutcome({ state: "skipped" });
-      router.refresh();
-    });
-
-  const undo = () =>
-    startTransition(async () => {
-      await undoSkip(business.id);
-      setOutcome({ state: "idle" });
-    });
-
   if (outcome.state === "sent") return <SentRow name={business.businessName} to={outcome.to} />;
-  if (outcome.state === "skipped") return <SkippedRow name={business.businessName} onUndo={undo} pending={pending} />;
 
   const letter = (
     <div className="flex min-w-0 flex-col gap-4">
@@ -362,12 +410,14 @@ export default function QueueCard({ business, kind, subject, template, values, b
         <EditableLetter subject={subject} template={template} values={values} line={line} />
       )}
       <QueueActions
-        blockers={shownBlockers}
-        error={outcome.state === "error" ? outcome.message : ""}
+        business={business}
+        blockers={shownBlockers.filter((blocker) => !setupProblems.includes(blocker))}
+        nameToConfirm={nameToConfirm}
+        error={outcome.state === "error" ? outcome.message : editing.failure}
         cannotSend={shownBlockers.length > 0 || limitReached}
         pending={pending}
+        lane={lane}
         onSend={send}
-        onSkip={skip}
         editControls={<EditControls editing={editing} pending={pending} onStart={toggleEditing(editing.start)} onDiscard={toggleEditing(editing.discard)} />}
       />
     </div>

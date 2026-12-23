@@ -26,7 +26,7 @@
 
   /* Admin */
   --color-surface: #fbfaf6;
-  --color-ink-faint: #6b6771;
+  --color-ink-faint: #65616b;
   --color-good: #2d6e46;
   --color-warn: #85570c;
   --color-bad: #b42318;
@@ -47,6 +47,16 @@
   /* Buttons, chips and segmented controls: slightly rounded, never pills. A segment inside a padded track takes the inset. */
   --radius-control: 6px;
   --radius-control-inset: 2px;
+  /* Pictures of designs and previews. */
+  --radius-picture: 0.5rem;
+
+  /* The sizes of the painted headlines. */
+  --text-painted-hero: clamp(3rem, 10vw, 8rem);
+  --text-painted-large: clamp(3rem, 9vw, 7rem);
+  --text-painted-welcome: clamp(3.5rem, 9vw, 7rem);
+  --text-painted-start: clamp(min(2.5rem, 11vw), 8vw, 6.5rem);
+  --text-painted-savings: clamp(2.25rem, 7.5vw, 6rem);
+  --text-painted-closing: clamp(1.75rem, 6vw, 5rem);
 
   --animate-trickle: trickle 2.4s cubic-bezier(0.5, 0, 0.5, 1) infinite;
   --animate-listening: listening 1.6s cubic-bezier(0.2, 0, 0, 1) infinite;
@@ -122,6 +132,19 @@ body {
   to {
     color: var(--ink);
   }
+}
+
+/* Headings: the name of a page, the title of a card that stands alone, and the name of a part of a page. */
+@utility heading-page {
+  @apply font-display text-4xl leading-none font-black sm:text-5xl;
+}
+
+@utility heading-card {
+  @apply text-2xl font-semibold text-balance;
+}
+
+@utility heading-section {
+  @apply text-lg font-semibold;
 }
 
 @utility cursor-knife {

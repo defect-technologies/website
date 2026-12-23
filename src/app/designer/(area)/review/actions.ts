@@ -5,11 +5,13 @@ import type { ReviewAsk } from "@/lib/reviewAsks";
 import { requireDesigner } from "@/server/auth/designerSession";
 import type { Business } from "@/server/db/schema";
 import { owns } from "@/server/designers/claims";
+import { closedToDesigner } from "@/server/designers/work";
 import type { SplitNote } from "@/server/review/noteWriter";
 import { jobById } from "@/server/runner/jobs";
 import { answerProposal, approveReview, asksFor, businessFrom, type ProposalAnswerInput, proposalAnswerIn, type ReviewInput, type ReviewResult, sendReview, splitSpoken } from "@/server/review/verdicts";
 
 const NOT_YOURS: ReviewResult = { ok: false, message: "This design isn't one of yours." };
+const WITH_A_FOUNDER: ReviewResult = { ok: false, message: "A founder has this one now." };
 
 /** The signed-in designer and the business, when the business is one they claimed. */
 async function ownLead(businessId: unknown): Promise<{ email: string; lead: Business } | null> {
@@ -22,6 +24,7 @@ async function ownLead(businessId: unknown): Promise<{ email: string; lead: Busi
 export async function sendDesignerReviewAction(input: ReviewInput): Promise<ReviewResult> {
   const own = await ownLead(input?.businessId);
   if (!own) return NOT_YOURS;
+  if (await closedToDesigner(own.lead)) return WITH_A_FOUNDER;
   const result = await sendReview(own.email, input);
   if (result.ok) revalidatePath("/designer", "layout");
   return result;
@@ -31,6 +34,7 @@ export async function sendDesignerReviewAction(input: ReviewInput): Promise<Revi
 export async function approveDesignerReviewAction(input: ReviewInput): Promise<ReviewResult> {
   const own = await ownLead(input?.businessId);
   if (!own) return NOT_YOURS;
+  if (await closedToDesigner(own.lead)) return WITH_A_FOUNDER;
   const result = await approveReview(own.email, input);
   if (result.ok) revalidatePath("/designer", "layout");
   return result;

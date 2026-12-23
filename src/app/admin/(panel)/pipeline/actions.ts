@@ -14,6 +14,7 @@ import { pipeline } from "@/server/pipeline";
 import { retryBuild } from "@/server/runner/jobs";
 
 const MAX_NOTE = 2000;
+const LaneStep = z.coerce.number().int().positive();
 
 async function businessIn(form: FormData) {
   return businessById(String(form.get("id") ?? ""));
@@ -25,6 +26,19 @@ export async function passAction(form: FormData) {
   const business = await businessIn(form);
   if (!business || ["paid", "live", "opted_out", "lost"].includes(business.stage)) return;
   await skipLead(business, founder, "Passed by a founder.");
+  revalidatePath("/admin", "layout");
+  // Passing from a lane of Today stays in the lane, which says who was passed and offers Undo.
+  const at = LaneStep.safeParse(form.get("at"));
+  if (at.success) redirect(`/admin/today/emails?at=${at.data}&passed=${business.id}`);
+}
+
+/** A founder read the name on an email card and says it is the business's real name. */
+export async function confirmNameAction(form: FormData) {
+  const founder = await requireFounder();
+  const business = await businessIn(form);
+  if (!business) return;
+  await updateBusiness(business.id, { nameConfirmedBy: founder.email });
+  await record(founder.email, "confirmed the business name", { businessId: business.id, detail: business.businessName });
   revalidatePath("/admin", "layout");
 }
 

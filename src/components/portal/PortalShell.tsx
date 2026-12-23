@@ -35,7 +35,7 @@ export default function PortalShell({ context, path, children }: { context: Port
     <>
       <header className="border-ink/8 border-b">
         <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-8">
-          <Link href="/" className="font-script text-ink rounded-md px-1 text-3xl leading-[1.4] focus-visible:outline-2 focus-visible:outline-ink">
+          <Link href="/" className="font-script text-ink rounded-control px-1 text-3xl leading-[1.4] focus-visible:outline-2 focus-visible:outline-ink">
             defect.tech
           </Link>
           <div className="order-3 w-full sm:order-none sm:w-auto sm:flex-1">

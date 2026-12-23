@@ -15,7 +15,7 @@ export default function MessageFiles({ files, gmailUrl }: { files: Attachment[];
         ))}
       </ul>
       {gmailUrl && (
-        <a href={gmailUrl} target="_blank" rel="noreferrer" className="focus-visible:outline-ink inline-flex min-h-9 items-center gap-1.5 rounded-md font-medium underline underline-offset-4 focus-visible:outline-2">
+        <a href={gmailUrl} target="_blank" rel="noreferrer" className="focus-visible:outline-ink inline-flex min-h-9 items-center gap-1.5 rounded-control font-medium underline underline-offset-4 focus-visible:outline-2">
           Open in Gmail
           <ArrowSquareOut size={16} aria-hidden="true" />
         </a>

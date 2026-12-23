@@ -1,4 +1,5 @@
 import type { ReactNode, TdHTMLAttributes, ThHTMLAttributes } from "react";
+import { Card } from "./ui";
 
 /**
  * The spreadsheet the Leads, Clients and Activity pages are built from: a sticky header, hairline
@@ -9,7 +10,7 @@ import type { ReactNode, TdHTMLAttributes, ThHTMLAttributes } from "react";
  */
 export function Sheet({ caption, columns, children }: { caption: string; columns: string[]; children: ReactNode }) {
   return (
-    <div className="bg-surface shadow-card rounded-2xl lg:max-h-[calc(100svh-16rem)] lg:min-h-64 lg:overflow-auto">
+    <Card className="lg:max-h-[calc(100svh-16rem)] lg:min-h-64 lg:overflow-auto">
       <table role="table" className="w-full border-separate border-spacing-0 text-left text-sm max-lg:block">
         <caption className="sr-only">{caption}</caption>
         <thead className="max-lg:sr-only">
@@ -23,7 +24,7 @@ export function Sheet({ caption, columns, children }: { caption: string; columns
         </thead>
         {children}
       </table>
-    </div>
+    </Card>
   );
 }
 

@@ -19,7 +19,7 @@ export function QuestionList() {
     <div className="flex flex-col">
       {QUESTIONS.map((item) => (
         <details key={item.question} className="group border-ink/10 border-t">
-          <summary className="text-ink hover:bg-paper-shade/60 focus-visible:outline-ink flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 rounded-lg px-2 py-3 text-lg font-semibold focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
+          <summary className="text-ink hover:bg-paper-shade/60 focus-visible:outline-ink flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 rounded-control px-2 py-3 text-lg font-semibold focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
             {item.question}
             <CaretDown size={20} weight="bold" aria-hidden="true" className="text-ink-soft shrink-0 transition-[rotate] duration-150 ease-knife group-open:rotate-180" />
           </summary>

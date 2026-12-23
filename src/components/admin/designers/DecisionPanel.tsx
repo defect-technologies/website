@@ -36,7 +36,7 @@ function BuildStep({ chosen, note }: { chosen: BoardOption | undefined; note: No
     <>
       <div className="flex items-start gap-4">
         <span className="w-14 shrink-0">
-          <BoardPicture src={chosen.pictures.phone} alt="" className="aspect-[390/844] rounded-md object-cover object-top" />
+          <BoardPicture src={chosen.pictures.phone} alt="" className="aspect-[390/844] rounded-picture object-cover object-top" />
         </span>
         <div className="flex flex-col gap-1">
           <h3 className="text-lg font-semibold text-balance">
@@ -73,7 +73,7 @@ type Props = { answer: Answer | null; onAnswer: (answer: Answer) => void; chosen
 export default function DecisionPanel({ answer, onAnswer, chosen, note, redraw, inspo }: Props) {
   return (
     <Card className="flex scroll-mb-6 flex-col gap-5 p-5 lg:p-6">
-      <h2 className="text-2xl font-semibold text-balance">Are any of these good enough to build?</h2>
+      <h2 className="heading-card">Are any of these good enough to build?</h2>
       <div role="group" aria-label="Your answer" className="flex flex-wrap gap-2">
         <AnswerButton on={answer === "build"} icon={<Check size={18} weight="bold" aria-hidden="true" />} onClick={() => onAnswer("build")}>
           Yes, build one

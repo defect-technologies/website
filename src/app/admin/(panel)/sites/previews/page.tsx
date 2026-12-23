@@ -35,7 +35,7 @@ export default async function PreviewsPage({ searchParams }: { searchParams: Pro
   const filtered = Boolean(filters.q || filters.status || filters.days || filters.designer);
 
   return (
-    <>
+    <div data-wide className="flex flex-col gap-6">
       <StepPageTop title="Built previews" step="check" />
       <Card className="flex flex-col gap-4 p-5">
         <IntegrationPanel result={previews}>
@@ -56,6 +56,6 @@ export default async function PreviewsPage({ searchParams }: { searchParams: Pro
           )}
         </IntegrationPanel>
       </Card>
-    </>
+    </div>
   );
 }

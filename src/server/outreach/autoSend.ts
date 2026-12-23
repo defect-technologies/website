@@ -72,6 +72,9 @@ async function alreadyWroteToUs(ids: string[]): Promise<Set<string>> {
   return new Set(rows.map((row) => row.businessId));
 }
 
+/** A business a founder answers themselves gets no follow-up by itself. */
+export const sendsByItself = (followUp: QueueItem, autoSend: boolean) => autoSend && !followUp.business.founderAnswers;
+
 /**
  * What goes out next: a business that asked us first, then follow-ups, then first emails. A preview's first email waits
  * for its approval on Review, because nobody else looks at it before the owner does. A follow-up repeats an email that
@@ -83,8 +86,7 @@ export async function nextEmails(): Promise<QueueItem[]> {
   const approved = isApproved(await approvedPreviews(unsent.map((item) => item.business.id)));
   const wrote = await alreadyWroteToUs(queue.firstEmails.map((item) => item.business.id));
   const coldRoomLeft = queue.sentToday < queue.settings.dailyLimit;
-  // A business a founder answers themselves gets no follow-up by itself.
-  const followUps = queue.followUps.filter((item) => !item.business.founderAnswers);
+  const followUps = queue.followUps.filter((item) => sendsByItself(item, true));
   const firsts = queue.firstEmails.filter((item) => approved(item) && !wrote.has(item.business.id));
   const cold = coldRoomLeft ? [...followUps, ...firsts] : [];
   return [...queue.requested.filter(approved), ...cold].filter(isReady);

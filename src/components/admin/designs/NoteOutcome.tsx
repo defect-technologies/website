@@ -35,7 +35,7 @@ export default function NoteOutcome({ feedback, reading, context }: { feedback: 
   if (!feedback) return null;
   return (
     <Card className="flex flex-col gap-4 p-5">
-      <h2 className="text-lg font-semibold">What they said</h2>
+      <h2 className="heading-section">What they said</h2>
       {reading ? (
         <ol className="flex flex-col gap-4">
           {reading.items.map((item, index) => {

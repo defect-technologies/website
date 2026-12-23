@@ -146,6 +146,9 @@ function Events({ detail }: { detail: SiteDetail }) {
   );
 }
 
+/** The step card sends the founder to this box to answer them. */
+const awaitsOurAnswer = (row: PipelineRow) => ["yours_to_answer", "talking_ours"].includes(row.place.cause);
+
 function queueItemFor(queue: Awaited<ReturnType<typeof outreachQueue>>, businessId: string): QueueItem | null {
   return [...queue.requested, ...queue.firstEmails, ...queue.followUps].find((item) => item.business.id === businessId) ?? null;
 }
@@ -217,7 +220,7 @@ export default async function BusinessPanel({ row, emailsOpen = false }: { row: 
         </Fold>
       )}
       <Events detail={detail} />
-      <WriteBox businessId={business.id} emailTo={emailTo} emailFrom={emailFrom} />
+      <WriteBox key={business.id} businessId={business.id} emailTo={emailTo} emailFrom={emailFrom} startAs={awaitsOurAnswer(row) ? "email" : "note"} />
       {bot && <BotSwitch businessId={business.id} botName={BOT_LABEL[bot]} founderAnswers={business.founderAnswers} />}
       {business.paidAt && <ReportSwitch businessId={business.id} stopped={Boolean(business.reportStoppedAt)} />}
       <Details business={business} detail={detail} />

@@ -4,6 +4,7 @@ import { putBackAction, retryBuildAction } from "@/app/admin/(panel)/pipeline/ac
 import { approvePreviewAction, launchSiteAction, requestPreviewAction, runNextAction, settleAbandonedJobAction } from "@/app/admin/(panel)/sites/actions";
 import { buttonClasses } from "@/components/Button";
 import type { OutreachSettings } from "@/lib/emailTemplate";
+import { businessPath, reviewPath } from "@/lib/adminPaths";
 import { causeSpec, type Cause } from "@/lib/ladder";
 import type { Business } from "@/server/db/schema";
 import type { QueueItem } from "@/server/outreach/queue";
@@ -20,6 +21,7 @@ import SubmitButton from "../SubmitButton";
 import { StatusMark, When } from "../ui";
 import SendNow from "./SendNow";
 import AdminLink from "@/components/admin/shell/AdminLink";
+import { Card } from "../ui";
 
 /** Everything a card may need about the open business, read once by the panel. */
 export type StepContext = {
@@ -39,14 +41,14 @@ type CardParts = { say: string; sub?: ReactNode; actions?: ReactNode; body?: Rea
 
 function Shell({ stuck, say, sub, actions, body, more, moreTitle = "More actions" }: CardParts & { stuck: boolean }) {
   return (
-    <section className="bg-surface shadow-card flex flex-col gap-3 rounded-2xl p-5">
+    <Card as="section" className="flex flex-col gap-3 p-5">
       {stuck && <StatusMark icon={WarningCircle} tone="bad" label="Stuck" detail="Nothing moves this business until a founder acts." />}
       <h4 className="text-2xl leading-tight font-semibold text-balance">{say}</h4>
       {sub && <div className="text-ink-soft max-w-prose text-pretty">{sub}</div>}
       {body}
       {actions && <div className="flex flex-wrap items-center gap-2 pt-1">{actions}</div>}
       {more && <Fold title={moreTitle}>{more}</Fold>}
-    </section>
+    </Card>
   );
 }
 
@@ -204,7 +206,7 @@ function checkCard(context: StepContext): CardParts {
     sub: "You approve it, or you send notes to the builder. The first email goes out only after an approval.",
     actions: (
       <>
-        <AdminLink href={`/admin/review?id=${business.id}`} className={buttonClasses("solid")}>
+        <AdminLink href={reviewPath(business.id, businessPath(business.id))} className={buttonClasses("solid")}>
           Check the site
           <ArrowRight size={18} aria-hidden="true" />
         </AdminLink>
@@ -224,23 +226,26 @@ function checkCard(context: StepContext): CardParts {
   };
 }
 
+function BlockerList({ blockers }: { blockers: string[] }) {
+  return (
+    <ul className="text-bad list-disc pl-5">
+      {blockers.map((blocker) => (
+        <li key={blocker}>{blocker}</li>
+      ))}
+    </ul>
+  );
+}
+
 const SEND_SAY: Partial<Record<Cause, string>> = { send_blocked: "The email cannot go out", send_manual: "It waits for you to send", send_ready: "Approved. It goes out in work hours" };
 
 function sendCard({ row, queueItem, limitReached, outreach }: StepContext): CardParts {
   const cause = row.place.cause;
   const capped = limitReached && queueItem?.kind !== "requested";
   const pace = `Auto-send sends ${outreach.dailyLimit} emails each day, Monday to Friday, 9 to 4 in Los Angeles.`;
-  const blockers = (
-    <ul className="text-bad list-disc pl-5">
-      {row.sendBlockers.map((blocker) => (
-        <li key={blocker}>{blocker}</li>
-      ))}
-    </ul>
-  );
   return {
     say: SEND_SAY[cause] ?? "It waits for its first email",
-    sub: cause === "send_blocked" ? blockers : cause === "send_ready" ? pace : capped ? `Today's ${outreach.dailyLimit} emails are sent. This one can go tomorrow.` : undefined,
-    actions: queueItem && cause !== "send_blocked" && <SendNow kind={queueItem.kind} businessId={row.business.id} disabled={capped} />,
+    sub: cause === "send_blocked" ? <BlockerList blockers={row.sendBlockers} /> : cause === "send_ready" ? pace : capped ? `Today's ${outreach.dailyLimit} emails are sent. This one can go tomorrow.` : undefined,
+    actions: queueItem && cause !== "send_blocked" && <SendNow kind={queueItem.kind} businessId={row.business.id} to={row.business.email} disabled={capped} />,
     more: queueItem && <QueueCard {...queueItem} limitReached={capped} plain />,
     moreTitle: "Read or change the email",
   };
@@ -260,6 +265,17 @@ function emailedCard(context: StepContext): CardParts {
     sub: followUp,
     actions: <PreviewLink business={business} />,
     more: queueItem ? <QueueCard {...queueItem} limitReached={limitReached} plain /> : <NoteBuild context={context} label="Rebuild with this note" />,
+  };
+}
+
+function followUpCard({ row, queueItem, limitReached }: StepContext): CardParts {
+  const blocked = queueItem?.blockers ?? [];
+  return {
+    say: "A follow-up waits for you to send",
+    sub: blocked.length > 0 ? <BlockerList blockers={blocked} /> : undefined,
+    actions: queueItem && blocked.length === 0 && <SendNow kind="follow_up" businessId={row.business.id} to={row.business.email} disabled={limitReached} />,
+    more: queueItem && <QueueCard {...queueItem} limitReached={limitReached} plain />,
+    moreTitle: "Read or change the email",
   };
 }
 
@@ -425,6 +441,7 @@ const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardPa
   send_blocked: sendCard,
   send_manual: sendCard,
   send_ready: sendCard,
+  emailed_follow_up_due: followUpCard,
   emailed_opened: emailedCard,
   emailed_followed_up: emailedCard,
   emailed_waiting: emailedCard,

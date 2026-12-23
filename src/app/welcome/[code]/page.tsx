@@ -48,10 +48,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 function Hero({ business, price }: { business: Business; price: number }) {
   return (
-    <section className="mx-auto grid w-full max-w-6xl items-center gap-12 px-4 pt-32 pb-[8vh] sm:px-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.2fr)]">
+    <section className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-12 px-4 pt-32 pb-[8vh] sm:px-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.2fr)]">
       <div className="flex flex-col gap-8">
-        <PaintedHeadline as="h1" headline={WELCOME} style={{ fontSize: "clamp(3.5rem, 9vw, 7rem)" }} />
-        <p className="text-ink-soft max-w-[34ch] text-xl leading-relaxed text-pretty">
+        <PaintedHeadline as="h1" headline={WELCOME} className="text-painted-welcome" />
+        <p className="text-ink-soft max-w-[34ch] text-xl leading-relaxed text-pretty wrap-break-word">
           For ${price} a month, we&rsquo;ll host <span className="text-ink font-semibold">{business.businessName}</span>&rsquo;s new website and keep it up to date.
         </p>
         <div className="flex flex-wrap gap-3">
@@ -137,7 +137,7 @@ export default async function WelcomePage({ params }: Props) {
         </section>
         <OldSiteLosses sentences={losses} heading={<SectionHeading id="losses">Not on your new website</SectionHeading>} note="Tell us if you need any of these." className={`${COLUMN} gap-6 text-lg`} />
         <section id="checkout" className={`${SECTION} scroll-mt-16 pb-[16vh]`} aria-labelledby="start">
-          <div className="grid items-start gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+          <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
             <div className="flex flex-col gap-8 lg:sticky lg:top-24">
               <SectionHeading id="start">Start your plan</SectionHeading>
               <PriceSummary price={price} />

@@ -26,7 +26,7 @@ function NoteCard({ note, number, onChange, onRemove }: { note: ReviewNote; numb
         maxLength={MAX_NOTE_TEXT}
         onChange={(event) => onChange(note.id, { text: event.target.value })}
         rows={1}
-        className="hover:bg-paper-shade/60 focus-visible:bg-surface focus-visible:outline-ink/20 -mx-2 field-sizing-content resize-none rounded-lg px-2 py-1 text-base text-pretty focus-visible:outline-2"
+        className="hover:bg-paper-shade/60 focus-visible:bg-surface focus-visible:outline-ink/20 -mx-2 field-sizing-content resize-none rounded-control px-2 py-1 text-base text-pretty focus-visible:outline-2"
       />
       <div className="flex items-center justify-end gap-2">
         <button

@@ -16,7 +16,7 @@ export default function NotFound() {
     <>
       <SiteNav page="other" />
       <main className="mx-auto flex min-h-[70svh] w-full max-w-6xl flex-col justify-center gap-8 px-4 pt-32 pb-[12vh] sm:px-8">
-        <PaintedHeadline as="h1" headline={NOT_FOUND} style={{ fontSize: "clamp(3rem, 10vw, 8rem)" }} />
+        <PaintedHeadline as="h1" headline={NOT_FOUND} className="text-painted-hero" />
         <p className="text-ink-soft max-w-[36ch] text-lg leading-relaxed text-pretty">The link may be old or have a typo in it.</p>
         <div>
           <ButtonLink href="/" icon={<ArrowRight size={20} weight="bold" aria-hidden="true" />}>

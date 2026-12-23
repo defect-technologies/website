@@ -24,7 +24,7 @@ export default function PreviewRebuilding({ businessName, takenDown }: { busines
     <>
       <SiteNav page="welcome" />
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 pt-32 pb-[16vh] sm:px-8">
-        <PaintedHeadline as="h1" headline={takenDown ? TAKEN_DOWN : REBUILDING} style={{ fontSize: "clamp(3rem, 9vw, 7rem)" }} />
+        <PaintedHeadline as="h1" headline={takenDown ? TAKEN_DOWN : REBUILDING} className="text-painted-large" />
         <p className="text-ink-soft max-w-[40ch] text-xl leading-relaxed text-pretty">
           <Explanation name={<span className="text-ink font-semibold">{businessName}</span>} />
         </p>
