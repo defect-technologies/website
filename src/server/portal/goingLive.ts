@@ -4,11 +4,12 @@ import type { LaunchRecord } from "@/lib/launchRecords";
 import { buildAndLaunchState } from "../bots/sites";
 import type { Business } from "../db/schema";
 import { domainFacts, launchDomainOf } from "../integrations/domain";
-import { emailCheck, oldRecords, partlyMoved, type EmailCheck, type OldRecord } from "../integrations/domainRecords";
+import { oldRecords, partlyMoved, type EmailCheck, type OldRecord } from "../integrations/domainRecords";
 import { pendingOneClick, type OneClick } from "../integrations/oneClickDns";
 import { businessById } from "../leads/businesses";
 import { runningJobExists } from "../runner/jobs";
 import type { PortalSite } from "../sites/clientSites";
+import { mailCheck } from "../sites/domainCare";
 
 export type StepState = "done" | "current" | "waiting";
 
@@ -55,7 +56,7 @@ const NOTHING_TO_MOVE: DomainMove = { emailCheck: "safe", oldRecords: [], partly
 /** What stands between the owner and their domain, looked up only while there are records to add. */
 async function domainMove(lead: Business, domain: string | null, launch: LaunchState): Promise<DomainMove> {
   if (!domain || !launch?.records.length || launch.domainConnected) return NOTHING_TO_MOVE;
-  const [{ check }, old, moved] = await Promise.all([emailCheck(domain, [lead.email, lead.ownerEmail]), oldRecords(domain), partlyMoved(domain)]);
+  const [check, old, moved] = await Promise.all([mailCheck(lead, domain), oldRecords(domain), partlyMoved(domain)]);
   return { emailCheck: check, oldRecords: old, partlyMoved: moved };
 }
 

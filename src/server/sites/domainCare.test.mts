@@ -10,7 +10,8 @@ import { startEmptyTestDatabase } from "../emptyTestDatabase";
 import { dnsAnswer, isDnsLookup, type Zone } from "../integrations/dnsStandIn";
 
 mock.module("server-only", { namedExports: {} });
-mock.module("../flags/notify", { namedExports: { alertFounders: async () => {} } });
+let alerts = 0;
+mock.module("../flags/notify", { namedExports: { alertFounders: async () => void (alerts += 1) } });
 process.env.AUTH_SECRET ??= "test-only-auth-secret-test-only-auth-secret";
 process.env.EDITOR_SECRET = "test-editor-secret-test-editor-secret";
 
@@ -34,6 +35,9 @@ const { businesses, flags, previewJobs } = await import("../db/schema");
 const { claimNext, reportDone } = await import("../runner/api");
 const { requestPreview } = await import("../runner/jobs");
 const { leadDetail } = await import("../bots/leads");
+const { portalSitesFor } = await import("../sites/clientSites");
+const { goingLiveFor } = await import("../portal/goingLive");
+const { resolveFlag } = await import("../bots/flags");
 const database = await db();
 
 let made = 0;
@@ -87,4 +91,22 @@ test("a lookup that throws never fails the launch", async () => {
   broken = true;
   const { job } = await launch({ launchDomain: "acme.com" }, [apexRecord("acme.com")]);
   assert.equal(job.status, "done");
+});
+
+test("mail found at risk after the launch raises one card from the checklist or the bot, and a closed card stays closed", async () => {
+  zone = { "acme.com A": ["203.0.113.9"], "acme.com MX": ["1 smtp.google.com."] };
+  const { lead } = await launch({ launchDomain: "acme.com" }, [apexRecord("acme.com")]);
+  const site = (await portalSitesFor("owner@gmail.com")).find((owned) => owned.businessId === lead.id)!;
+  assert.deepEqual(await domainCards(lead.id), []);
+  zone["acme.com MX"] = ["10 acme.com."];
+  alerts = 0;
+  assert.equal((await goingLiveFor(site))?.emailCheck, "at-risk");
+  await goingLiveFor(site);
+  await leadDetail({ bot: "onboarding", stages: ["paid"] } as never, lead.id);
+  const cards = await domainCards(lead.id);
+  assert.deepEqual(cards.map((card) => [card.topic, card.priority, card.reports]), [["domain", "urgent", 1]]);
+  await resolveFlag(cards[0].id, "closed", "Handled.", "test");
+  await goingLiveFor(site);
+  assert.equal((await domainCards(lead.id)).length, 1);
+  assert.equal(alerts, 1);
 });

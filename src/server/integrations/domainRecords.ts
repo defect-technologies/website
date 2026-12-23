@@ -70,14 +70,16 @@ async function mailSetupOf(domain: string, contacts: string[]): Promise<MailSetu
   const mailAliases = await aliasesOf([...new Set([...MAIL_HOSTS.map((name) => `${name}.${domain}`), ...ownTargets])]);
   if (!mailAliases) return null;
   const spf = txt.find((value) => value.toLowerCase().startsWith("v=spf1")) ?? "";
-  return { domain, addresses, mx, spf: spf.toLowerCase(), mailAliases, contacts: contacts.map((contact) => contact.toLowerCase()) };
+  // Our own address is left out: once the website has moved there, nothing can still depend on it being the old one.
+  const oldAddresses = addresses.filter((address) => address !== VERCEL_A);
+  return { domain, addresses: oldAddresses, mx, spf: spf.toLowerCase(), mailAliases, contacts: contacts.map((contact) => contact.toLowerCase()) };
 }
 
 function spfAllowsTheAddress({ domain, spf, addresses }: MailSetup): boolean {
   const terms = spf.split(/\s+/);
   const usesAddress = terms.some((term) => [`a`, `a:${domain}`].includes(term.replace(/^\+/, "").replace(/\/\d+$/, "")));
   const listed = terms.map((term) => term.replace(/^\+?ip4:/, "").split("/")[0]);
-  return usesAddress && !addresses.some((address) => listed.includes(address));
+  return usesAddress && addresses.length > 0 && !addresses.some((address) => listed.includes(address));
 }
 
 /** Each way mail depends on the address a launch moves, as a sentence about the record that does. */

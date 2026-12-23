@@ -8,13 +8,13 @@ import { db } from "../db/client";
 import { activity, businesses, messages, type Business, type BotKey } from "../db/schema";
 import { businessById, optOut, updateBusiness } from "../leads/businesses";
 import { domainFacts, launchDomainOf } from "../integrations/domain";
-import { emailCheck } from "../integrations/domainRecords";
 import { pendingOneClick } from "../integrations/oneClickDns";
 import { BOT_READ_FRESH_MS, syncMailIfStale } from "../mail/sync";
 import { callLink, previewLink, welcomeLink } from "../outreach/compose";
 import { actorOf, BotError } from "./http";
 import { buildAndLaunchState } from "./sites";
 import { editorEmailsOfBusiness } from "../sites/siteEditors";
+import { mailCheck } from "../sites/domainCare";
 
 const NOTE_ACTIONS = ["note", "handoff note"];
 
@@ -120,7 +120,7 @@ async function offeredLaunch(lead: Business, dnsHost: string | null, launch: Awa
   if (!launch) return launch;
   const domain = launchDomainOf(lead);
   const unconnected = Boolean(domain && launch.records.length && !launch.domainConnected);
-  const check = unconnected ? (await emailCheck(domain!, [lead.email, lead.ownerEmail])).check : "safe";
+  const check = unconnected ? await mailCheck(lead, domain!) : "safe";
   if (check !== "safe") return { ...launch, emailCheck: check, records: [], oneClickAt: null };
   const oneClick = await pendingOneClick(domain, dnsHost, launch);
   return { ...launch, emailCheck: check, oneClickAt: oneClick?.provider ?? null };

@@ -2,10 +2,10 @@ import "server-only";
 import type { Bot } from "@/lib/bots";
 import { STUDIO_DOMAIN } from "@/lib/coldSender";
 import type { LaunchRecord } from "@/lib/launchRecords";
-import { raiseFlag } from "../bots/flags";
+import { everFlagged, raiseFlag } from "../bots/flags";
 import type { Business } from "../db/schema";
 import { launchDomainOf, launchHostOf } from "../integrations/domain";
-import { connected, emailCheck, snapshot } from "../integrations/domainRecords";
+import { connected, emailCheck, snapshot, type EmailCheck } from "../integrations/domainRecords";
 import { businessById, updateBusiness } from "../leads/businesses";
 
 const isStudioHost = (host: string) => host.endsWith(`.${STUDIO_DOMAIN}`);
@@ -46,12 +46,12 @@ async function checkFreeAddress(lead: Business, records: LaunchRecord[]) {
   });
 }
 
-async function checkMail(lead: Business, domain: string, records: LaunchRecord[]) {
-  if (await connected(records)) return;
-  const { check, reasons } = await emailCheck(domain, [lead.email, lead.ownerEmail]);
-  if (check !== "at-risk") return;
+/** One card for each lead, however often the check runs: a closed card stays closed, and founders are emailed once. */
+async function raiseMailCard(lead: Business, reasons: string[]) {
+  const headline = `Move ${lead.businessName}'s email before their web address changes`;
+  if (await everFlagged(lead.id, headline)) return;
   await raiseFlag("runner" satisfies Bot, lead.id, {
-    headline: `Move ${lead.businessName}'s email before their web address changes`,
+    headline,
     needs: "fix",
     ask: "Point their mail at the old server by its own name or IP, after the owner agrees in writing.",
     fixer: "either",
@@ -60,6 +60,17 @@ async function checkMail(lead: Business, domain: string, records: LaunchRecord[]
     options: [],
     details: reasons.join("\n"),
   });
+}
+
+/** Whether moving the domain would disturb its email. When it would, founders get the card, because the owner is told we'll move it first. */
+export async function mailCheck(lead: Business, domain: string): Promise<EmailCheck> {
+  const { check, reasons } = await emailCheck(domain, [lead.email, lead.ownerEmail]);
+  if (check === "at-risk") await logged("The email card", lead, () => raiseMailCard(lead, reasons));
+  return check;
+}
+
+async function checkMail(lead: Business, domain: string, records: LaunchRecord[]) {
+  if (!(await connected(records))) await mailCheck(lead, domain);
 }
 
 /** After a launch: back up, then tell founders about mail that depends on the address, or a free address with no DNS. */

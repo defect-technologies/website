@@ -85,3 +85,8 @@ test("the snapshot keeps the records, and isn't taken once the domain points at 
   zone = { "acme.com A": [VERCEL_A] };
   assert.equal(await snapshot("acme.com"), null);
 });
+
+test("an SPF record that lists the old address stays safe after the website moves to ours", async () => {
+  zone = { "acme.com A": [VERCEL_A], "acme.com MX": ["1 smtp.google.com."], "acme.com TXT": [`"v=spf1 +a +mx ip4:${OLD} ~all"`] };
+  assert.equal((await emailCheck("acme.com", ["owner@acme.com"])).check, "safe");
+});
