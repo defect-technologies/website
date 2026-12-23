@@ -45,3 +45,32 @@ test("a cancellation and a missed payment each open a card once", async () => {
   globalThis.fetch = realFetch;
   await closeDatabase();
 });
+
+test("a second running plan for a client opens one urgent card", async () => {
+  const closeDatabase = await startEmptyTestDatabase();
+  const { db } = await import("../db/client");
+  const { businesses, flags } = await import("../db/schema");
+  const { syncCancellations } = await import("./stripeCancellations");
+  const database = await db();
+  const [client] = await database
+    .insert(businesses)
+    .values({ slug: "twice", linkCode: "twicecode", businessName: "Poppy Florist", stage: "live", paidAt: new Date(), stripeSubscriptionId: "sub_a", stripeCustomerId: "cus_a" })
+    .returning();
+  const plan = (id: string, customer: string, leadId: string) => ({ id, customer, created: 1, metadata: { lead_id: leadId }, status: "active", cancel_at_period_end: false, cancel_at: null, canceled_at: null });
+  const serve = (plans: object[]) => (globalThis.fetch = (async () => new Response(JSON.stringify({ data: plans, has_more: false }), { status: 200 })) as typeof fetch);
+
+  serve([plan("sub_a", "cus_a", client.id), { ...plan("sub_old", "cus_a", client.id), status: "canceled" }, plan("sub_other", "cus_z", "someone-else")]);
+  await syncCancellations();
+  assert.equal((await database.select().from(flags)).length, 0);
+
+  serve([plan("sub_a", "cus_a", client.id), plan("sub_b", "cus_b", client.id)]);
+  await syncCancellations();
+  await syncCancellations();
+
+  const cards = await database.select().from(flags);
+  assert.deepEqual(cards.map((card) => card.headline), ["Poppy Florist is being charged for two plans"]);
+  assert.equal(cards[0].priority, "urgent");
+
+  globalThis.fetch = realFetch;
+  await closeDatabase();
+});

@@ -33,27 +33,30 @@ mock.module("../sites/clientSites", {
 
 let welcomeFailure: Error | null = null;
 let welcomesSent = 0;
+let delivered: { to: string; body: string }[] = [];
 mock.module("../mail/outbox", {
   namedExports: {
     connectedMailboxes: async () => [{ id: "studio", email: "hello@defect.tech" }],
     deliver: async (build: (from: null) => { to: string; body: string; from: { email: string } }) => {
       if (welcomeFailure) throw welcomeFailure;
       welcomesSent += 1;
+      delivered.push(build(null));
       return { mailbox: null, gmailId: `gmail-${welcomesSent}`, threadId: "thread", headerMessageId: "<id>", email: build(null) };
     },
   },
 });
 
-const { syncPayments, billingPortalLink } = await import("./stripe");
+const { syncPayments, billingPortalLink, finishWelcomeCheckout, recordEarlierPayment, stripeSummary } = await import("./stripe");
+const { flagUnpaidCheckout } = await import("../alerts/money");
 
 const HOUR = 60 * 60;
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 const realFetch = globalThis.fetch;
 let stripeRequests: { url: URL; signal: AbortSignal | null | undefined }[] = [];
-type Checkout = { id: string; created: number; reference: string; completed?: number };
+type Checkout = { id: string; created: number; reference: string; completed?: number; extra?: Record<string, unknown> };
 let checkoutPages: Checkout[][] = [];
 
-function session({ id, created, reference, completed }: Checkout) {
+function session({ id, created, reference, completed, extra }: Checkout) {
   return {
     id,
     created,
@@ -63,12 +66,15 @@ function session({ id, created, reference, completed }: Checkout) {
     subscription: completed ? { id: "sub_1", created: completed } : "sub_1",
     amount_total: 5900,
     customer_details: { email: "owner@example.com" },
+    ...extra,
   };
 }
 
 function stripeStandIn(input: string | URL | Request, init?: RequestInit) {
   const url = new URL(String(input));
   stripeRequests.push({ url, signal: init?.signal });
+  const one = checkoutPages.flat().find((checkout) => url.pathname === `/v1/checkout/sessions/${checkout.id}`);
+  if (one) return Promise.resolve(new Response(JSON.stringify(session(one)), { status: 200 }));
   const after = url.searchParams.get("starting_after");
   const pageIndex = after ? checkoutPages.findIndex((page) => page.some((checkout) => checkout.id === after)) + 1 : 0;
   const page = checkoutPages[pageIndex] ?? [];
@@ -109,6 +115,8 @@ beforeEach(async () => {
   portalFailure = null;
   welcomeFailure = null;
   welcomesSent = 0;
+  delivered = [];
+  delete process.env.ADMIN_EMAILS;
   await database.delete(schema.activity);
   await database.delete(schema.flags);
   await database.delete(schema.messages);
@@ -235,6 +243,157 @@ describe("telling the founders about money", () => {
     const cards = await flagsOn(late.id);
     assert.equal(cards.filter((card) => /isn't live yet/.test(card.headline)).length, 1);
     assert.equal((await flagsOn(onTime.id)).filter((card) => /isn't live yet/.test(card.headline)).length, 0);
+  });
+});
+
+const subscribed = (extra: Record<string, unknown> = {}) => ({
+  id: "sub_1",
+  created: nowSeconds(),
+  status: "active",
+  customer: "cus_1",
+  items: { data: [{ price: { unit_amount: 5900, recurring: { interval: "month" } }, quantity: 1 }] },
+  metadata: {},
+  ...extra,
+});
+const checkout = (id: string, reference: string, extra: Record<string, unknown> = {}): Checkout => ({ id, created: nowSeconds(), reference, extra });
+const allCards = () => database.select().from(schema.flags);
+const cursor = () => database.select().from(schema.settings).where(eq(schema.settings.key, "sync.stripe")).then((rows) => rows[0]?.value as number);
+
+describe("one payment per client", () => {
+  it("records an earlier completed checkout before another one starts", async () => {
+    const lead = await addLead();
+    assert.equal(await recordEarlierPayment(lead), false);
+
+    checkoutPages = [[checkout("cs_1", lead.id)]];
+    assert.equal(await recordEarlierPayment(lead), true);
+    assert.ok((await leadNow(lead.id)).paidAt);
+  });
+
+  it("doesn't count a one-time payment or one still on its way as an earlier checkout", async () => {
+    const lead = await addLead();
+    checkoutPages = [[checkout("cs_buyout", lead.id, { subscription: null }), checkout("cs_slow", lead.id, { payment_status: "unpaid" })]];
+    assert.equal(await recordEarlierPayment(lead), false);
+    assert.equal((await leadNow(lead.id)).paidAt, null);
+  });
+
+  it("answers unknown when Stripe can't be read, and invalid for another business's checkout", async () => {
+    const lead = await addLead();
+    const other = await addLead();
+    checkoutPages = [[checkout("cs_1", other.id), checkout("cs_slow", lead.id, { payment_status: "unpaid" })]];
+    assert.equal(await finishWelcomeCheckout("cs_1", lead), "invalid");
+    assert.equal(await finishWelcomeCheckout("nonsense", lead), "invalid");
+    assert.equal(await finishWelcomeCheckout("cs_slow", lead), "unknown");
+
+    globalThis.fetch = (async () => Promise.reject(new Error("offline"))) as typeof fetch;
+    try {
+      assert.equal(await finishWelcomeCheckout("cs_1", lead), "unknown");
+    } finally {
+      globalThis.fetch = stripeStandIn as typeof fetch;
+    }
+  });
+
+  it("leaves an unpaid checkout unpaid and raises one card", async () => {
+    const lead = await addLead();
+    checkoutPages = [[checkout("cs_1", lead.id, { payment_status: "unpaid" })]];
+    await syncPayments();
+    await syncPayments();
+
+    assert.equal((await leadNow(lead.id)).paidAt, null);
+    assert.deepEqual((await flagsOn(lead.id)).map((card) => card.headline), ["Lead " + counter + "'s payment hasn't arrived yet"]);
+  });
+
+  it("raises a card for each payment that matches no client, and none for a one-time payment", async () => {
+    const stranger = { customer_details: { email: "nobody@example.com" } };
+    checkoutPages = [[checkout("cs_a", "", stranger), checkout("cs_b", "", stranger), checkout("cs_c", "", { ...stranger, subscription: null })]];
+    await syncPayments();
+    await syncPayments();
+
+    const cards = await allCards();
+    assert.deepEqual(cards.map((card) => card.headline), Array(2).fill("A payment came in that matches no client"));
+    assert.equal(new Set(cards.map((card) => card.link)).size, 2);
+  });
+
+  it("flags a second plan bought through a payment link", async () => {
+    const lead = await addLead({ paidAt: new Date(), stage: "live", stripeSubscriptionId: "sub_1", stripeCustomerId: "cus_1" });
+    checkoutPages = [[checkout("cs_link", lead.id, { customer: "cus_link", subscription: subscribed({ id: "sub_2", customer: "cus_link" }) })]];
+    await syncPayments();
+    await syncPayments();
+
+    const cards = (await flagsOn(lead.id)).filter((card) => /two plans/.test(card.headline));
+    assert.equal(cards.length, 1);
+    assert.equal(cards[0].priority, "urgent");
+  });
+
+  it("records the plan's list price, not what a promo code left to pay", async () => {
+    const lead = await addLead();
+    checkoutPages = [[checkout("cs_1", lead.id, { amount_total: 2950, subscription: subscribed() })]];
+    await syncPayments();
+    assert.equal((await leadNow(lead.id)).plan, "$59/month");
+  });
+
+  it("reads a checkout again, and says so once, when recording it failed", async () => {
+    const lead = await addLead();
+    const opened = nowSeconds() - 2 * HOUR;
+    checkoutPages = [[{ id: "cs_1", created: opened, reference: lead.id }]];
+    const realUpdate = database.update.bind(database);
+    (database as { update: unknown }).update = (table: unknown) => {
+      if (table === schema.businesses) throw new Error("claim failed");
+      return realUpdate(table as typeof schema.businesses);
+    };
+    try {
+      await syncPayments();
+      await syncPayments();
+    } finally {
+      (database as { update: unknown }).update = realUpdate;
+    }
+    assert.equal(await cursor(), opened);
+    assert.equal((await allCards()).filter((card) => card.headline === "A payment couldn't be recorded").length, 1);
+  });
+
+  it("emails the founders when urgent news joins a card that was already urgent", async () => {
+    process.env.ADMIN_EMAILS = "founder@example.com";
+    const lead = await addLead();
+    await flagUnpaidCheckout("cs_1", lead);
+    await flagUnpaidCheckout("cs_2", lead);
+
+    assert.equal((await flagsOn(lead.id)).length, 1);
+    assert.equal(delivered.length, 2);
+  });
+});
+
+describe("a payment from a lead set aside", () => {
+  it("brings a lost or opted-out lead to Paid, and leaves a cancelled one", async () => {
+    const lost = await addLead({ stage: "lost" });
+    const optedOut = await addLead({ stage: "opted_out" });
+    const cancelled = await addLead({ stage: "lost", cancelledAt: new Date() });
+    checkoutPages = [[checkout("cs_1", lost.id), checkout("cs_2", optedOut.id), checkout("cs_3", cancelled.id)]];
+    await syncPayments();
+
+    assert.equal((await leadNow(lost.id)).stage, "paid");
+    assert.equal((await leadNow(optedOut.id)).stage, "paid");
+    assert.equal((await leadNow(cancelled.id)).stage, "lost");
+    const [card] = await flagsOn(optedOut.id);
+    assert.match(card.headline, /paid after opting out/);
+    assert.equal(card.needs, "fix");
+  });
+});
+
+describe("monthly income", () => {
+  it("takes discounts off and counts past the first page", async () => {
+    const plan = (id: string, discount: number) => ({
+      id,
+      items: { data: [{ price: { unit_amount: 5900, recurring: { interval: "month" } } }] },
+      latest_invoice: { subtotal: 5900, total_discount_amounts: discount ? [{ amount: discount }] : [] },
+    });
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const second = new URL(String(input)).searchParams.has("starting_after");
+      return new Response(JSON.stringify({ data: [second ? plan("sub_2", 0) : plan("sub_1", 5900)], has_more: !second }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      assert.deepEqual(await stripeSummary(), { state: "ok", data: { active: 2, monthlyRevenue: 59, yearly: 0 } });
+    } finally {
+      globalThis.fetch = stripeStandIn as typeof fetch;
+    }
   });
 });
 

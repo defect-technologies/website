@@ -12,23 +12,28 @@ import { emailFounders } from "../flags/notify";
 export const LAUNCH_WITHIN_BUSINESS_DAYS = 2;
 const PAST_DUE_KEY = "alert.past-due";
 const UNLAUNCHED_KEY = "alert.unlaunched";
+const SECOND_PLAN_KEY = "alert.second-plan";
+const UNPAID_KEY = "alert.payment-unpaid";
+const UNMATCHED_KEY = "alert.payment-unmatched";
+const UNRECORDED_KEY = "alert.payment-unrecorded";
 
 type Client = Pick<Business, "id" | "businessName" | "slug">;
 
 const nameOf = (client: Client) => (client.businessName || client.slug).slice(0, 40);
 const adminLink = (client: Client) => new URL(`/admin/business/${client.id}`, env.siteUrl()).toString();
+/** A card about no lead joins another only when its link matches, so each payment gets a link of its own. */
+const paymentLink = (sessionId: string) => new URL(`/admin/money?payment=${sessionId}`, env.siteUrl()).toString();
 
 type MoneyFlag = { headline: string; topic: FlagTopic; details: string } & ({ needs: "nothing" } | { needs: "fix"; ask: string });
 
 /**
- * Opens a card on the founders' review queue and emails them now. An urgent card emails them through raiseFlag; any
- * other money card is emailed here, since its place in the evening digest is too late to hear about money.
+ * Opens a card on the founders' review queue and emails them now. A card that just became urgent emails them through
+ * raiseFlag; any other money card is emailed here, since its place in the evening digest is too late to hear about money.
  */
-async function tellFounders(client: Client, money: MoneyFlag) {
-  const urgent = money.needs === "fix";
-  const flag: NewFlag = { options: [], fixer: "either", urgent, ask: "", link: adminLink(client), ...money };
-  await raiseFlag("overseer", client.id, flag);
-  if (!urgent) await emailFounders(money.headline, [money.details, `See it here: ${adminLink(client)}`].join("\n\n"));
+async function tellFounders(client: Client | null, money: MoneyFlag, link = client ? adminLink(client) : "") {
+  const flag: NewFlag = { options: [], fixer: "either", urgent: money.needs === "fix", ask: "", link, ...money };
+  const { alerted } = await raiseFlag("overseer", client?.id ?? null, flag);
+  if (!alerted) await emailFounders(money.headline, [money.details, `See it here: ${link}`].join("\n\n"));
 }
 
 /** Never lets a failed card or email stop the payment, sync or launch that raised it. */
@@ -36,10 +41,16 @@ async function safely(what: string, tell: () => Promise<void>) {
   await tell().catch((error) => console.error(`[money] telling the founders about ${what}`, error));
 }
 
-export function tellFoundersOfPayment(client: Client, plan: string) {
-  return safely("a payment", () =>
-    tellFounders(client, { headline: `${nameOf(client)} signed up at ${plan}`, needs: "nothing", topic: "billing", details: `${client.businessName} paid for their plan (${plan}). The Onboarding bot takes it from here.` }),
-  );
+function paymentCard(client: Client & Pick<Business, "stage">, plan: string): MoneyFlag {
+  const paid = `${client.businessName} paid for their plan (${plan}).`;
+  if (client.stage === "opted_out") {
+    return { headline: `${nameOf(client)} paid after opting out`, needs: "fix", ask: "Check with them before anyone sends more email.", topic: "billing", details: `${paid} They had asked us to stop emailing them.` };
+  }
+  return { headline: `${nameOf(client)} signed up at ${plan}`, needs: "nothing", topic: "billing", details: `${paid} The Onboarding bot takes it from here.` };
+}
+
+export function tellFoundersOfPayment(client: Client & Pick<Business, "stage">, plan: string) {
+  return safely("a payment", () => tellFounders(client, paymentCard(client, plan)));
 }
 
 const STEP_FIX: Record<string, string> = {
@@ -76,6 +87,80 @@ async function saveIds(key: string, ids: Set<string>) {
   await (await db()).insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
 }
 
+/** Runs `tell` once for each id, across sync runs. */
+export async function onceEach<T>(key: string, items: T[], idOf: (item: T) => string, tell: (item: T) => Promise<void>): Promise<number> {
+  const told = await readIds(key);
+  const fresh = items.filter((item) => !told.has(idOf(item)));
+  if (fresh.length === 0) return 0;
+  for (const item of fresh) {
+    await safely(key, () => tell(item));
+    told.add(idOf(item));
+  }
+  await saveIds(key, told);
+  return fresh.length;
+}
+
+export function flagSecondPlan(client: Client & { subscriptionId?: string | null; stripeSubscriptionId?: string | null }, subscriptionId: string) {
+  const first = client.subscriptionId ?? client.stripeSubscriptionId;
+  return onceEach(SECOND_PLAN_KEY, [subscriptionId], String, () =>
+    tellFounders(client, {
+      headline: `${nameOf(client)} is being charged for two plans`,
+      needs: "fix",
+      ask: "Cancel the newer plan in Stripe and refund its charge.",
+      topic: "other",
+      details: `${client.businessName} has two running plans in Stripe. The one on record is ${first}, and the other is ${subscriptionId}.`,
+    }),
+  );
+}
+
+export function flagUnpaidCheckout(sessionId: string, client: Client | undefined) {
+  return onceEach(UNPAID_KEY, [sessionId], String, () =>
+    tellFounders(
+      client ?? null,
+      {
+        headline: client ? `${nameOf(client)}'s payment hasn't arrived yet` : "A payment hasn't arrived yet",
+        needs: "fix",
+        ask: "Check the payment in Stripe before launching.",
+        topic: "billing",
+        details: `The checkout ${sessionId} finished, but Stripe hasn't received the money.`,
+      },
+      client ? adminLink(client) : paymentLink(sessionId),
+    ),
+  );
+}
+
+export function flagUnmatchedPayment(sessionId: string, payerEmail: string) {
+  return onceEach(UNMATCHED_KEY, [sessionId], String, () =>
+    tellFounders(
+      null,
+      {
+        headline: "A payment came in that matches no client",
+        needs: "fix",
+        ask: "Find the payer in Stripe, then add them as a client or refund the payment.",
+        topic: "billing",
+        details: `Checkout ${sessionId}, paid by ${payerEmail || "an unknown email address"}.`,
+      },
+      paymentLink(sessionId),
+    ),
+  );
+}
+
+export function flagUnrecordedPayment(sessionId: string, error: Error) {
+  return onceEach(UNRECORDED_KEY, [sessionId], String, () =>
+    tellFounders(
+      null,
+      {
+        headline: "A payment couldn't be recorded",
+        needs: "fix",
+        ask: "Check the checkout in Stripe. The sync tries it again every half hour.",
+        topic: "billing",
+        details: `Recording checkout ${sessionId} failed: ${error.message}.`,
+      },
+      paymentLink(sessionId),
+    ),
+  );
+}
+
 /** Flags each client once when they go past due, and again only if they recover and fall behind again. */
 export async function flagPastDueClients(pastDue: Client[], current: string[]) {
   const flagged = await readIds(PAST_DUE_KEY);
@@ -104,20 +189,14 @@ async function paidNotLaunched() {
 
 /** Flags, once each, a client who paid more than two business days ago and whose site isn't live yet. */
 export async function flagUnlaunchedClients(now = new Date()): Promise<number> {
-  const flagged = await readIds(UNLAUNCHED_KEY);
-  const late = (await paidNotLaunched()).filter((client) => client.paidAt && businessDaysSince(client.paidAt, now) > LAUNCH_WITHIN_BUSINESS_DAYS && !flagged.has(client.id));
-  for (const client of late) {
-    await safely("a late launch", () =>
-      tellFounders(client, {
-        headline: `${nameOf(client)} paid but their site isn't live yet`,
-        needs: "fix",
-        ask: "See what the launch is waiting on and press Launch site, or tell the Onboarding bot what's missing.",
-        topic: "launch",
-        details: `They paid more than ${LAUNCH_WITHIN_BUSINESS_DAYS} business days ago and the site hasn't launched.`,
-      }),
-    );
-    flagged.add(client.id);
-  }
-  await saveIds(UNLAUNCHED_KEY, flagged);
-  return late.length;
+  const late = (await paidNotLaunched()).filter((client) => client.paidAt && businessDaysSince(client.paidAt, now) > LAUNCH_WITHIN_BUSINESS_DAYS);
+  return onceEach(UNLAUNCHED_KEY, late, (client) => client.id, (client) =>
+    tellFounders(client, {
+      headline: `${nameOf(client)} paid but their site isn't live yet`,
+      needs: "fix",
+      ask: "See what the launch is waiting on and press Launch site, or tell the Onboarding bot what's missing.",
+      topic: "launch",
+      details: `They paid more than ${LAUNCH_WITHIN_BUSINESS_DAYS} business days ago and the site hasn't launched.`,
+    }),
+  );
 }

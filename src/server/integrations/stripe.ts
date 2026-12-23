@@ -6,11 +6,19 @@ import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, clientSites, messages, settings, type Business } from "../db/schema";
 import { env } from "../env";
-import { advanceStage, businessById } from "../leads/businesses";
+import { businessById, moveToPaid } from "../leads/businesses";
 import { ensurePriceArm } from "../leads/priceArm";
 import { openPortal } from "../sites/clientSites";
 import { sendWelcome } from "../onboarding/welcome";
-import { flagPaidStepFailed, flagUnlaunchedClients, tellFoundersOfPayment } from "../alerts/money";
+import {
+  flagPaidStepFailed,
+  flagSecondPlan,
+  flagUnlaunchedClients,
+  flagUnmatchedPayment,
+  flagUnpaidCheckout,
+  flagUnrecordedPayment,
+  tellFoundersOfPayment,
+} from "../alerts/money";
 import { stagesBefore } from "@/lib/stages";
 import { getJson, integration, OUTSIDE_CALL_TIMEOUT_MS } from "./result";
 
@@ -21,13 +29,19 @@ const CHECKOUT_SESSION_ID = /^cs_[A-Za-z0-9_]+$/;
 export const TERMS_ACCEPTED_KEY = "terms_accepted_at";
 
 type Price = { unit_amount: number | null; recurring: { interval: "month" | "year" } | null };
-type Subscription = { id: string; customer: string; items: { data: { price: Price; quantity?: number }[] } };
+type PlanItem = { price: Price; quantity?: number };
+type Subscription = {
+  id: string;
+  items: { data: PlanItem[] };
+  latest_invoice?: { subtotal?: number; total_discount_amounts?: { amount: number }[] | null } | string | null;
+};
 /** A checkout's subscription, expanded: Stripe creates it the moment the checkout completes. */
-type CreatedSubscription = { id: string; created: number };
+type CreatedSubscription = { id: string; created: number; status: string; customer: string; items: { data: PlanItem[] }; metadata?: { lead_id?: string } };
 type CheckoutSession = {
   id: string;
   created: number;
   status: "open" | "complete" | "expired";
+  payment_status: "paid" | "unpaid" | "no_payment_required";
   client_reference_id: string | null;
   customer: string | null;
   subscription: string | CreatedSubscription | null;
@@ -39,7 +53,20 @@ export function stripe<T>(path: string) {
   return getJson<T>(`${API}${path}`, { Authorization: `Bearer ${env.stripeKey()}` });
 }
 
-function monthlyCents({ price, quantity = 1 }: { price: Price; quantity?: number }) {
+/** Every item of a Stripe list, page after page. The path carries its own query. */
+export async function allPages<T extends { id: string }>(path: string): Promise<T[]> {
+  const found: T[] = [];
+  let startingAfter = "";
+  for (;;) {
+    const page = await stripe<{ data: T[]; has_more: boolean }>(`${path}${startingAfter}`);
+    found.push(...page.data);
+    const last = page.data.at(-1);
+    if (!page.has_more || !last) return found;
+    startingAfter = `&starting_after=${last.id}`;
+  }
+}
+
+function monthlyCents({ price, quantity = 1 }: PlanItem) {
   const amount = (price.unit_amount ?? 0) * quantity;
   return price.recurring?.interval === "year" ? amount / 12 : amount;
 }
@@ -47,30 +74,41 @@ function monthlyCents({ price, quantity = 1 }: { price: Price; quantity?: number
 export type StripeSummary = { active: number; monthlyRevenue: number; yearly: number };
 
 /** Kept for a minute: Money shows the income on each view, and a subscription changes a few times a month. */
-const activeSubscriptions = keptFor(60, () => stripe<{ data: Subscription[] }>("/subscriptions?status=active&limit=100"));
+const activeSubscriptions = keptFor(60, () => allPages<Subscription>("/subscriptions?status=active&limit=100&expand[]=data.latest_invoice"));
+
+/** The share of the list price the client really pays, read from what their latest invoice took off. */
+function discountFactor({ latest_invoice: invoice }: Subscription) {
+  if (!invoice || typeof invoice !== "object" || !invoice.subtotal) return 1;
+  const discount = (invoice.total_discount_amounts ?? []).reduce((sum, { amount }) => sum + amount, 0);
+  return 1 - discount / invoice.subtotal;
+}
+
+const monthlyCentsAfterDiscount = (subscription: Subscription) => subscription.items.data.reduce((sum, item) => sum + monthlyCents(item), 0) * discountFactor(subscription);
 
 export function stripeSummary() {
   return integration({ STRIPE_API_KEY: env.stripeKey() }, async (): Promise<StripeSummary> => {
-    const { data } = await activeSubscriptions();
-    const items = data.flatMap((subscription) => subscription.items.data);
+    const subscriptions = await activeSubscriptions();
     return {
-      active: data.length,
-      monthlyRevenue: Math.round(items.reduce((sum, item) => sum + monthlyCents(item), 0)) / 100,
-      yearly: items.filter((item) => item.price.recurring?.interval === "year").length,
+      active: subscriptions.length,
+      monthlyRevenue: Math.round(subscriptions.reduce((sum, subscription) => sum + monthlyCentsAfterDiscount(subscription), 0)) / 100,
+      yearly: subscriptions.flatMap((subscription) => subscription.items.data).filter((item) => item.price.recurring?.interval === "year").length,
     };
   });
 }
 
-/** $59 and $79 a month, or $708 and $948 a year. */
-function planFor(cents: number | null) {
-  const dollars = (cents ?? 0) / 100;
+/** The plan's list price, so a promo code doesn't change what the client is on: $59/month or $708/year. */
+function planFor({ subscription, amount_total }: CheckoutSession) {
+  const item = typeof subscription === "object" ? subscription?.items?.data[0] : undefined;
+  if (item?.price.unit_amount != null && item.price.recurring) return `$${(item.price.unit_amount * (item.quantity ?? 1)) / 100}/${item.price.recurring.interval}`;
+  const dollars = (amount_total ?? 0) / 100;
   return dollars >= 500 ? `$${dollars}/year` : `$${dollars}/month`;
 }
 
-async function businessForSession(session: CheckoutSession, all: Business[]): Promise<Business | undefined> {
-  const byReference = session.client_reference_id ? await businessById(session.client_reference_id) : null;
+async function businessByPayerEmail(session: CheckoutSession, all: Business[]): Promise<Business | undefined> {
   const email = session.customer_details?.email?.toLowerCase();
-  return byReference ?? all.find((b) => email && b.email === email);
+  const byEmail = all.find((b) => email && b.email === email);
+  // The list was read once for the whole sync, so the match is read again in case an earlier checkout just paid it.
+  return byEmail ? ((await businessById(byEmail.id)) ?? undefined) : undefined;
 }
 
 /**
@@ -78,7 +116,6 @@ async function businessForSession(session: CheckoutSession, all: Business[]): Pr
  * past its last run to find a checkout that was opened early and paid later.
  */
 const CHECKOUT_LOOKBACK_SECONDS = 25 * 60 * 60;
-const CHECKOUT_PAGE_SIZE = 100;
 /** A paid client whose portal, stage or welcome email is missing is only fixed this long after paying, so a client who paid before the welcome email existed is never mailed. */
 const RECOVERY_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 /** A payment being recorded right now is left to the request that is recording it. */
@@ -91,7 +128,7 @@ const RECOVERY_SETTLE_MS = 10 * 60 * 1000;
 async function finishPaidFollowUps(business: Business, ownerEmail: string) {
   const steps: [string, () => Promise<unknown>][] = [
     ["portal", () => openPortal(business, ownerEmail, "stripe sync")],
-    ["stage", () => advanceStage(business.id, "paid")],
+    ["stage", () => moveToPaid(business.id)],
     ["welcome email", () => sendWelcome(business, ownerEmail || business.email)],
   ];
   for (const [name, run] of steps) {
@@ -125,7 +162,7 @@ async function markPaid(session: CheckoutSession, business: Business) {
     .update(businesses)
     .set({
       paidAt: completedAt(session),
-      plan: planFor(session.amount_total),
+      plan: planFor(session),
       stripeCustomerId: session.customer,
       stripeSubscriptionId: subscriptionIdOf(session),
       // The welcome page asks for the account email before checkout, so the payer's email is the owner's.
@@ -135,8 +172,8 @@ async function markPaid(session: CheckoutSession, business: Business) {
     .where(and(eq(businesses.id, business.id), isNull(businesses.paidAt)))
     .returning({ id: businesses.id });
   if (claimed.length === 0) return;
-  await record("stripe sync", "paid", { businessId: business.id, detail: planFor(session.amount_total) });
-  await tellFoundersOfPayment(business, planFor(session.amount_total));
+  await record("stripe sync", "paid", { businessId: business.id, detail: planFor(session) });
+  await tellFoundersOfPayment(business, planFor(session));
   await finishPaidFollowUps(business, payerEmail || business.ownerEmail);
 }
 
@@ -161,10 +198,11 @@ async function recoverPaidFollowUps() {
   const paid = await recentlyPaidClients();
   const ids = paid.map((business) => business.id);
   const [withPortal, withWelcome] = await Promise.all([idsWith(clientSites, ids), idsWith(messages, ids)]);
-  const behind = stagesBefore("paid");
+  const early = stagesBefore("paid");
+  const isBehind = ({ stage, cancelledAt }: Business) => early.includes(stage) || ((stage === "lost" || stage === "opted_out") && !cancelledAt);
   const unfinished = paid.filter((business) => {
     const needsPortal = Boolean(business.ownerEmail && business.previewUrl) && !withPortal.has(business.id);
-    return needsPortal || behind.includes(business.stage) || !withWelcome.has(business.id);
+    return needsPortal || isBehind(business) || !withWelcome.has(business.id);
   });
   for (const business of unfinished) await finishPaidFollowUps(business, business.ownerEmail);
   return unfinished.length;
@@ -182,31 +220,50 @@ async function saveSync(seconds: number) {
     .onConflictDoUpdate({ target: settings.key, set: { value: seconds, updatedAt: new Date() } });
 }
 
-async function completedCheckoutsSince(since: number): Promise<CheckoutSession[]> {
-  const sessions: CheckoutSession[] = [];
-  let startingAfter = "";
-  for (;;) {
-    const cursor = startingAfter ? `&starting_after=${startingAfter}` : "";
-    const page = await stripe<{ data: CheckoutSession[]; has_more: boolean }>(
-      `/checkout/sessions?status=complete&limit=${CHECKOUT_PAGE_SIZE}&created[gte]=${since - CHECKOUT_LOOKBACK_SECONDS}&expand[]=data.subscription${cursor}`,
-    );
-    sessions.push(...page.data);
-    const last = page.data.at(-1);
-    if (!page.has_more || !last) return sessions;
-    startingAfter = last.id;
+const completedCheckoutsSince = (since: number) =>
+  allPages<CheckoutSession>(`/checkout/sessions?status=complete&limit=100&created[gte]=${since - CHECKOUT_LOOKBACK_SECONDS}&expand[]=data.subscription`);
+
+/** A completed checkout whose payment is still on its way has bought nothing yet. */
+const moneyArrived = (session: CheckoutSession) => session.payment_status !== "unpaid";
+
+/** A payment link carries no lead ID and makes a new customer, so only its checkout ties that plan to the client. */
+function isSecondPlanFromPaymentLink({ subscription, customer }: CheckoutSession, client: Business) {
+  if (!subscription || typeof subscription !== "object" || subscription.id === client.stripeSubscriptionId) return false;
+  return !subscription.metadata?.lead_id && customer !== client.stripeCustomerId;
+}
+
+type Recorded = "recorded" | "skipped" | { failedAt: number };
+
+async function applyCheckout(session: CheckoutSession, all: () => Promise<Business[]>): Promise<"recorded" | "skipped"> {
+  const subscriptionId = subscriptionIdOf(session);
+  if (!subscriptionId) return "skipped";
+  const byReference = session.client_reference_id ? await businessById(session.client_reference_id) : null;
+  const business = byReference ?? (await businessByPayerEmail(session, await all()));
+  if (!moneyArrived(session)) {
+    await flagUnpaidCheckout(session.id, business);
+    return "skipped";
   }
+  if (!business) {
+    await flagUnmatchedPayment(session.id, session.customer_details?.email ?? "");
+    return "skipped";
+  }
+  if (!business.paidAt) {
+    await markPaid(session, business);
+    return "recorded";
+  }
+  // A second plan made with this lead's ID or customer is found in the subscription list instead.
+  if (isSecondPlanFromPaymentLink(session, business)) await flagSecondPlan(business, subscriptionId);
+  return "skipped";
 }
 
 /** Records one checkout. A failure is noted and does not stop the checkouts after it. */
-async function recordCheckout(session: CheckoutSession, all: () => Promise<Business[]>): Promise<boolean> {
+async function recordCheckout(session: CheckoutSession, all: () => Promise<Business[]>): Promise<Recorded> {
   try {
-    const business = await businessForSession(session, await all());
-    if (!business || business.paidAt) return false;
-    await markPaid(session, business);
-    return true;
+    return await applyCheckout(session, all);
   } catch (error) {
     await record("stripe sync", "checkout not recorded", { detail: `${session.id}: ${(error as Error).message}`, priority: "urgent" });
-    return false;
+    await flagUnrecordedPayment(session.id, error as Error);
+    return { failedAt: session.created };
   }
 }
 
@@ -218,13 +275,23 @@ export function syncPayments() {
     const data = await completedCheckoutsSince(since);
     let everyone: Promise<Business[]> | undefined;
     const all = async () => (everyone ??= db().then((database) => database.select().from(businesses)));
-    let matched = 0;
-    for (const session of data) if (await recordCheckout(session, all)) matched += 1;
-    await saveSync(startedAt);
+    const outcomes: Recorded[] = [];
+    for (const session of data) outcomes.push(await recordCheckout(session, all));
+    const failedTimes = outcomes.flatMap((outcome) => (typeof outcome === "object" ? [outcome.failedAt] : []));
+    // The next sync starts no later than the oldest checkout that failed, so it is read again.
+    await saveSync(Math.min(startedAt, ...failedTimes));
     const recovered = await recoverPaidFollowUps();
     const lateLaunches = await flagUnlaunchedClients();
-    return { checkouts: data.length, newClients: matched, recovered, lateLaunches };
+    return { checkouts: data.length, newClients: outcomes.filter((outcome) => outcome === "recorded").length, recovered, lateLaunches };
   });
+}
+
+/** A checkout this lead completed that the sync hasn't recorded yet is recorded now. True when one was. */
+export async function recordEarlierPayment(business: Business): Promise<boolean> {
+  const completed = await completedCheckoutsSince(Math.floor(Date.now() / 1000));
+  const earlier = completed.filter((session) => session.client_reference_id === business.id && subscriptionIdOf(session) && moneyArrived(session));
+  for (const session of earlier) await recordCheckout(session, async () => [business]);
+  return earlier.length > 0;
 }
 
 type RecurringPrice = { id: string; unit_amount: number | null; recurring: { interval: string } | null };
@@ -269,13 +336,20 @@ export async function recordTermsAccepted(sessionId: string, business: Business,
   if (!updated.ok) throw new Error(`Stripe didn't keep the terms answer: ${updated.body.error?.message ?? "no reason given"}`);
 }
 
+export type WelcomeCheckoutStatus = "complete" | "open" | "expired" | "unknown" | "invalid";
+
 /** Where a welcome-page checkout stands once Stripe sends the owner back, recording the payment if it went through. */
-export async function finishWelcomeCheckout(sessionId: string, business: Business): Promise<CheckoutSession["status"] | "unknown"> {
-  if (!CHECKOUT_SESSION_ID.test(sessionId) || !env.stripeKey()) return "unknown";
+export async function finishWelcomeCheckout(sessionId: string, business: Business): Promise<WelcomeCheckoutStatus> {
+  if (!CHECKOUT_SESSION_ID.test(sessionId)) return "invalid";
+  if (!env.stripeKey()) return "unknown";
   const session = await stripe<CheckoutSession>(`/checkout/sessions/${sessionId}?expand[]=subscription`).catch(() => null);
-  if (!session || session.client_reference_id !== business.id) return "unknown";
-  if (session.status === "complete" && !business.paidAt) await markPaid(session, business);
-  return session.status;
+  if (!session) return "unknown";
+  if (session.client_reference_id !== business.id) return "invalid";
+  if (session.status !== "complete") return session.status;
+  if (!subscriptionIdOf(session)) return "invalid";
+  if (!moneyArrived(session)) return "unknown";
+  if (!business.paidAt) await markPaid(session, business).catch((error) => console.error("[welcome] Payment not recorded yet", business.slug, error));
+  return "complete";
 }
 
 const IDEMPOTENCY_WINDOW_MS = 60_000;
