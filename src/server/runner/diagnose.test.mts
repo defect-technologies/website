@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-mock.module("server-only", { exports: {} });
+mock.module("server-only", { namedExports: {} });
 const { diagnose } = await import("./diagnose");
 
 describe("diagnose", () => {
