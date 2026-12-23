@@ -14,12 +14,14 @@ import PathBar from "@/components/admin/shell/PathBar";
 import { CheckMailButton } from "@/components/admin/ThreadControls";
 import { When } from "@/components/admin/ui";
 import { businessPath } from "@/lib/adminPaths";
+import { gmailLink } from "@/lib/attachments";
 import { STEP_LABEL, stepNumber } from "@/lib/ladder";
 import { requireFounder } from "@/server/auth/session";
 import { awaitsReplyAfterAnswer } from "@/lib/inbound";
 import type { InboundRequest } from "@/server/db/schema";
 import { inbox, type InboxItem } from "@/server/inbox";
 import { leadMatcher } from "@/server/inbound/requests";
+import { connectedMailboxes } from "@/server/mail/outbox";
 import { pipelineRow } from "@/server/pipeline";
 import { readStarted } from "@/server/requestCache";
 
@@ -124,15 +126,21 @@ async function Conversation({ id }: { id: string }) {
 }
 
 /** Mail from someone who is not a business yet, with what a founder can do about its kind. */
+async function gmailUrlOf({ mailboxId, gmailId }: InboundRequest) {
+  const mailbox = (await connectedMailboxes()).find(({ id }) => id === mailboxId);
+  return mailbox && gmailId ? gmailLink(mailbox.email, gmailId) : null;
+}
+
 async function Request({ request }: { request: InboundRequest }) {
+  const gmailUrl = await gmailUrlOf(request);
   const heldCall = request.kind === "held" && request.source === "call";
-  if (request.kind === "founder" || heldCall) return <FounderEmailCard request={request} />;
+  if (request.kind === "founder" || heldCall) return <FounderEmailCard request={request} gmailUrl={gmailUrl} />;
   if (request.kind === "request" || request.kind === "held") {
     const lead = (await leadMatcher())(request);
     const matched: MatchedLead = lead ? { id: lead.id, businessName: lead.businessName, stage: lead.stage } : null;
-    return <RequestCard request={request} lead={matched} />;
+    return <RequestCard request={request} lead={matched} gmailUrl={gmailUrl} />;
   }
-  if (awaitsReplyAfterAnswer(request)) return <FounderEmailCard request={request} />;
+  if (awaitsReplyAfterAnswer(request)) return <FounderEmailCard request={request} gmailUrl={gmailUrl} />;
   const sorted = request.kind === "bot";
   return (
     <div className="bg-surface shadow-card flex flex-col gap-3 rounded-2xl p-5">

@@ -3,7 +3,7 @@ import "server-only";
 export type Part = {
   mimeType?: string;
   filename?: string;
-  body?: { data?: string; attachmentId?: string };
+  body?: { data?: string; attachmentId?: string; size?: number };
   parts?: Part[];
   headers?: { name: string; value: string }[];
 };

@@ -1,15 +1,18 @@
 import "server-only";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { firstKindFor } from "../outreach/compose";
+import { attachmentRecords } from "@/lib/attachments";
 import { SENT_FROM_GMAIL } from "@/lib/senders";
 import { PIPELINE } from "@/lib/stages";
 import { record } from "../activity";
 import { closeFlagsOn } from "../bots/flags";
 import { db } from "../db/client";
-import { businesses, mailboxes, messages, settings, type Mailbox, type Message } from "../db/schema";
+import { businesses, mailboxes, messages, type Mailbox, type Message } from "../db/schema";
 import { recordUnmatchedEmail } from "../inbound/requests";
 import { advanceStage, updateBusiness } from "../leads/businesses";
+import { claimLease, releaseLease } from "../lease";
 import { leadsByDomain } from "../leads/contactKeys";
+import { keepClientFiles } from "./attachments";
 import { unconfirmedSendHeadline } from "./founderCards";
 import { mailSince, MailboxNeedsReconnect, type IncomingEmail } from "./gmail";
 import { domainOf } from "./mime";
@@ -22,6 +25,8 @@ const OVERLAP_MS = 10 * 60_000;
 
 const leadColumns = {
   id: businesses.id,
+  slug: businesses.slug,
+  founderAnswers: businesses.founderAnswers,
   businessName: businesses.businessName,
   email: businesses.email,
   placeId: businesses.placeId,
@@ -86,6 +91,8 @@ async function store(mailbox: Mailbox, email: IncomingEmail, business: Lead, sto
       toAddress: email.to,
       subject: email.subject,
       body: email.body,
+      senderCheck: stored.direction === "in" ? email.senderCheck : "",
+      attachments: attachmentRecords(email.attachments),
       at: email.at,
     })
     .onConflictDoNothing()
@@ -116,7 +123,9 @@ async function receive({ mailbox, index, ours }: Reading, email: IncomingEmail):
   if (automatic) await noteAutomatic(business, email, automatic);
   else await noteReply(business, email);
   const stored: Stored = { direction: "in", kind: automatic ? "automatic" : "inbound", sentBy: "", readAt: automatic ? email.at : null };
-  return (await store(mailbox, email, business, stored)) ? 1 : 0;
+  if (!(await store(mailbox, email, business, stored))) return 0;
+  if (!automatic) await keepClientFiles({ mailbox, email, lead: business });
+  return 1;
 }
 
 /** A first email Gmail never confirmed, found in Sent: it did go out. */
@@ -239,31 +248,12 @@ const SYNC_RUNNING_KEY = "sync.mail.running";
 /** A sync that stopped without releasing its claim is taken over after this long. */
 const SYNC_CLAIM_LEASE_MS = 5 * 60 * 1000;
 
-/** Takes the right to sync in one conditional statement, so a second server instance that asks at the same moment is refused. */
-async function claimSync(): Promise<boolean> {
-  const now = Date.now();
-  const claimed = await (await db())
-    .insert(settings)
-    .values({ key: SYNC_RUNNING_KEY, value: now })
-    .onConflictDoUpdate({
-      target: settings.key,
-      set: { value: now, updatedAt: new Date() },
-      setWhere: sql`(${settings.value} #>> '{}')::bigint < ${now - SYNC_CLAIM_LEASE_MS}`,
-    })
-    .returning({ key: settings.key });
-  return claimed.length > 0;
-}
-
-async function releaseSync() {
-  await (await db()).update(settings).set({ value: 0, updatedAt: new Date() }).where(eq(settings.key, SYNC_RUNNING_KEY));
-}
-
 async function syncUnderClaim() {
-  if (!(await claimSync())) return;
+  if (!(await claimLease(SYNC_RUNNING_KEY, SYNC_CLAIM_LEASE_MS))) return;
   try {
     await syncMail();
   } finally {
-    await releaseSync().catch((error) => console.error("[mail] releasing the sync claim", error));
+    await releaseLease(SYNC_RUNNING_KEY).catch((error) => console.error("[mail] releasing the sync claim", error));
   }
 }
 

@@ -1,4 +1,5 @@
-import { BOT_LABEL, BOTS, type Bot } from "./bots";
+import { BOT_LABEL, BOTS, ownerOfStage, type Bot } from "./bots";
+import type { Stage } from "./stages";
 
 /**
  * How long each bot may go without checking in before the founders hear about it. Outreach, Onboarding and Client
@@ -13,10 +14,34 @@ export const LATE_AFTER_MINUTES: Record<Bot, number> = {
   runner: 45,
 };
 
+const HOUR_MS = 60 * 60_000;
+/** Longer than the overnight reply window, 8 PM to 9:30 AM, so a working bot has had its turn. */
+const UNANSWERED_AFTER_MS = 16 * HOUR_MS;
+/** Older than this and the conversation has gone cold. */
+const UNANSWERED_UNTIL_MS = 14 * 24 * HOUR_MS;
+const AWAITING_STAGES: Stage[] = ["replied", "paid", "live"];
+
 export type BotWatchChanges = { stopped: Bot[]; recovered: Bot[] };
 
 /** Whether a bot has gone longer without a check-in than its routine allows. */
 export const isLate = (bot: Bot, lastCheckIn: Date, now: Date) => now.getTime() - lastCheckIn.getTime() > LATE_AFTER_MINUTES[bot] * 60_000;
+
+/** A bot with no key, one that never checked in and one that is late will not answer anybody. */
+export function botNotWorking(lastCheckIns: Map<Bot, Date | null>, bot: Bot, now: Date): boolean {
+  const lastCheckIn = lastCheckIns.get(bot);
+  return !lastCheckIn || isLate(bot, lastCheckIn, now);
+}
+
+export type Conversation = { lastDirection: "in" | "out" | null; lastAt: Date | null; stage: Stage; founderAnswers: boolean };
+
+/** Whether a person wrote and it now takes a founder to answer them. */
+export function needsFounder({ lastDirection, lastAt, stage, founderAnswers }: Conversation, lastCheckIns: Map<Bot, Date | null>, now: Date): boolean {
+  if (lastDirection !== "in" || !lastAt || !AWAITING_STAGES.includes(stage)) return false;
+  const waited = now.getTime() - lastAt.getTime();
+  if (waited >= UNANSWERED_UNTIL_MS) return false;
+  const bot = ownerOfStage(stage);
+  return founderAnswers || !bot || botNotWorking(lastCheckIns, bot, now) || waited > UNANSWERED_AFTER_MS;
+}
 
 /**
  * Which bots just stopped checking in and which just came back. A bot with no key is not set up, so it is never late.

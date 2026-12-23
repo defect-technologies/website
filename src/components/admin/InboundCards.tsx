@@ -8,6 +8,7 @@ import { ABOUT_LIMIT, awaitsReplyAfterAnswer, type InboundSource } from "@/lib/i
 import type { Stage } from "@/lib/stages";
 import type { InboundRequest } from "@/server/db/schema";
 import { TextAreaField, TextField } from "./fields";
+import MessageFiles from "./MessageFiles";
 import SubmitButton from "./SubmitButton";
 import { Card, Notice, StageChip, When } from "./ui";
 
@@ -119,7 +120,7 @@ function AcceptForm({ request, action }: { request: InboundRequest; action: (for
 }
 
 /** Someone asked for a website. Building a preview makes them a lead; the folded fields are what the builder and the email use. */
-export function RequestCard({ request, lead }: { request: InboundRequest; lead: MatchedLead }) {
+export function RequestCard({ request, lead, gmailUrl }: { request: InboundRequest; lead: MatchedLead; gmailUrl: string | null }) {
   const [accepted, accept] = useActionState(acceptRequestAction, IDLE);
   return (
     <CardShell id={request.id} title={request.businessName || request.email}>
@@ -135,6 +136,7 @@ export function RequestCard({ request, lead }: { request: InboundRequest; lead: 
         </span>
       )}
       <TheirWords text={request.about || request.body} />
+      <MessageFiles files={request.attachments} gmailUrl={gmailUrl} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <AcceptForm request={request} action={accept} />
         <DeclineForm request={request} />
@@ -145,13 +147,14 @@ export function RequestCard({ request, lead }: { request: InboundRequest; lead: 
 }
 
 /** An email Client care couldn't answer, open until a reply goes out. A founder replies from hello@defect.tech, or closes it. */
-export function FounderEmailCard({ request }: { request: InboundRequest }) {
+export function FounderEmailCard({ request, gmailUrl }: { request: InboundRequest; gmailUrl: string | null }) {
   const [state, action] = useActionState(closeRequestAction, IDLE);
   return (
     <CardShell id={request.id} title={request.subject || request.email}>
       <Origin request={request} />
       {request.businessName && <p className="text-sm font-medium">{request.businessName}</p>}
       <TheirWords text={request.body} />
+      <MessageFiles files={request.attachments} gmailUrl={gmailUrl} />
       {awaitsReplyAfterAnswer(request) && <p className="text-ink-soft text-sm">Client care has your answer. No reply has gone out yet.</p>}
       <form action={action} className="flex flex-col gap-3">
         <input type="hidden" name="id" value={request.id} />

@@ -11,10 +11,11 @@ import { askAboutBounce } from "../outreach/bounces";
 import { askFounder, cardName } from "./founderCards";
 import type { IncomingEmail } from "./gmail";
 import type { AutomaticKind } from "./mailHeaders";
+import { tellFoundersIfTheirs } from "./replyAlert";
 
 export type Lead = Pick<
   Business,
-  "id" | "businessName" | "email" | "ownerEmail" | "website" | "placeId" | "stage" | "source" | "paidAt" | "firstSentAt" | "repliedAt" | "lastContactAt" | "bouncedEmail" | "reportStoppedAt"
+  "id" | "slug" | "founderAnswers" | "businessName" | "email" | "ownerEmail" | "website" | "placeId" | "stage" | "source" | "paidAt" | "firstSentAt" | "repliedAt" | "lastContactAt" | "bouncedEmail" | "reportStoppedAt"
 >;
 
 const addressesOf = (business: Lead) => [business.email, business.ownerEmail].filter(Boolean).map((address) => address.toLowerCase());
@@ -118,5 +119,6 @@ export async function noteReply(business: Lead, email: IncomingEmail) {
   const wish = wishFor(business, reading);
   await markReplied(business, email, reading);
   if (wish) return wish(business, email);
-  await tellFounderSomeoneWrote(business, email, reading);
+  if (NOBODY_WAITS.includes(business.stage)) return tellFounderSomeoneWrote(business, email, reading);
+  await tellFoundersIfTheirs(business, email);
 }

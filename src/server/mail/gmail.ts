@@ -4,7 +4,8 @@ import { unseal } from "../seal";
 import type { Mailbox } from "../db/schema";
 import { bodyText, type Part } from "./bodyText";
 import { automaticKind, type AutomaticKind } from "./mailHeaders";
-import { addressOf, buildRawMessage, withoutQuotedHistory, type OutgoingEmail } from "./mime";
+import type { Attachment } from "@/lib/attachments";
+import { addressOf, buildRawMessage, senderCheck, withoutQuotedHistory, type OutgoingEmail, type SenderCheck } from "./mime";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
@@ -23,7 +24,12 @@ export type IncomingEmail = {
   automatic: AutomaticKind;
   /** Who a delivery failure was about, when the report names them. */
   failedRecipient: string;
+  senderCheck: SenderCheck;
+  attachments: IncomingAttachment[];
 };
+
+/** A file on a received email. Gmail hands over its bytes by attachmentId. */
+export type IncomingAttachment = Attachment & { attachmentId: string };
 
 export class MailboxNeedsReconnect extends Error {}
 
@@ -120,6 +126,21 @@ const FOLDER_LABELS = [["SPAM", "spam"], ["TRASH", "trash"]] as const;
 
 const folderOf = ({ labelIds = [] }: GmailMessage): IncomingEmail["folder"] => FOLDER_LABELS.find(([label]) => labelIds.includes(label))?.[1] ?? "";
 
+/** Smaller than this and shown inside the message, an image is a signature's logo. */
+const LOGO_BYTES = 20 * 1024;
+
+const isInline = (part: Part) => Boolean(header(part, "Content-ID")) || header(part, "Content-Disposition").toLowerCase().startsWith("inline");
+
+const isSignatureLogo = (part: Part, size: number) => Boolean(part.mimeType?.startsWith("image/")) && size < LOGO_BYTES && isInline(part);
+
+function ownAttachment(part: Part): IncomingAttachment[] {
+  const { attachmentId, size = 0 } = part.body ?? {};
+  if (!part.filename || !attachmentId || isSignatureLogo(part, size)) return [];
+  return [{ name: part.filename.replaceAll("\u0000", ""), type: (part.mimeType ?? "").toLowerCase(), size, attachmentId }];
+}
+
+const attachmentsOf = (part: Part): IncomingAttachment[] => [...ownAttachment(part), ...(part.parts ?? []).flatMap(attachmentsOf)];
+
 function toIncoming(message: GmailMessage): IncomingEmail {
   const { payload } = message;
   const subject = header(payload, "Subject");
@@ -136,12 +157,20 @@ function toIncoming(message: GmailMessage): IncomingEmail {
     folder: folderOf(message),
     automatic: automaticKind(payload.headers ?? [], subject, from),
     failedRecipient: header(payload, "X-Failed-Recipients").split(",")[0].trim().toLowerCase(),
+    senderCheck: senderCheck(header(payload, "Authentication-Results"), from),
+    attachments: attachmentsOf(payload),
   };
 }
 
 const isUnreadText = (part: Part) => Boolean(part.mimeType?.startsWith("text/") && !part.filename && !part.body?.data && part.body?.attachmentId);
 
 const unreadTexts = (part: Part): Part[] => [...(isUnreadText(part) ? [part] : []), ...(part.parts ?? []).flatMap(unreadTexts)];
+
+export async function downloadAttachment(mailbox: Mailbox, messageId: string, attachmentId: string): Promise<Buffer> {
+  const { data } = await gmail<{ data?: string }>(mailbox, `/messages/${messageId}/attachments/${attachmentId}`);
+  if (!data) throw new Error("Gmail answered with an empty attachment.");
+  return Buffer.from(data, "base64url");
+}
 
 /** Gmail leaves a long body out of the message and serves it like an attachment. */
 async function fillLargeBodies(mailbox: Mailbox, message: GmailMessage): Promise<GmailMessage> {

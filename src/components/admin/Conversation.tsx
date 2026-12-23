@@ -1,12 +1,15 @@
+import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
+import { gmailLink } from "@/lib/attachments";
 import { optOutReading } from "@/lib/replyText";
 import { sentByLine } from "@/lib/senders";
 import { theirLatest } from "@/lib/theirLatest";
 import type { Business, Mailbox, Message } from "@/server/db/schema";
 import { domainOf } from "@/server/mail/mime";
 import { replyPlan } from "@/server/mail/route";
+import MessageFiles from "./MessageFiles";
 import { OptOutButton, ReplyBox } from "./ThreadControls";
-import { ArmChip, Card, Notice, StageChip, When } from "./ui";
+import { ArmChip, Card, Notice, StageChip, StatusMark, When } from "./ui";
 
 function blockTone(message: Message) {
   if (message.kind === "automatic") return "bg-paper-shade/60 text-ink-soft mr-6 sm:mr-12";
@@ -18,16 +21,26 @@ function authorOf(message: Message, business: Business) {
   return message.direction === "out" ? sentByLine(message.sentBy) : business.businessName;
 }
 
-function MessageBlock({ message, business }: { message: Message; business: Business }) {
+/** Where Gmail holds the email, when its inbox is still connected. */
+function gmailUrlOf(message: Message, mailboxes: Mailbox[]) {
+  const mailbox = mailboxes.find(({ id }) => id === message.mailboxId);
+  return mailbox && message.gmailId ? gmailLink(mailbox.email, message.gmailId) : null;
+}
+
+function MessageBlock({ message, business, gmailUrl }: { message: Message; business: Business; gmailUrl: string | null }) {
   return (
     <article className={`flex flex-col gap-2 rounded-2xl p-4 ${blockTone(message)}`}>
       <header className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-        <span className="font-semibold">{authorOf(message, business)}</span>
+        <span className="flex flex-wrap items-center gap-x-3">
+          <span className="font-semibold">{authorOf(message, business)}</span>
+          {message.senderCheck === "unverified" && <StatusMark icon={WarningCircle} tone="warn" label="Sender not verified" detail="Google could not confirm that this address sent it." />}
+        </span>
         <span className="text-ink-faint">
           {message.direction === "out" ? `to ${message.toAddress}` : message.fromAddress}, <When date={message.at} />
         </span>
       </header>
-      <p className="leading-relaxed break-words whitespace-pre-wrap">{message.body}</p>
+      {message.body && <p className="leading-relaxed break-words whitespace-pre-wrap">{message.body}</p>}
+      <MessageFiles files={message.attachments} gmailUrl={gmailUrl} />
     </article>
   );
 }
@@ -60,18 +73,18 @@ export default function Conversation({ business, thread, mailboxes, heading = tr
           <ReplyBox businessId={business.id} to={to} from={mailbox?.email ?? null} />
         </Card>
       )}
-      <Thread business={business} thread={thread} />
+      <Thread business={business} thread={thread} mailboxes={mailboxes} />
     </div>
   );
 }
 
 /** The emails alone, newest first: the latest reply at the top and the first cold email at the bottom. */
-export function Thread({ business, thread }: { business: Business; thread: Message[] }) {
+export function Thread({ business, thread, mailboxes }: { business: Business; thread: Message[]; mailboxes: Mailbox[] }) {
   return (
     <ol className="flex flex-col gap-3" aria-label="Emails, newest first">
       {[...thread].reverse().map((message) => (
         <li key={message.id}>
-          <MessageBlock message={message} business={business} />
+          <MessageBlock message={message} business={business} gmailUrl={gmailUrlOf(message, mailboxes)} />
         </li>
       ))}
     </ol>

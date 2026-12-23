@@ -78,6 +78,8 @@ const reply = (gmailId: string, body: string, at: Date) => ({
   folder: "" as const,
   automatic: "" as const,
   failedRecipient: "",
+  senderCheck: "passed" as const,
+  attachments: [],
 });
 
 const savedMailbox = async () => (await database.select().from(mailboxes).where(eq(mailboxes.id, mailboxId)))[0];

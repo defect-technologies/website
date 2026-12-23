@@ -61,22 +61,36 @@ function whoShort(flag: Flag): string {
   return NOT_WITH_CLAUDE.includes(claudeState(flag)) ? "press Hand to Claude" : "handed to Claude";
 }
 
-function needsYouSection(open: FlagRow[]): string[] {
-  if (open.length === 0) return ["Nothing needs you today."];
+type WaitingBusiness = { id: string; businessName: string };
+
+/** A business whose card already says the client is waiting is listed once, under that card. */
+function withoutCarded(waiting: WaitingBusiness[], open: FlagRow[]): string[] {
+  const carded = new Set(open.filter(({ flag }) => flag.topic === "client-waiting").map(({ flag }) => flag.businessId));
+  return waiting.filter(({ id }) => !carded.has(id)).map(({ businessName }) => businessName);
+}
+
+function needsYouSection(open: FlagRow[], waiting: string[]): string[] {
+  if (open.length === 0) return waiting.length ? [] : ["Nothing needs you today."];
   return ["Needs you", ...open.map((row) => `${line(row)} (${whoShort(row.flag)})`), reviewLink()];
 }
 
+function waitingSection(waiting: string[]): string[] {
+  return waiting.length ? ["Waiting for your answer", ...waiting.map((name) => `- ${name}`), `${env.siteUrl()}/admin/inbox`] : [];
+}
+
 /** The evening email's text, built from the review queue instead of written by a bot. */
-export function digestEmail(open: FlagRow[], fyis: FlagRow[], counts: string, now = new Date()) {
+export function digestEmail(open: FlagRow[], fyis: FlagRow[], unanswered: WaitingBusiness[], counts: string, now = new Date()) {
+  const waiting = withoutCarded(unanswered, open);
   const date = now.toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" });
-  const needs = open.length === 0 ? "nothing needs you" : `${open.length} ${open.length === 1 ? "thing needs" : "things need"} you`;
-  const sections = [needsYouSection(open), fyis.length ? ["For your information", ...fyis.map(line)] : [], [counts]];
+  const total = open.length + waiting.length;
+  const needs = total === 0 ? "nothing needs you" : `${total} ${total === 1 ? "thing needs" : "things need"} you`;
+  const sections = [needsYouSection(open, waiting), waitingSection(waiting), fyis.length ? ["For your information", ...fyis.map(line)] : [], [counts]];
   return { subject: `${STUDIO_NAME}, ${date}: ${needs}`, body: sections.filter((section) => section.length).map((section) => section.join("\n")).join("\n\n") };
 }
 
 /** Sends the evening email. The FYIs it mentions are closed, since that's all they needed. */
-export async function sendDigest(open: FlagRow[], fyis: FlagRow[]) {
-  const { subject, body } = digestEmail(open, fyis, await todaysCounts());
+export async function sendDigest(open: FlagRow[], fyis: FlagRow[], waiting: WaitingBusiness[]) {
+  const { subject, body } = digestEmail(open, fyis, waiting, await todaysCounts());
   await emailFounders(subject, body);
   if (fyis.length) {
     await (await db())
@@ -84,5 +98,5 @@ export async function sendDigest(open: FlagRow[], fyis: FlagRow[]) {
       .set({ status: "closed", note: "Sent in the evening digest.", reviewer: "digest", resolvedAt: new Date() })
       .where(and(eq(flags.status, "open"), inArray(flags.id, fyis.map((row) => row.flag.id))));
   }
-  return { needsYou: open.length, fyis: fyis.length };
+  return { needsYou: open.length, waiting: waiting.length, fyis: fyis.length };
 }

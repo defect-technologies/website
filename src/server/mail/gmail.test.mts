@@ -72,6 +72,20 @@ describe("mailSince", () => {
     assert.equal(emails[0].folder, "spam");
   });
 
+  it("lists the files on an email, without a signature's logo, and says whether the sender checked out", async () => {
+    const attached = (filename: string, mimeType: string, size: number, headers: { name: string; value: string }[] = []) => ({ filename, mimeType, headers, body: { attachmentId: `id-${filename}`, size } });
+    stubGmail((url) => {
+      if (url.pathname.endsWith("/messages")) return json({ messages: [{ id: "a" }] });
+      const message = fullMessage("a", 0);
+      const headers = [...message.payload.headers, { name: "Authentication-Results", value: "mx.google.com; dmarc=pass header.from=shop.example" }];
+      const parts = [attached("logo.png", "image/png", 4_000, [{ name: "Content-ID", value: "<logo>" }]), { parts: [attached("front.jpg", "IMAGE/JPEG", 900_000)] }];
+      return json({ ...message, payload: { headers, parts } });
+    });
+    const { emails } = await mailSince(mailbox, "received", new Date(0));
+    assert.deepEqual(emails[0].attachments, [{ name: "front.jpg", type: "image/jpeg", size: 900_000, attachmentId: "id-front.jpg" }]);
+    assert.equal(emails[0].senderCheck, "passed");
+  });
+
   it("follows every page of the list before reading messages", async () => {
     stubGmail((url) => {
       if (url.pathname.endsWith("/messages") && !url.searchParams.get("pageToken")) {

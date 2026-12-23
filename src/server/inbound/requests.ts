@@ -2,6 +2,7 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { awaitsReplyAfterAnswer, INBOUND_PRICE_ARM, isAutomaticMail, type InboundKind, type InboundSource, type InboundStatus } from "@/lib/inbound";
+import { attachmentRecords } from "@/lib/attachments";
 import { replySubject } from "@/lib/emailLinks";
 import { record } from "../activity";
 import type { Cap } from "../attempts";
@@ -75,6 +76,7 @@ export async function recordUnmatchedEmail(mailbox: Mailbox, email: IncomingEmai
       email: email.from,
       subject: email.subject,
       body: email.body,
+      attachments: attachmentRecords(email.attachments),
       gmailId: email.gmailId,
       threadId: email.threadId,
       headerMessageId: email.headerMessageId,

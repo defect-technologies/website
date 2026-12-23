@@ -382,7 +382,7 @@ function founderCard({ row }: StepContext): CardParts {
   const waits = row.place.cause === "yours_to_answer";
   return {
     say: waits ? "Their email waits for your answer" : "A founder answers them",
-    sub: "You took over the emails of this business. Its bot sends it nothing.",
+    sub: row.business.founderAnswers ? "You took over the emails of this business. Its bot sends it nothing." : "Their bot is not going to answer in time.",
     actions: (
       <>
         {waits && (

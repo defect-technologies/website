@@ -37,11 +37,11 @@ after(async () => {
   globalThis.fetch = realFetch;
   await closeDatabase();
 });
-const { eq } = await import("drizzle-orm");
+const { and, eq, gt } = await import("drizzle-orm");
 const { db } = await import("../db/client");
 const { activity, businesses, messages, previewJobs } = await import("../db/schema");
 const { replyToLead } = await import("./reply");
-const { publishChanges, reviewLink } = await import("./sites");
+const { publishChanges, requestLaunch, reviewLink } = await import("./sites");
 const { changeSiteOwner, saveLaunchedSite } = await import("../sites/clientSites");
 const { addSiteEditor } = await import("../sites/siteEditors");
 const database = await db();
@@ -172,4 +172,40 @@ test("the client email goes to the site's owner when the lead records someone el
   await database.update(businesses).set({ ownerEmail: "payer@acme.example" }).where(eq(businesses.id, lead.id));
   await mail("in", "payer@acme.example", 10);
   assert.equal((await emailTheClient()).to, OWNER);
+});
+
+test("a reply that failed Google's sender check is not the owner's answer", async () => {
+  await mail("out", OWNER, 30);
+  await mail("in", OWNER, 20);
+  await database.update(messages).set({ senderCheck: "unverified" }).where(eq(messages.businessId, lead.id));
+  await isRefused();
+});
+
+test("an unverified yes after the owner's earlier verified reply does not publish", async () => {
+  await mail("out", OWNER, 30);
+  await mail("in", OWNER, 20);
+  await mail("in", OWNER, 10);
+  await database.update(messages).set({ senderCheck: "unverified" }).where(and(eq(messages.businessId, lead.id), gt(messages.at, minutesAgo(15))));
+  await isRefused();
+});
+
+test("a stranger's yes after the owner's earlier reply does not publish", async () => {
+  await mail("out", OWNER, 30);
+  await mail("in", OWNER, 20);
+  await mail("in", "stranger@example.com", 10);
+  await isRefused();
+});
+
+test("a launch needs the newest email to be the owner's own", async () => {
+  const onboarding = { bot: "onboarding", stages: ["paid"] } as never;
+  await database.update(businesses).set({ stage: "paid", paidAt: new Date(), website: "https://acme.example" }).where(eq(businesses.id, lead.id));
+  const refused = () => assert.rejects(requestLaunch(onboarding, lead.id), { status: 409, message: /couldn't confirm/ });
+  await refused();
+  await mail("in", "stranger@example.com", 30);
+  await refused();
+  await mail("in", OWNER, 20);
+  await database.update(messages).set({ senderCheck: "unverified" }).where(eq(messages.businessId, lead.id));
+  await refused();
+  await mail("in", OWNER, 10);
+  assert.equal((await requestLaunch(onboarding, lead.id)).ok, true);
 });

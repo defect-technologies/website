@@ -1,7 +1,10 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { env } from "../env";
-import type { BotKey, Business, PreviewJob } from "../db/schema";
+import { db } from "../db/client";
+import { settings, type BotKey, type Business, type PreviewJob } from "../db/schema";
 import { billingPortalLink } from "../integrations/stripe";
 import { connected } from "../integrations/domainRecords";
 import { record } from "../activity";
@@ -10,7 +13,7 @@ import { clientSite } from "../sites/clientSites";
 import { signSiteToken } from "../sites/siteKeys";
 import { actorOf, BotError } from "./http";
 import { ownedLead } from "./leads";
-import { ownerOf, requireOwnerApproval } from "./ownerApproval";
+import { ownerOf, requireOwnerApproval, requireOwnerMail } from "./ownerApproval";
 
 /** Matches site-kit's editor session cookie, so the admin edits a live site exactly as an owner would. */
 const SESSION_COOKIE = "defect_editor";
@@ -41,6 +44,7 @@ export async function requestLaunch(key: BotKey, id: string) {
   const lead = await ownedLead(key, id);
   const blocker = launchBlocker(lead);
   if (blocker) throw new BotError(409, blocker);
+  await requireOwnerMail(lead);
   const { job, created } = await requestPreview(lead, actorOf(key), "", "launch");
   if (job.kind !== "launch") throw new BotError(409, "A build for this lead is still running. Launch once it's done.");
   return { ok: true, jobId: job.id, alreadyRunning: !created, status: job.status };
@@ -233,10 +237,20 @@ export async function discardChanges(key: BotKey, id: string) {
   return { ok: true, message: reply.message };
 }
 
+const billingLinkKey = (url: string) => `billing.link.${createHash("sha256").update(url).digest("hex")}`;
+
+/** Whether the admin made this billing page for this lead, which is the only kind a bot may email. */
+export async function hasIssuedBillingLink(leadId: string, url: string): Promise<boolean> {
+  const [issued] = await (await db()).select({ value: settings.value }).from(settings).where(eq(settings.key, billingLinkKey(url)));
+  return issued?.value === leadId;
+}
+
 /** POST /leads/:id/billing-link: a one-time Stripe page where the client updates their card, sees invoices, switches plans or cancels. */
 export async function billingLink(key: BotKey, id: string) {
   requireBot(key, ["client_care", "onboarding"], "send billing links");
   const lead = await ownedLead(key, id);
   if (!lead.stripeCustomerId) throw new BotError(409, "This lead has no Stripe customer, so there's no billing page. Flag it for a founder.");
-  return { url: await billingPortalLink(lead.stripeCustomerId, lead.siteUrl || "https://defect.tech") };
+  const url = await billingPortalLink(lead.stripeCustomerId, lead.siteUrl || "https://defect.tech");
+  await (await db()).insert(settings).values({ key: billingLinkKey(url), value: lead.id }).onConflictDoNothing();
+  return { url };
 }
