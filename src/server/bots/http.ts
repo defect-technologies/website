@@ -35,10 +35,10 @@ function failure(error: unknown) {
 }
 
 /** Auditing never changes the answer: a failed insert after a finished action would make the bot repeat it. */
-async function logCall(request: Request, key: BotKey | null, status: number) {
+async function logCall(request: Request, key: BotKey, status: number) {
   const path = new URL(request.url).pathname;
   try {
-    await (await db()).insert(botCalls).values({ keyId: key?.id ?? null, bot: key?.bot ?? null, method: request.method, path, status });
+    await (await db()).insert(botCalls).values({ keyId: key.id, bot: key.bot, method: request.method, path, status });
   } catch (error) {
     console.error("[bot api] Could not log the call", error);
   }
@@ -65,7 +65,7 @@ export function botRoute(handler: Handler, missingKeyHint = "Authorization: Bear
   return async (request: Request, context: RouteContext) => {
     const key = await keyFromRequest(request);
     if (!key) {
-      await logCall(request, null, 401);
+      console.warn(`[bot api] Refused a call with no valid key: ${request.method} ${new URL(request.url).pathname}`);
       return neverCached(NextResponse.json({ error: `Missing, wrong or revoked key. Send it as ${missingKeyHint}.` }, { status: 401 }));
     }
     const response = await respond(handler, { key, request, params: (await context.params) ?? {} });

@@ -8,11 +8,13 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
 mock.module("server-only", { namedExports: {} });
+let inserts = 0;
 mock.module("../db/client", {
   namedExports: {
     db: async () => ({
       insert: () => ({
         values: async () => {
+          inserts += 1;
           throw new Error("log insert failed");
         },
       }),
@@ -32,8 +34,10 @@ test("a failed log insert leaves the answer of a finished action unchanged", asy
   assert.deepEqual(await response.json(), { sent: true });
 });
 
-test("a failed log insert still answers 401 for a wrong key", async () => {
+test("a call with no valid key is refused without writing to the database", async () => {
   const route = botRoute(async () => ({}));
+  const before = inserts;
   const response = await route(new Request("https://defect.tech/api/bot/x"), context);
   assert.equal(response.status, 401);
+  assert.equal(inserts, before);
 });
