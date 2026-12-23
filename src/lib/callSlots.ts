@@ -73,7 +73,24 @@ function dayLabels(date: CalendarDate) {
 
 const overlaps = (slot: Span, busy: Span[]) => busy.some((span) => span.start < slot.end && span.end > slot.start);
 
+const FIXED_HOLIDAYS = ["1-1", "7-4", "12-24", "12-25", "12-31"];
+
+const FLOATING_HOLIDAYS = [
+  { name: "Memorial Day", month: 5, weekday: 1, from: 25, to: 31 },
+  { name: "Labor Day", month: 9, weekday: 1, from: 1, to: 7 },
+  { name: "Thanksgiving", month: 11, weekday: 4, from: 22, to: 28 },
+];
+
+export function isHoliday({ year, month, day }: CalendarDate) {
+  if (FIXED_HOLIDAYS.includes(`${month}-${day}`)) return true;
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return FLOATING_HOLIDAYS.some(
+    (holiday) => holiday.month === month && holiday.weekday === weekday && day >= holiday.from && day <= holiday.to,
+  );
+}
+
 function slotsOn(date: CalendarDate, earliest: number, busy: Span[]) {
+  if (isHoliday(date)) return [];
   const { firstHour, lastHour, minutes, timeZone } = CALL_HOURS;
   const opens = instantAt(date, firstHour, timeZone);
   const closes = instantAt(date, lastHour, timeZone);
