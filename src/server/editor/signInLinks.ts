@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
+import { planHasEnded } from "@/lib/cancellation";
 import { db } from "../db/client";
 import { businesses, clientSites, editorLinks, type ClientSite } from "../db/schema";
 import { env } from "../env";
@@ -62,10 +63,12 @@ export async function emailSignInLink(site: Pick<ClientSite, "id" | "url" | "own
 /** forOwner says whether a new link can go to the owner in one click. An editor asks for one from the portal instead. */
 export type LinkState = { state: "ready"; siteName: string } | { state: "used" | "expired"; slug: string; forOwner: boolean } | { state: "unknown" };
 
-type InspectedLink = { siteId: string; usedAt: Date | null; expiresAt: Date; email: string; ownerEmail: string; url: string; slug: string; businessName: string | null };
+type InspectedLink = { siteId: string; usedAt: Date | null; expiresAt: Date; email: string; ownerEmail: string; url: string; slug: string; businessName: string | null; planEndsAt: Date | null };
 
 async function stateOf(link: InspectedLink): Promise<LinkState> {
   const spent = { slug: link.slug, forOwner: link.email === link.ownerEmail };
+  // A new link would open nothing either, so they are sent to the portal, which says the plan has ended.
+  if (planHasEnded(link)) return { state: "expired", slug: link.slug, forOwner: false };
   if (link.usedAt) return { state: "used", ...spent };
   const stillAllowed = await canEditSite({ id: link.siteId, ownerEmail: link.ownerEmail }, link.email);
   if (link.expiresAt <= new Date() || !stillAllowed) return { state: "expired", ...spent };
@@ -85,6 +88,7 @@ export async function inspectSignInLink(code: string): Promise<LinkState> {
       url: clientSites.url,
       slug: clientSites.slug,
       businessName: businesses.businessName,
+      planEndsAt: businesses.planEndsAt,
     })
     .from(editorLinks)
     .innerJoin(clientSites, eq(editorLinks.siteId, clientSites.id))
@@ -106,9 +110,13 @@ export async function spendSignInLink(code: string): Promise<string | null> {
     .where(and(eq(editorLinks.codeHash, hash(code)), isNull(editorLinks.usedAt), gt(editorLinks.expiresAt, new Date())))
     .returning({ siteId: editorLinks.siteId, email: editorLinks.email });
   if (!used) return null;
-  const [site] = await database.select().from(clientSites).where(eq(clientSites.id, used.siteId));
-  if (!site || !(await canEditSite(site, used.email))) return null;
-  return enterUrl(site, used.email);
+  const [found] = await database
+    .select({ site: clientSites, planEndsAt: businesses.planEndsAt })
+    .from(clientSites)
+    .leftJoin(businesses, eq(clientSites.businessId, businesses.id))
+    .where(eq(clientSites.id, used.siteId));
+  if (!found || planHasEnded(found) || !(await canEditSite(found.site, used.email))) return null;
+  return enterUrl(found.site, used.email);
 }
 
 /** b•••@g.studio: enough for the owner to recognize their address, too little for a stranger to learn it. */

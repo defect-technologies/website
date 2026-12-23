@@ -1,5 +1,6 @@
 import "server-only";
 import { eq } from "drizzle-orm";
+import { planHasEnded } from "@/lib/cancellation";
 import { reportBody, reportSubject } from "@/lib/monthlyReport";
 import type { SiteAnalytics } from "@/lib/siteAnalytics";
 import { record } from "../activity";
@@ -142,7 +143,7 @@ export async function sendMonthlyReports(now = new Date()): Promise<Record<strin
   const sent = await sentThisMonth(month.key);
   const outcomes: Record<string, Outcome> = {};
   for (const site of await sitesWithProjects()) {
-    if (sent.has(site.slug)) continue;
+    if (sent.has(site.slug) || planHasEnded(site, now)) continue;
     const outcome = await reportOne(site, month);
     outcomes[site.slug] = outcome;
     if (isMissing(outcome) && now.getUTCDate() >= LAST_TRY_DAY) await askFounders(site, missingCard(site, month));

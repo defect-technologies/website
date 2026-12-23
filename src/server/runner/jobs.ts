@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { planHasEnded } from "@/lib/cancellation";
 import type { LaunchRecord } from "@/lib/launchRecords";
 import { REDRAWN, REDRAWN_PREFIX, REPLACED, REVISE_PREFIX } from "@/lib/boards";
 import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, FAULT_STEP, founderNote, type JobKind, joinNotes, type PreviewJobStatus, RETRY_NOTE, SKIPPED_STEP } from "@/lib/previewJobs";
@@ -84,6 +85,7 @@ export async function retryBuild(lead: Business, requestedBy: string): Promise<v
 export function launchBlocker(lead: Business): string | null {
   if (!lead.paidAt) return "This lead hasn't paid, so its site can't launch.";
   if (!lead.previewUrl) return "This lead has no built preview to launch yet.";
+  if (planHasEnded(lead)) return "Their plan has ended, so the site can't launch.";
   if (lead.cancelledAt && !lead.launchedAt) return "They cancelled their plan. Resume it in Stripe to launch their site.";
   return null;
 }
