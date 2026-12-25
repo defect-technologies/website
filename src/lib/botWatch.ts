@@ -23,6 +23,15 @@ const AWAITING_STAGES: Stage[] = ["replied", "paid", "live"];
 
 export type BotWatchChanges = { stopped: Bot[]; recovered: Bot[] };
 
+/**
+ * When a key's bot was last running: its newest check-in or any other call. A bot that works but leaves out the
+ * check-in at the end of its run has not stopped.
+ */
+export function lastSeenAt({ lastHeartbeatAt, lastUsedAt }: { lastHeartbeatAt: Date | null; lastUsedAt: Date | null }): Date | null {
+  if (!lastHeartbeatAt || !lastUsedAt) return lastHeartbeatAt ?? lastUsedAt;
+  return lastHeartbeatAt > lastUsedAt ? lastHeartbeatAt : lastUsedAt;
+}
+
 /** Whether a bot has gone longer without a check-in than its routine allows. */
 export const isLate = (bot: Bot, lastCheckIn: Date, now: Date) => now.getTime() - lastCheckIn.getTime() > LATE_AFTER_MINUTES[bot] * 60_000;
 

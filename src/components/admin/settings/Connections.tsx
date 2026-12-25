@@ -1,6 +1,6 @@
 import { ArrowsClockwise, CheckCircle, Clock, Prohibit, Warning } from "@phosphor-icons/react/dist/ssr";
 import { revokeBotKeyAction } from "@/app/admin/(panel)/setup/bots/actions";
-import { isLate } from "@/lib/botWatch";
+import { isLate, lastSeenAt } from "@/lib/botWatch";
 import { BOT_JOB, BOT_LABEL, BOTS, type Bot } from "@/lib/bots";
 import { instructionsStatus, type InstructionsStatus } from "@/server/bots/instructions";
 import { listBotKeys } from "@/server/bots/keys";
@@ -17,8 +17,6 @@ import { Card } from "../ui";
 
 const SPEC_BOTS = BOTS.filter((bot) => bot !== "runner");
 
-const lastSeen = (key: BotKey) => key.lastHeartbeatAt ?? key.lastUsedAt;
-
 /** Whether the bot has fetched the instructions now on main. It fetches them at the start of every run. */
 function InstructionsLine({ status }: { status: InstructionsStatus | undefined }) {
   if (!status || status.kind === "unconfigured") return null;
@@ -33,7 +31,7 @@ function KeyRow({ botKey }: { botKey: BotKey }) {
     <li className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <span className="min-w-32 font-medium">{botKey.name}</span>
       <span className="text-ink-faint text-sm" title={botKey.lastRoutine ? `Last routine: ${botKey.lastRoutine}` : undefined}>
-        Checked in <When date={lastSeen(botKey)} />
+        Checked in <When date={lastSeenAt(botKey)} />
       </span>
       <div className="ms-auto has-[[role=group]]:basis-full">
         <ConfirmForm
@@ -54,7 +52,7 @@ function KeyRow({ botKey }: { botKey: BotKey }) {
 
 /** A bot's line: its name, and when it last checked in. A bot that is late or has no key says so in a warning colour. */
 function BotTitle({ bot, keys, now, behind }: { bot: Bot; keys: BotKey[]; now: Date; behind: boolean }) {
-  const seen = keys.map(lastSeen).filter((at): at is Date => Boolean(at)).sort((a, b) => b.getTime() - a.getTime())[0];
+  const seen = keys.map(lastSeenAt).filter((at): at is Date => Boolean(at)).sort((a, b) => b.getTime() - a.getTime())[0];
   const late = seen ? isLate(bot, seen, now) : false;
   return (
     <span className="flex min-w-0 flex-col">
