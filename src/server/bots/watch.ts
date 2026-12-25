@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { BOT_LABEL, BOTS, type Bot } from "@/lib/bots";
-import { botWatchChanges, recoveredEmail, stoppedEmail } from "@/lib/botWatch";
+import { botWatchChanges, lastSeenAt, recoveredEmail, stoppedEmail } from "@/lib/botWatch";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { activity, botKeys } from "../db/schema";
@@ -12,12 +12,12 @@ const WATCH_ACTOR = "admin";
 const STOPPED = "noticed a bot stopped checking in";
 const RECOVERED = "noticed a bot checking in again";
 
-/** Each bot with an unrevoked key and its newest check-in, null before its first. The runner never posts a heartbeat; its every call counts. */
+/** Each bot with an unrevoked key and when it last called the admin, null before its first call. */
 export async function lastCheckIns(): Promise<Map<Bot, Date | null>> {
   const keys = await (await db()).select().from(botKeys).where(isNull(botKeys.revokedAt));
   const newest = new Map<Bot, Date | null>();
   for (const key of keys) {
-    const at = key.lastHeartbeatAt ?? key.lastUsedAt;
+    const at = lastSeenAt(key);
     const bot = key.bot as Bot;
     const seen = newest.get(bot) ?? null;
     newest.set(bot, at && (!seen || at > seen) ? at : seen);
