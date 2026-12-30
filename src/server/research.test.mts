@@ -33,3 +33,25 @@ test("a large search fills the leads to the limit, the rest wait as prospects, a
   assert.equal(moved.length, 1, "the most outdated of those waiting moved up");
   await closeDatabase();
 });
+
+test("a prospect on the do-not-contact list takes no room from the next one", async () => {
+  const closeDatabase = await startEmptyTestDatabase();
+  const { db } = await import("./db/client");
+  const { businesses, doNotContact } = await import("./db/schema");
+  const { addLeadRows } = await import("./leads/import");
+  const { ProspectInput, upsertProspects } = await import("./prospects");
+  const { LEADS_WAITING_AT_MOST, topUpLeads, updateResearchSettings } = await import("./research");
+  const { like } = await import("drizzle-orm");
+  const database = await db();
+  await addLeadRows(Array.from({ length: LEADS_WAITING_AT_MOST - 1 }, (_, n) => ({ business_name: `Lead ${n}`, website: `https://lead-${n}.example`, email: `owner@lead-${n}.example` })));
+  const prospect = (name: string, outdated_score: number) =>
+    ProspectInput.parse({ business_name: `Prospect ${name}`, website: `https://${name}.example`, email: `owner@${name}.example`, outdated_score, lead_type: "email-ready" });
+  await upsertProspects([prospect("blocked", 90), prospect("next", 80), prospect("last", 70)]);
+  await database.insert(doNotContact).values({ domain: "blocked.example", reason: "asked" });
+  await updateResearchSettings({ enabled: true }, "test");
+
+  assert.deepEqual(await topUpLeads(), { added: 1 });
+  const moved = await database.select({ name: businesses.businessName }).from(businesses).where(like(businesses.businessName, "Prospect %"));
+  assert.deepEqual(moved, [{ name: "Prospect next" }]);
+  await closeDatabase();
+});

@@ -14,7 +14,8 @@ import StepPageTop from "@/components/admin/shell/StepPageTop";
 import { Card, KeyValue, When } from "@/components/admin/ui";
 import { scoreTone, signalLabel } from "@/lib/prospects";
 import type { Prospect } from "@/server/db/schema";
-import { PROSPECT_SORTS, PROSPECTS_PER_PAGE, prospectFacets, searchProspects, type ProspectFilters, type ProspectSort } from "@/server/prospects";
+import { PROSPECT_SORTS, PROSPECTS_PER_PAGE, goodLeadCounts, prospectFacets, searchProspects, type ProspectFilters, type ProspectSort } from "@/server/prospects";
+import GoodLeadSummary from "./GoodLeadSummary";
 
 export const metadata: Metadata = { title: "Prospects" };
 
@@ -52,6 +53,7 @@ function readFilters(search: Search): ProspectFilters {
     minScore: score(search, "min"),
     maxScore: score(search, "max"),
     hasEmail: value(search, "email") === "1",
+    good: value(search, "good") === "1",
     lead: lead === "yes" || lead === "no" ? lead : "",
     sort: PROSPECT_SORTS.some(([option]) => option === sort) ? (sort as ProspectSort) : "newest",
     page: pageFrom(value(search, "page")),
@@ -69,6 +71,7 @@ function params(filters: ProspectFilters, change: Partial<Record<string, string>
     min: filters.minScore?.toString() ?? "",
     max: filters.maxScore?.toString() ?? "",
     email: filters.hasEmail ? "1" : "",
+    good: filters.good ? "1" : "",
     lead: filters.lead,
     sort: filters.sort === "newest" ? "" : filters.sort,
     page: filters.page > 1 ? String(filters.page) : "",
@@ -227,13 +230,15 @@ function Pages({ filters, total }: { filters: ProspectFilters; total: number }) 
 export default async function ProspectsPage({ searchParams }: { searchParams: Promise<Search> }) {
   await requireFounder();
   const filters = readFilters(await searchParams);
-  const [{ rows, total }, facets] = await Promise.all([searchProspects(filters), prospectFacets()]);
+  const [{ rows, total }, facets, counts] = await Promise.all([searchProspects(filters), prospectFacets(), goodLeadCounts()]);
   const first = (filters.page - 1) * PROSPECTS_PER_PAGE + 1;
-  const filtered = params({ ...filters, sort: "newest", page: 1 }).size > 0;
+  const shown = params({ ...filters, sort: "newest", page: 1 });
+  const filtered = shown.size > 0;
 
   return (
     <div data-wide className="flex flex-col gap-6">
       <StepPageTop title="Searched businesses" step="found" />
+      <GoodLeadSummary counts={counts} shown={shown.toString()} />
       <FilterBar
         action="/admin/sites/prospects"
         search={{ name: "q", value: filters.q, placeholder: "Name, website, email, phone, address…", label: "Search prospects" }}
@@ -258,6 +263,10 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
         <label className="flex min-h-9 items-center gap-2 text-sm">
           <input type="checkbox" name="email" value="1" defaultChecked={filters.hasEmail} className="accent-ink size-4" />
           Has an email
+        </label>
+        <label className="flex min-h-9 items-center gap-2 text-sm">
+          <input type="checkbox" name="good" value="1" defaultChecked={filters.good} className="accent-ink size-4" />
+          Good leads only
         </label>
       </FilterBar>
       {total === 0 ? (
