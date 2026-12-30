@@ -5,6 +5,7 @@ import { db } from "./db/client";
 import { blockedContacts } from "./leads/businesses";
 import { contactKeys, isBlocked } from "./leads/contactKeys";
 import { businesses, doNotContact, prospects, type Prospect } from "./db/schema";
+import { isGoodLead } from "./goodLeads";
 import { domainOf } from "./mail/mime";
 import { SHARED_WEBSITE_HOSTS, websiteKey } from "@/lib/ownedDomain";
 
@@ -187,6 +188,7 @@ export type ProspectFilters = {
   minScore: number | null;
   maxScore: number | null;
   hasEmail: boolean;
+  good: boolean;
   lead: "" | "yes" | "no";
   sort: ProspectSort;
   page: number;
@@ -219,6 +221,7 @@ function where(filters: ProspectFilters): SQL | undefined {
   if (filters.minScore !== null) conditions.push(gte(prospects.siteScore, filters.minScore));
   if (filters.maxScore !== null) conditions.push(lte(prospects.siteScore, filters.maxScore));
   if (filters.hasEmail) conditions.push(ne(prospects.email, ""));
+  if (filters.good) conditions.push(isGoodLead);
   if (filters.lead === "yes") conditions.push(isNotNull(prospects.businessId));
   if (filters.lead === "no") conditions.push(isNull(prospects.businessId));
   return and(...conditions);
@@ -244,6 +247,21 @@ export async function searchProspects(filters: ProspectFilters): Promise<{ rows:
     database.select({ count: count() }).from(prospects).where(condition),
   ]);
   return { rows, total: total?.count ?? 0 };
+}
+
+export type GoodLeadCounts = { good: number; inPipeline: number; notInPipeline: number; searched: number };
+
+/** The good leads among every searched business, split by whether Pipeline already has them. */
+export async function goodLeadCounts(): Promise<GoodLeadCounts> {
+  const [counts] = await (await db())
+    .select({
+      good: sql<number>`count(*) filter (where ${isGoodLead})::int`,
+      inPipeline: sql<number>`count(*) filter (where ${isGoodLead} and prospects.business_id is not null)::int`,
+      notInPipeline: sql<number>`count(*) filter (where ${isGoodLead} and prospects.business_id is null)::int`,
+      searched: sql<number>`count(*)::int`,
+    })
+    .from(prospects);
+  return counts;
 }
 
 /** The values each filter can take, from what's been collected so far. */

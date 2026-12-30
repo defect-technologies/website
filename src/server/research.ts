@@ -1,8 +1,9 @@
 import "server-only";
 import { DEFAULT_RESEARCH, searchKey, type ResearchSettings, type Search } from "@/lib/research";
-import { and, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, desc, isNull } from "drizzle-orm";
 import { db } from "./db/client";
 import { prospects, settings } from "./db/schema";
+import { EMAIL_READY, isGoodLead } from "./goodLeads";
 import { addLeadRows } from "./leads/import";
 import type { ProspectInput } from "./prospects";
 import { leadsWaitingToBuild } from "./runner/jobs";
@@ -62,8 +63,6 @@ async function roomForLeads(): Promise<number> {
   return Math.max(0, LEADS_WAITING_AT_MOST - (await leadsWaitingToBuild()));
 }
 
-const EMAIL_READY = "email-ready";
-
 /**
  * With the nightly search on, the audited businesses that need a redesign and show an email become leads, the most
  * outdated first, and the runner builds them on its own. The lead finder already left out online stores, chains and
@@ -103,7 +102,7 @@ export async function topUpLeads(): Promise<{ added: number }> {
   const best = await (await db())
     .select()
     .from(prospects)
-    .where(and(eq(prospects.leadType, EMAIL_READY), isNull(prospects.businessId), ne(prospects.email, ""), ne(prospects.website, ""), ne(prospects.businessName, "")))
+    .where(and(isGoodLead, isNull(prospects.businessId)))
     .orderBy(desc(prospects.outdatedScore))
     .limit(room);
   if (!best.length) return { added: 0 };
