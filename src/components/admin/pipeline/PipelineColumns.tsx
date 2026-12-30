@@ -4,6 +4,7 @@ import { ladderRows } from "@/server/pipelineHealth";
 import LiveRefresh from "../overview/LiveRefresh";
 import PageTop from "../shell/PageTop";
 import Ladder from "./Ladder";
+import NowBuilding from "./NowBuilding";
 
 /**
  * Pipeline's two columns. On a laptop the steps stay at the left and the selected step opens beside them, so with the
@@ -14,10 +15,11 @@ export default async function PipelineColumns({ selected, period, readAt, childr
   const stepIsOpen = selected !== null;
   return (
     <>
-      <div className={stepIsOpen ? "max-lg:hidden" : ""}>
+      <div className={`flex flex-col gap-6 ${stepIsOpen ? "max-lg:hidden" : ""}`}>
         <PageTop title="Pipeline">
           <LiveRefresh renderedAt={readAt} silent />
         </PageTop>
+        <NowBuilding />
       </div>
       <div className="grid gap-x-10 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <div className={stepIsOpen ? "max-lg:hidden" : ""}>

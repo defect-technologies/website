@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { retryFailedBuildsAction } from "@/app/admin/(panel)/pipeline/actions";
 import { buttonClasses } from "@/components/Button";
 import { pipelinePath, reviewPath, settingsPath } from "@/lib/adminPaths";
-import { stepParts } from "@/lib/buildStatus";
+import { partsOf } from "@/lib/buildStatus";
 import { causeSpec, STEP_LABEL, stepNumber, type Cause, type Step } from "@/lib/ladder";
 import { MORE_ROWS, shownCount, visibleRows } from "@/lib/paging";
 import type { PipelineRow, StepGroup } from "@/server/pipeline";
@@ -12,6 +12,7 @@ import AdminLink, { LinkArrow } from "../shell/AdminLink";
 import PathBar, { type PagerLinks } from "../shell/PathBar";
 import SubmitButton from "../SubmitButton";
 import { timeAgo } from "../ui";
+import WorkingDot from "../overview/WorkingDot";
 import OpenRowFocus from "./OpenRowFocus";
 
 /** How many rows of a group show before "Show more". */
@@ -32,7 +33,8 @@ function phraseOf(row: PipelineRow, now: number): string {
   const { cause } = row.place;
   if (cause === "asks_you") return row.flags[0]?.flag.headline ?? "";
   if (cause === "send_blocked") return row.sendBlockers[0] ?? "";
-  if (cause === "building") return stepParts(row.job?.step ?? "").words;
+  if (row.working) return partsOf(row.job?.step ?? "", cause === "design_drawing").words;
+  if (cause === "design_queued" || cause === "build_queued") return row.since ? `Queued ${timeAgo(row.since, now)}` : "Queued";
   if (cause === "found_waiting" || cause === "found_no_email") return [row.business.niche, row.business.area].filter(Boolean).join(", ");
   return row.since ? timeAgo(row.since, now) : "";
 }
@@ -44,6 +46,7 @@ function ClosedRow({ row, shared }: { row: PipelineRow; shared: Shared }) {
   return (
     <AdminLink href={stepPath(shared, row.business.id)} scroll={false} aria-expanded="false" className={`${ROW} hover:bg-paper-shade/60 -mx-2 px-2`}>
       <span className="min-w-0 flex-1 truncate font-medium">{row.business.businessName}</span>
+      {row.working && <WorkingDot />}
       {phrase && <span className="text-ink-faint max-w-[45%] shrink-0 truncate text-sm">{phrase}</span>}
       <LinkArrow className="text-ink-soft max-lg:hidden">
         <Plus size={18} weight="bold" aria-hidden="true" />
