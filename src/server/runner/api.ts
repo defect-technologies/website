@@ -31,7 +31,7 @@ import { welcomeLink } from "../outreach/compose";
 import { updateBusiness } from "../leads/businesses";
 import { OldSiteLossesField } from "../leads/oldSiteLosses";
 import { turnedAway } from "../leads/turnedAway";
-import { BuildName, withBuildName } from "./naming";
+import { BuildName, nameFromPerson, withBuildName } from "./naming";
 import { requireOurAddresses } from "./reportedAddresses";
 import { maybePickForSpotCheck } from "../spotChecks";
 import { approvedPreviewOf, autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, lockReport, orphanedJobs, queuedPreviewJobs, releaseReport, requestPreview, updateJob } from "./jobs";
@@ -125,6 +125,7 @@ function jobPayload(job: PreviewJob, lead: PricedLead, checkoutUrl: string, file
       id: lead.id,
       slug: lead.slug,
       businessName: lead.businessName,
+      confirmedName: nameFromPerson(lead),
       website: lead.website,
       brief: buildBrief(lead),
       priceArm: lead.priceArm,
