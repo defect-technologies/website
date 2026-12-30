@@ -60,10 +60,10 @@ export default function WordmarkFlourish({ shown, children }: WordmarkFlourishPr
   useFlourish(canvas, placement?.layout ?? null, shown, animate);
 
   return (
-    // The margins keep the text around the wordmark clear of the strokes. A short screen has no room for them.
+    // The margins hold the strokes, so they stay clear of the nav bar above and the text below. A short screen has no room for them.
     <div
       ref={wrapper}
-      className="relative mb-[calc(var(--wordmark-size)*1.85)] still:mt-[calc(var(--wordmark-size)*0.85)] [@media(max-height:40rem)]:mt-0 [@media(max-height:40rem)]:mb-[calc(var(--wordmark-size)*0.65)]"
+      className="relative mb-[calc(var(--wordmark-size)*1.85)] mt-[calc(var(--wordmark-size)*1.15)] [@media(max-height:40rem)]:mt-[calc(var(--wordmark-size)*0.25)] [@media(max-height:40rem)]:mb-[calc(var(--wordmark-size)*0.65)]"
     >
       {placement && (
         <canvas
