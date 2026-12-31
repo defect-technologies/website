@@ -275,3 +275,22 @@ test("only an address a finished build of this lead reported is its preview", as
   assert.equal(await builtPreview(site.id, "https://someone-else.vercel.app"), false);
   assert.equal(await builtPreview(site.id, ""), false);
 });
+
+test("a lane that only launches takes a launch while a build runs, and never a build", async () => {
+  const from = async (query: string) => {
+    const answer = await claimNext({ name: "runner-1" } as never, new Request(`https://defect.tech/api/runner/next?kit=${KIT}&${query}`));
+    return answer instanceof Response ? null : (answer as Claim).lead.id;
+  };
+  const launches = "runner=laptop-launch-1&can=launch&only=launch";
+  const noted = await builtLead();
+  await requestPreview(noted, "brendan@g.studio", "The phone number is wrong.");
+  assert.equal(await from(launches), null, "a waiting build is left for the lane that builds");
+  assert.equal(await from("runner=laptop"), noted.id);
+  const paid = await lead({ previewUrl: "https://paid.vercel.app", stage: "paid", paidAt: new Date() });
+  await requestPreview(paid, "owner", "", "launch");
+  await updateRunnerSettings({ pausedUntil: new Date(Date.now() + 3600_000).toISOString() }, "one@example.com");
+  assert.equal(await from("runner=laptop"), null, "a lane that builds takes no launch, and this one's build was cut off");
+  assert.equal(await from(launches), paid.id, "a launch goes ahead through a pause");
+  const [job] = await database.select().from(previewJobs).where(eq(previewJobs.businessId, paid.id));
+  assert.equal(job.runnerName, "laptop-launch-1");
+});

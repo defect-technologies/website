@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, max, ne, sql, type SQL } from "drizzle-orm";
 import { cache } from "react";
-import { DEFAULT_BUILD_MINUTES, DEFAULT_DESIGN_MINUTES, etaFor, median, queueStarts, SHORTEST_WHOLE_BUILD_MINUTES, splitActive, type Eta, type QueueStart, type UsualMinutes } from "@/lib/buildStatus";
+import { DEFAULT_BUILD_MINUTES, DEFAULT_DESIGN_MINUTES, DEFAULT_LAUNCH_MINUTES, etaFor, median, queueStarts, SHORTEST_WHOLE_BUILD_MINUTES, splitActive, type Eta, type QueueStart, type UsualMinutes } from "@/lib/buildStatus";
 import { BOARDS_STEP, changesBuiltPreview, FINISHED_JOB_STATUSES } from "@/lib/previewJobs";
 import { db } from "../db/client";
 import { businesses, previewJobs, type PreviewJob } from "../db/schema";
@@ -64,13 +64,25 @@ async function medianMinutes(matching: SQL | undefined): Promise<number | null> 
   return median(rows.map((row) => row.minutes ?? 0));
 }
 
-/** What a whole build and a job that draws designs usually take. Repairs are neither. */
+/** The middle length of the last 20 launches. The runner reports no minutes for one, so it is counted from start to finish. */
+async function medianLaunchMinutes(): Promise<number | null> {
+  const rows = await (await db())
+    .select({ minutes: sql<number>`extract(epoch from ${previewJobs.finishedAt} - ${previewJobs.startedAt})::float / 60` })
+    .from(previewJobs)
+    .where(and(eq(previewJobs.status, "done"), eq(previewJobs.kind, "launch"), isNotNull(previewJobs.startedAt), isNotNull(previewJobs.finishedAt)))
+    .orderBy(desc(previewJobs.finishedAt))
+    .limit(20);
+  return median(rows.map((row) => row.minutes));
+}
+
+/** What a whole build, a job that draws designs and a launch usually take. Repairs are none of them. */
 async function usualMinutes(): Promise<UsualMinutes> {
-  const [build, designs] = await Promise.all([
+  const [build, designs, launch] = await Promise.all([
     medianMinutes(and(ne(previewJobs.step, BOARDS_STEP), eq(previewJobs.repair, false), gte(previewJobs.minutes, SHORTEST_WHOLE_BUILD_MINUTES))),
     medianMinutes(and(eq(previewJobs.step, BOARDS_STEP), gt(previewJobs.minutes, 0))),
+    medianLaunchMinutes(),
   ]);
-  return { build: Math.round(build ?? DEFAULT_BUILD_MINUTES), designs: Math.round(designs ?? DEFAULT_DESIGN_MINUTES) };
+  return { build: Math.round(build ?? DEFAULT_BUILD_MINUTES), designs: Math.round(designs ?? DEFAULT_DESIGN_MINUTES), launch: Math.max(1, Math.round(launch ?? DEFAULT_LAUNCH_MINUTES)) };
 }
 
 /** When each runner last finished a job. A runner that finished one after claiming another has abandoned the other. */

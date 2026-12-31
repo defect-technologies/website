@@ -6,6 +6,9 @@ export const ACTIVE_JOB_STATUSES = ["queued", "claimed", "running"] as const sat
 
 export const FINISHED_JOB_STATUSES = ["done", "failed", "waiting_for_usage"] as const satisfies readonly PreviewJobStatus[];
 
+/** How many sites the runner puts live at once, beside a build (RUNNER_LAUNCHES_AT_ONCE in defect-tech's engine/runner/lib.mjs). */
+export const LAUNCHES_AT_ONCE = 2;
+
 export const JOB_STATUS_LABEL: Record<PreviewJobStatus, string> = {
   queued: "Queued",
   claimed: "Starting",

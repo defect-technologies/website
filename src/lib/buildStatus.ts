@@ -1,13 +1,16 @@
 import type { PreviewJob } from "@/server/db/schema";
 import { BOT_LABEL, type Bot } from "./bots";
 import { founderName } from "./founders";
-import type { JobKind } from "./previewJobs";
+import { type JobKind, LAUNCHES_AT_ONCE } from "./previewJobs";
 
 /** Used for ETAs until a few builds have finished with a recorded duration. */
 export const DEFAULT_BUILD_MINUTES = 60;
 
 /** The same for a job that stops at three designs. */
 export const DEFAULT_DESIGN_MINUTES = 15;
+
+/** The same for putting a finished site live. */
+export const DEFAULT_LAUNCH_MINUTES = 10;
 
 /**
  * A build that reports less than this was resumed partway and reports only its last stretch, so its length says nothing
@@ -16,9 +19,16 @@ export const DEFAULT_DESIGN_MINUTES = 15;
 export const SHORTEST_WHOLE_BUILD_MINUTES = 15;
 
 /** How long each kind of the runner's jobs usually takes. */
-export type UsualMinutes = { build: number; designs: number };
+export type UsualMinutes = { build: number; designs: number; launch: number };
 
-export const usualMinutesOf = (job: { drawing: boolean }, usual: UsualMinutes) => (job.drawing ? usual.designs : usual.build);
+type JobShape = { drawing: boolean; kind?: string };
+
+export const isLaunch = (job: { kind?: string }) => job.kind === "launch";
+
+export function usualMinutesOf(job: JobShape, usual: UsualMinutes): number {
+  if (isLaunch(job)) return usual.launch;
+  return job.drawing ? usual.designs : usual.build;
+}
 
 export type StepParts = { done: number; total: number; words: string };
 
@@ -54,7 +64,7 @@ export function median(values: number[]): number | null {
 const startOf = (job: Pick<PreviewJob, "startedAt" | "claimedAt" | "createdAt">) => job.startedAt ?? job.claimedAt ?? job.createdAt;
 
 /**
- * The runner builds one site at a time, so on each runner only the newest claimed job can be running, and only
+ * Each of the runner's lanes does one job at a time under its own name, so under each name only the newest claimed job can be running, and only
  * if the runner hasn't finished another job since it started. The rest never heard back (the runner restarted
  * mid-build) and are abandoned.
  */
@@ -89,11 +99,11 @@ export function shareLeft(step: string): number {
  * When the current build should finish: now plus what's usually left from the step it's on. Counting from its
  * start gave a resumed build at its last check an hour more than it had left (Talin Market, 14 October).
  */
-export function etaFor(job: Pick<PreviewJob, "startedAt" | "claimedAt" | "createdAt" | "step"> & { drawing: boolean }, usual: UsualMinutes, now: number): Eta {
+export function etaFor(job: Pick<PreviewJob, "startedAt" | "claimedAt" | "createdAt" | "step"> & JobShape, usual: UsualMinutes, now: number): Eta {
   const startedAt = startOf(job);
   const minutes = usualMinutesOf(job, usual);
-  // The step shares are a whole build's. A job that draws designs spends most of its time in one step, so it counts from its start.
-  const doneAt = job.drawing ? new Date(Math.max(now, startedAt.getTime() + minutes * 60_000)) : new Date(now + shareLeft(job.step ?? "") * minutes * 60_000);
+  // The step shares are a whole build's. A launch has steps of its own, and a job that draws designs spends most of its time in one, so both count from their start.
+  const doneAt = job.drawing || isLaunch(job) ? new Date(Math.max(now, startedAt.getTime() + minutes * 60_000)) : new Date(now + shareLeft(job.step ?? "") * minutes * 60_000);
   return { startedAt, doneAt, late: now - startedAt.getTime() > minutes * 1.5 * 60_000 };
 }
 
@@ -103,10 +113,19 @@ export type QueueStart = {
   after: string | null;
 };
 
-type InWork = { businessName: string; eta: Eta };
+type InWork = { businessName: string; eta: Eta; kind?: string };
+type Waiting = { businessName: string } & JobShape;
+
+/** When each queued job should start. Launches have lanes of their own, so they and the builds don't wait for each other. */
+export function queueStarts(queued: Waiting[], current: InWork[], usual: UsualMinutes, now: number): QueueStart[] {
+  const launching = current.filter(isLaunch);
+  const launches = startsInTurn(queued.filter(isLaunch), launching.length < LAUNCHES_AT_ONCE ? [] : launching, usual, now);
+  const builds = startsInTurn(queued.filter((job) => !isLaunch(job)), current.filter((job) => !isLaunch(job)), usual, now);
+  return queued.map((job) => (isLaunch(job) ? launches : builds).shift()!);
+}
 
 /** When each queued job should start: after what's left of the current job, then after the usual length of each job ahead of it. */
-export function queueStarts(queued: { businessName: string; drawing: boolean }[], current: InWork[], usual: UsualMinutes, now: number): QueueStart[] {
+function startsInTurn(queued: Waiting[], current: InWork[], usual: UsualMinutes, now: number): QueueStart[] {
   const last = current.reduce<InWork | null>((latest, job) => (!latest || job.eta.doneAt > latest.eta.doneAt ? job : latest), null);
   const late = Boolean(last?.eta.late);
   let time = Math.max(now, last?.eta.doneAt.getTime() ?? now);

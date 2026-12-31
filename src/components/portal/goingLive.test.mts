@@ -58,10 +58,10 @@ test("a waiting step is muted by colour, not faded", () => {
   assert.doesNotMatch(render({ steps: { changes: "done", live: "current", domain: "waiting" } }), /opacity-55/);
 });
 
-test("a launch that waits for another build says so", () => {
+test("a launch that waits for another says so", () => {
   const steps = { changes: "done", live: "current", domain: "waiting" } as const;
   assert.match(render({ steps, launchQueuedBehind: true }), /next in line/);
-  assert.match(render({ steps }), /about ten minutes/);
+  assert.match(render({ steps }), /less than ten minutes/);
 });
 
 test("a failed relaunch leaves a launched site live", () => {
