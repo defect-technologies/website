@@ -20,16 +20,12 @@ test("a question about sending the preview holds a business that has not had it"
   assert.equal(standingWords(standing), "Check the preview before it's sent");
 });
 
-test("the same question no longer hides that a client paid", () => {
-  const standing = standingOf(rowOf({ step: "setting_up", beneath: "setup_working", flags: [sendQuestion], paid: true }));
-  assert.equal(standing.cause, "setup_working");
-  assert.deepEqual(standing.moot, [sendQuestion]);
-});
-
-test("a question that still matters comes before one that doesn't", () => {
-  const standing = standingOf(rowOf({ step: "setting_up", beneath: "setup_working", flags: [sendQuestion, otherQuestion], paid: true }));
-  assert.deepEqual(standing.asked, [otherQuestion]);
-  assert.deepEqual(standing.moot, [sendQuestion]);
+test("a question about a closed business holds nothing and stays to be dismissed", () => {
+  const row = rowOf({ step: "closed", beneath: "closed_lost", flags: [otherQuestion] });
+  const standing = standingOf({ ...row, place: row.beneath });
+  assert.equal(standing.cause, "closed_lost");
+  assert.deepEqual(standing.asked, []);
+  assert.deepEqual(standing.moot, [otherQuestion]);
 });
 
 test("a bot's work falls to the founder while the bot is off, and the owner's turn stays theirs", () => {

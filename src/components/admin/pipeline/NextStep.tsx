@@ -529,7 +529,7 @@ export function stepCard(context: StepContext): CardParts {
 
 /**
  * What a business waits for, with the one button that moves it on. A bot's question is its own card with its own
- * answers, so it stands in place of the step's card, unless the business has moved past it: then it comes second.
+ * answers, so it stands in place of the step's card, unless the business has closed: then it comes second.
  */
 export default function NextStep({ context }: { context: StepContext }) {
   const { cause, asked, moot } = standingOf(context.row);
