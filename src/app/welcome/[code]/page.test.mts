@@ -98,3 +98,8 @@ test("the seller's legal name stays on the page without the seller paragraphs", 
   assert.match(await words(), /Defect Technologies, California/);
   assert.doesNotMatch(await words(), /California general partnership/);
 });
+
+test("the seller's name and address show in the checkout section, with how to get them by email", async () => {
+  const checkout = (await words()).split("Start your plan").at(-1) ?? "";
+  assert.match(checkout, /Defect Technologies\s*PO Box 18557, Los Angeles, CA 90018\s*To get our name and address by email, write to hello@defect\.tech/);
+});

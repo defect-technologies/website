@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { CONTACT_LINE } from "@/content/welcome";
+import { CONTACT_LINE, SELLER_BY_EMAIL } from "@/content/welcome";
 import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
+import { LEGAL_NAME, MAILING_ADDRESS } from "@/lib/seo";
 import { Card } from "../admin/ui";
 import LinkedText from "./LinkedText";
 import { Guarantee, ReturningRefundRule } from "./RefundPolicy";
@@ -17,6 +18,17 @@ function PriceSummary({ price }: { price: number }) {
   );
 }
 
+/** California (BPC 17538(d)) wants the seller's name and address before payment, no smaller than the offer, with how to get them by email beside them. */
+function Seller() {
+  return (
+    <p className="text-ink-soft text-pretty">
+      <span className="block">{LEGAL_NAME}</span>
+      <span className="block">{MAILING_ADDRESS}</span>
+      <LinkedText>{SELLER_BY_EMAIL}</LinkedText>
+    </p>
+  );
+}
+
 function Payment({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -24,6 +36,7 @@ function Payment({ children }: { children: ReactNode }) {
       <p className="text-ink-soft text-pretty">
         <LinkedText>{CONTACT_LINE}</LinkedText>
       </p>
+      <Seller />
     </div>
   );
 }

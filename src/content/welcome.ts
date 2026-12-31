@@ -39,6 +39,8 @@ export const CANCEL_ANYTIME = "There’s no setup fee, and you can cancel anytim
 
 export const CONTACT_LINE = "Have a question? We’re here to help. Email us at hello@defect.tech.";
 
+export const SELLER_BY_EMAIL = "To get our name and address by email, write to hello@defect.tech.";
+
 /** Terms §4.7: the first payment of a first subscription is refunded on request within seven days. A returning client has no guarantee. */
 export const GUARANTEE = {
   question: "Not happy in your first week?",
