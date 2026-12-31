@@ -78,7 +78,17 @@ const REPAIRED_MARK = "Your note is about this";
 export function askMark(ask: ReviewAsk): string {
   if (ask.repair) return REPAIRED_MARK;
   if (!ask.proposal) return ask.question;
+  if (ask.proposal.target === "seam") return "This edge";
   return ask.proposal.kind === "other" ? "" : KIND_LABEL[ask.proposal.kind];
+}
+
+/**
+ * What the preview outlines for a question. A seam note names the section above the edge it is about, so the preview
+ * outlines the part below instead: its top line is that edge. Under a page's last section, that part is the footer.
+ */
+export function askOutline(ask: ReviewAsk): string {
+  if (!ask.selector || ask.proposal?.target !== "seam") return ask.selector;
+  return `${ask.selector} + *, main + footer`;
 }
 
 export const MIN_ASKS = 3;

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import type { BridgeState } from "@/hooks/useReviewBridge";
-import { askMark, type ReviewAsk, samePage } from "@/lib/reviewAsks";
+import { askMark, askOutline, type ReviewAsk, samePage } from "@/lib/reviewAsks";
 
 type Bridge = { state: BridgeState; path: string; show: (target: { path: string; selector: string; question: string }) => void };
 
@@ -18,6 +18,6 @@ export function useShowAsk(bridge: Bridge, ask: ReviewAsk | null) {
     if (state !== "connected" || !ask?.selector) return;
     if (shownAsk.current === ask.id && !onAskPage) return;
     shownAsk.current = ask.id;
-    show({ path: ask.path, selector: ask.selector, question: askMark(ask) });
+    show({ path: ask.path, selector: askOutline(ask), question: askMark(ask) });
   }, [state, show, ask, onAskPage]);
 }

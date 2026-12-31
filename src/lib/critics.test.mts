@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { acceptedShare, type CriticNote, hasEarnedTrust, hasProposals, proposalsFrom, proposalWords, tallyKinds } from "./critics";
 import { compileReviewNote, DEVICE_WIDTH, type ReviewNote } from "./review";
-import { askAnchor, askFromProposal, askMark } from "./reviewAsks";
+import { askAnchor, askFromProposal, askMark, askOutline } from "./reviewAsks";
 
 const note = (overrides: Partial<CriticNote>): CriticNote => ({
   id: "home-s03-text-1",
@@ -96,6 +96,15 @@ describe("proposals", () => {
   it("names a proposal by its kind on the page, where the whole question would not fit", () => {
     assert.equal(askMark(askFromProposal("job-1", note({ kind: "cohesion" }))), "Sections do not fit together");
     assert.equal(askMark(askFromProposal("job-1", note({ kind: "other" }))), "");
+  });
+
+  it("marks the edge below the section a seam note names, and still anchors the note to that section", () => {
+    const seam = askFromProposal("job-1", note({ target: "seam", selector: "main > section:nth-of-type(1)" }));
+    assert.equal(askOutline(seam), "main > section:nth-of-type(1) + *, main + footer");
+    assert.equal(askMark(seam), "This edge");
+    assert.equal(askAnchor(seam)?.selector, "main > section:nth-of-type(1)");
+    const section = askFromProposal("job-1", note({}));
+    assert.equal(askOutline(section), section.selector);
   });
 
   it("becomes a question that outlines the note's element and keeps the job it came from", () => {

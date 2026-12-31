@@ -58,7 +58,7 @@ function Finished({ repairs }: { repairs: boolean }) {
 
 const TARGET_MARK: Partial<Record<CriticTarget, { icon: Icon; label: string }>> = {
   system: { icon: GlobeHemisphereWest, label: "Every section" },
-  seam: { icon: ArrowsHorizontal, label: "Between sections" },
+  seam: { icon: ArrowsHorizontal, label: "Where the top red line is" },
 };
 
 function TargetMark({ target }: { target: CriticTarget }) {
