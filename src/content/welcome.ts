@@ -4,27 +4,34 @@
  * docs in defect-tech/02-system.
  */
 
-/** A step is explained by its detail, or ends the list with a few big words. */
-export type Step = { title: string } & ({ detail: string } | { finish: string });
+/** A step is explained by its detail, and the last one can end the list with a few big words. */
+export type Step = { title: string; detail?: string; finish?: string };
 
 /** Where the website goes live: the owner's own domain, or a free defect.tech address when they have none they control. */
 export type LaunchAddress = { domain: string | null; freeAddress: string };
 
-function goingLive({ domain, freeAddress }: LaunchAddress): string {
-  if (domain) return `We’ll put your website online. Your portal will help you connect ${domain} to it.`;
-  return `Your website will be online at ${freeAddress}. You can connect your own domain later from your portal.`;
-}
-
 /** The website editor opens at launch, so changes before then come to us by email. */
 const ASK_FOR_CHANGES: Step = { title: "Ask for changes", detail: "Email us any small changes you’d like, such as wording or photos, and we will make the changes." };
 const GOES_LIVE = "Your website goes live";
+const DONE = "You’re done.";
 
-/** For someone deciding whether to sign up. Where the website goes live can wait until they have. */
-export const STEPS_BEFORE_PAYING: Step[] = [ASK_FOR_CHANGES, { title: GOES_LIVE, finish: "You’re done." }];
+/** An owner's domain keeps its old website until they connect it, so going live and connecting are two steps. */
+const withDomain = (domain: string): [Step, Step] => [
+  { title: "We put your website online", detail: `It starts at a temporary address. ${domain} keeps showing your old website for now.` },
+  { title: "Connect your domain", detail: `Your portal shows you which settings to change so ${domain} opens your new website. If you’d rather we did it, email us.` },
+];
+
+/** For someone deciding whether to sign up. The free address can wait until they have. */
+export function stepsBeforePaying(domain: string | null): Step[] {
+  if (!domain) return [ASK_FOR_CHANGES, { title: GOES_LIVE, finish: DONE }];
+  const [online, connect] = withDomain(domain);
+  return [ASK_FOR_CHANGES, online, { ...connect, finish: DONE }];
+}
 
 /** For someone who has just paid and may have a domain to connect. */
-export function stepsAfterPaying(address: LaunchAddress): Step[] {
-  return [ASK_FOR_CHANGES, { title: GOES_LIVE, detail: goingLive(address) }];
+export function stepsAfterPaying({ domain, freeAddress }: LaunchAddress): Step[] {
+  if (domain) return [ASK_FOR_CHANGES, ...withDomain(domain)];
+  return [ASK_FOR_CHANGES, { title: GOES_LIVE, detail: `Your website will be online at ${freeAddress}. You can connect your own domain later from your portal.` }];
 }
 
 export const whatYouGetHeading = (monthlyPrice: number) => `What you get for $${monthlyPrice} a month`;
@@ -60,11 +67,15 @@ export const FILES_BUYOUT_FEE = 948;
 const QUESTIONS: Question[] = [
   {
     question: "What if I don’t like something on the new website?",
-    answer: "Tell us after you sign up. Changes like that are part of setting up your website. We’ll make them before it goes live.",
+    answer: "Tell us after you sign up. Changes like that are part of setting up your website. We’ll make them before we put it online.",
   },
   {
     question: "Who owns the website?",
     answer: `Your domain stays registered to you. The words, photos and logo you give us stay yours too. Once you’ve been with us for twelve months, the website’s files are yours at no charge if you leave. If you leave before then, you can buy the files for a one-time fee of $${FILES_BUYOUT_FEE}.`,
+  },
+  {
+    question: "When will my domain show the new website?",
+    answer: "When you connect it. Until then your domain keeps showing your old website. To connect it, you change a few settings where your domain is managed, and your portal shows you which ones. We can also do it for you.",
   },
   {
     question: "Will connecting my domain affect my email?",

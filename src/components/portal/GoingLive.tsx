@@ -10,6 +10,9 @@ import { previewWithoutBanner } from "@/lib/previewAddress";
 import type { GoingLive, StepState } from "@/server/portal/goingLive";
 import DomainStep from "./DomainStep";
 
+/** Approving puts the website online, but the owner's domain moves only when they connect it. */
+const untilConnected = (domain: string | null) => (domain ? ` ${domain} keeps showing your old website until you connect it in step 3.` : "");
+
 const changesEmail = (name: string) => `mailto:hello@defect.tech?subject=${encodeURIComponent(`Changes to ${name}'s new website`)}`;
 
 function Step({ number, title, state, children }: { number: number; title: string; state: StepState; children?: ReactNode }) {
@@ -38,7 +41,9 @@ function ChangesStep({ going, slug, name }: { going: GoingLive; slug: string; na
   }
   return (
     <>
-      <p className="text-ink-soft text-pretty">Look over your new website. When it&apos;s ready, we&apos;ll put it live. If you&apos;d like anything changed first, email us.</p>
+      <p className="text-ink-soft text-pretty">
+        Look over your new website. If you&apos;d like anything changed first, email us. When you&apos;re happy with it, we&apos;ll put it online{going.domain ? " at a temporary address" : ""}.{untilConnected(going.domain)}
+      </p>
       <div className="flex flex-wrap gap-3">
         <a href={previewWithoutBanner(going.previewUrl)} target="_blank" rel="noopener" className={buttonClasses("soft")}>
           Open my new website
@@ -47,7 +52,7 @@ function ChangesStep({ going, slug, name }: { going: GoingLive; slug: string; na
         <form action={approvePreviewAction}>
           <input type="hidden" name="site" value={slug} />
           <SubmitButton variant="solid" icon={<RocketLaunch size={18} weight="bold" aria-hidden="true" />}>
-            Looks good, make it live
+            Looks good, put it online
           </SubmitButton>
         </form>
         <a href={changesEmail(name)} className={buttonClasses("ghost")}>
@@ -60,11 +65,12 @@ function ChangesStep({ going, slug, name }: { going: GoingLive; slug: string; na
 }
 
 function LiveStep({ going }: { going: GoingLive }) {
-  if (going.launchFailed) return <p className="text-ink-soft text-pretty">Something went wrong putting your website live. We&apos;ve been told, and we&apos;ll email you once it&apos;s fixed.</p>;
+  if (going.launchFailed) return <p className="text-ink-soft text-pretty">Something went wrong putting your website online. We&apos;ve been told, and we&apos;ll email you once it&apos;s fixed.</p>;
   return (
     <p className="text-ink-soft flex items-center gap-2">
       <CircleNotch size={18} className="shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-      {going.launchQueuedBehind ? "Your website is next in line. It should be live within half an hour, and you can close this page." : "Your website is going live. This should take less than ten minutes."}
+      {going.launchQueuedBehind ? "Your website is next in line. It should be online within half an hour, and you can close this page." : "We're putting your website online. This should take less than ten minutes."}
+      {untilConnected(going.domain)}
     </p>
   );
 }
@@ -73,12 +79,12 @@ function LiveStep({ going }: { going: GoingLive }) {
 export default function GoingLiveSteps({ going, slug, name, connect = null }: { going: GoingLive; slug: string; name: string; connect?: ConnectResult | null }) {
   return (
     <Card className="flex flex-col gap-6 p-6 sm:p-8">
-      <h2 className="heading-card">Getting your website live</h2>
+      <h2 className="heading-card">Getting your website online</h2>
       <ol className="flex flex-col gap-7">
         <Step number={1} title="Tell us what to change" state={going.steps.changes}>
           <ChangesStep going={going} slug={slug} name={name} />
         </Step>
-        <Step number={2} title="Your website goes live" state={going.steps.live}>
+        <Step number={2} title="We put your website online" state={going.steps.live}>
           <LiveStep going={going} />
         </Step>
         {going.domain && (

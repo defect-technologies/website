@@ -66,6 +66,6 @@ test("after paying, the last step says where the website goes live", async () =>
 
   ownDomain = "poppyflorist.example";
   const html = await render();
-  assert.match(html, /help you connect poppyflorist\.example to it/);
+  assert.match(html, /poppyflorist\.example keeps showing your old website for now[\s\S]*so poppyflorist\.example opens your new website/);
   assert.doesNotMatch(html, /You’re done/);
 });

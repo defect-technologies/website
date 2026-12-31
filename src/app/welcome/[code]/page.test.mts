@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 let lead: Record<string, unknown> = {};
 let losses: string[] = [];
 let monthlyPrice = 59;
+let ownDomain: string | null = null;
 const blank = { defaultExport: () => null };
 
 mock.module("server-only", { namedExports: {} });
@@ -23,7 +24,7 @@ mock.module("@/server/leads/priceArm", { namedExports: { monthlyPriceOf: () => m
 for (const path of ["SiteNav", "PaintedHeadline", "welcome/SitePreviewFrame", "welcome/WelcomeOpened", "welcome/WelcomeVideo"]) {
   mock.module(`@/components/${path}`, blank);
 }
-mock.module("@/server/integrations/domain", { namedExports: { launchDomainOf: () => null, freeLaunchAddress: () => "poppy.defect.tech" } });
+mock.module("@/server/integrations/domain", { namedExports: { launchDomainOf: () => ownDomain, freeLaunchAddress: () => "poppy.defect.tech" } });
 mock.module("@/components/welcome/PlanCheckout", blank);
 (globalThis as { React?: unknown }).React = react;
 
@@ -56,6 +57,15 @@ test("signing up is two steps that end with being done, with no sign-in step and
   assert.equal(steps.match(/<li/g)?.length, 2);
   assert.match(steps, /Ask for changes[\s\S]*such as wording or photos, and we will make the changes\.[\s\S]*Your website goes live[\s\S]*You’re done\./);
   assert.doesNotMatch(steps, /domain|defect\.tech|portal/i);
+});
+
+test("an owner with a domain is told it keeps its old website until they connect it", async () => {
+  lead = business;
+  ownDomain = "poppyflorist.example";
+  const steps = (await render()).match(/<ol[\s\S]*?<\/ol>/)?.[0] ?? "";
+  ownDomain = null;
+  assert.equal(steps.match(/<li/g)?.length, 3);
+  assert.match(steps, /poppyflorist\.example keeps showing your old website for now[\s\S]*Connect your domain[\s\S]*You’re done\./);
 });
 
 test("what they get is headed with the price this business was offered", async () => {

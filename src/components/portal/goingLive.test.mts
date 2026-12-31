@@ -40,14 +40,15 @@ const visibleText = (html: string) => html.replace(/<[^>]+>/g, " ");
 test("the settings to add and the old ones to delete are both listed", () => {
   const html = render({});
   assert.match(html, /76\.76\.21\.21/);
-  assert.match(html, /Delete these old ones[\s\S]*203\.0\.113\.9/);
-  assert.doesNotMatch(visibleText(html), /\brecords?\b/i);
+  assert.match(html, /Delete the old settings[\s\S]*203\.0\.113\.9/);
+  // A company's own button may be called Add Record. Our words never say it.
+  assert.doesNotMatch(visibleText(render({ dnsHost: null })), /\brecords?\b/i);
 });
 
 test("an email at risk gets no table, button or promise", () => {
   const html = render({ emailCheck: "at-risk", records: [] });
   assert.doesNotMatch(html, /<table|<button|keeps working/);
-  assert.match(html, /so we&#x27;ll move it first/);
+  assert.match(html, /so we&#x27;ll move your email first/);
 });
 
 test("a failed check asks for a reload", () => {
@@ -75,4 +76,28 @@ test("what the old website did is listed before the domain settings, and hidden 
   assert.match(html, /Not on your new website[\s\S]*Calendly[\s\S]*76\.76\.21\.21/);
   assert.match(render({ oldSiteLosses: ["The message form."], emailCheck: "at-risk", records: [] }), /The message form\./);
   assert.doesNotMatch(render({}), /Not on your new website/);
+});
+
+test("until the domain is connected, each step says it still shows the old website", () => {
+  const until = /acme\.com keeps showing your old website until you connect it in step 3/;
+  const waiting = { live: "waiting", domain: "waiting" } as const;
+  assert.match(visibleText(render({ steps: { changes: "current", ...waiting } })), until);
+  assert.match(visibleText(render({ steps: { changes: "done", live: "current", domain: "waiting" } })), until);
+  assert.match(visibleText(render({})), /acme\.com still see your old website until you connect the domain/);
+  assert.doesNotMatch(render({ domain: null, steps: { changes: "current", ...waiting } }), /old website|step 3|temporary/);
+});
+
+test("the steps are written for the company that holds the domain", () => {
+  assert.match(visibleText(render({})), /Sign in at GoDaddy[\s\S]*Choose acme\.com, then the DNS tab/);
+  const wix = visibleText(render({ dnsHost: "Wix" }));
+  assert.match(wix, /Manage DNS Records[\s\S]*leave blank/);
+  // Cloudflare's public answers are its own addresses, so the owner wouldn't find ours in the list.
+  const cloudflare = visibleText(render({ dnsHost: "Cloudflare" }));
+  assert.match(cloudflare, /DNS only/);
+  assert.doesNotMatch(cloudflare, /203\.0\.113\.9/);
+});
+
+test("a company we have no steps for gets general ones, and an unknown one its server's name", () => {
+  assert.match(visibleText(render({ dnsHost: "Hover" })), /Sign in\s+at Hover\s+and open the DNS settings/);
+  assert.match(visibleText(render({ dnsHost: "ns1.dmmhosts.com" })), /company that manages your domain[\s\S]*ns1\.dmmhosts\.com[\s\S]*76\.76\.21\.21/);
 });

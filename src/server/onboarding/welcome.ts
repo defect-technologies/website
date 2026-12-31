@@ -5,6 +5,7 @@ import { record } from "../activity";
 import { db } from "../db/client";
 import { messages, type Business } from "../db/schema";
 import { env } from "../env";
+import { launchDomainOf } from "../integrations/domain";
 import { monthlyPriceOf } from "../leads/priceArm";
 import { SendOutcomeUnknown } from "../mail/gmail";
 import { connectedMailboxes, deliver } from "../mail/outbox";
@@ -25,6 +26,9 @@ function planTerms(business: Business) {
   return `Your plan is $${monthlyPriceOf(business)} a month and renews every month until you cancel. You can cancel online anytime from Billing in your portal: ${billing}`;
 }
 
+/** Their domain doesn't move when the website goes online, so the first email says when it does. */
+const domainLine = (domain: string | null) => (domain ? `${domain} keeps showing your old website until you connect it there, and we can do that for you. ` : "");
+
 function welcomeBody(business: Business) {
   const portal = new URL(`/portal/sign-in?site=${encodeURIComponent(business.slug)}`, env.siteUrl()).toString();
   return [
@@ -34,7 +38,7 @@ function welcomeBody(business: Business) {
     "",
     `Your portal is ready: ${portal}`,
     "",
-    "Sign in with this email address to see each step to putting your new website live, including connecting your domain. It's also where you'll manage your plan.",
+    `Sign in with this email address to see each step to putting your new website online. ${domainLine(launchDomainOf(business))}It's also where you'll manage your plan.`,
     "",
     planTerms(business),
     "",

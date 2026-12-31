@@ -16,10 +16,11 @@ import PreviewRebuilding from "@/components/welcome/PreviewRebuilding";
 import SignedUpClient from "@/components/welcome/SignedUpClient";
 import WelcomeVideo from "@/components/welcome/WelcomeVideo";
 import WhatYouGet from "@/components/welcome/WhatYouGet";
-import { questionsFor, STEPS_BEFORE_PAYING, WELCOME_VIDEO } from "@/content/welcome";
+import { questionsFor, stepsBeforePaying, WELCOME_VIDEO } from "@/content/welcome";
 import { hasRunningPlan } from "@/lib/cancellation";
 import type { Business } from "@/server/db/schema";
 import { env } from "@/server/env";
+import { launchDomainOf } from "@/server/integrations/domain";
 import { checkoutEmail } from "@/server/leads/checkoutEmail";
 import { monthlyPriceOf } from "@/server/leads/priceArm";
 import { businessByLinkCode } from "@/server/leads/businesses";
@@ -87,7 +88,7 @@ export default async function WelcomePage({ params }: Props) {
         )}
         <section className={SECTION} aria-labelledby="after">
           <SectionHeading id="after">After you sign up</SectionHeading>
-          <SignUpSteps steps={STEPS_BEFORE_PAYING} />
+          <SignUpSteps steps={stepsBeforePaying(launchDomainOf(business))} />
         </section>
         <WhatYouGet price={price} className={COLUMN} />
         <section className={SECTION} aria-labelledby="questions">

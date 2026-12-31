@@ -11,7 +11,7 @@ test("each loss reads as a plain sentence", () => {
     ["ordering", "DoorDash", "DoorDash isn't linked on your new website yet."],
     ["booking", "Booking page on your current website", "Booking page on your current website. It stops working when your domain moves."],
     ["email-signup", "Email signup", "The email signup box on your current website."],
-    ["tracking", "Google Analytics", "Google Analytics tracking stops counting when your new website goes live."],
+    ["tracking", "Google Analytics", "Google Analytics tracking stops counting when your domain moves."],
     ["document", "Menu", 'The document called "Menu" isn\'t on your new website.'],
   ];
   for (const [kind, name, sentence] of sentences) assert.equal(lossSentence({ kind, name }), sentence);

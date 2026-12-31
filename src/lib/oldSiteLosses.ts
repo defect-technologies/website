@@ -11,7 +11,7 @@ const SENTENCES: Record<string, (name: string) => string> = {
   map: (name) => `The ${name} map isn't on your new website.`,
   video: (name) => `Your ${name} video isn't on your new website.`,
   chat: (name) => `The ${name} chat box isn't on your new website.`,
-  tracking: (name) => `${name} tracking stops counting when your new website goes live.`,
+  tracking: (name) => `${name} tracking stops counting when your domain moves.`,
   document: (name) => `The document called "${name}" isn't on your new website.`,
 };
 

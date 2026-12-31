@@ -1,30 +1,7 @@
 import "server-only";
 import { STUDIO_DOMAIN } from "@/lib/coldSender";
+import { dnsHostOf } from "@/lib/dnsHosts";
 import { ownedDomainOf, type DomainClues } from "@/lib/ownedDomain";
-
-/** Where a domain's records are edited, from the suffix of its nameservers. */
-const DNS_HOSTS: [suffix: string, name: string][] = [
-  ["ns.cloudflare.com", "Cloudflare"],
-  ["domaincontrol.com", "GoDaddy"],
-  ["squarespacedns.com", "Squarespace"],
-  ["googledomains.com", "Squarespace (formerly Google Domains)"],
-  ["wixdns.net", "Wix"],
-  ["registrar-servers.com", "Namecheap"],
-  ["awsdns", "Amazon Route 53"],
-  ["vercel-dns.com", "Vercel"],
-  ["name.com", "Name.com"],
-  ["hostgator.com", "HostGator"],
-  ["bluehost.com", "Bluehost"],
-  ["dreamhost.com", "DreamHost"],
-  ["ionos.com", "IONOS"],
-  ["ui-dns.", "IONOS"],
-  ["networksolutions.com", "Network Solutions"],
-  ["worldnic.com", "Network Solutions"],
-  ["siteground.net", "SiteGround"],
-  ["hover.com", "Hover"],
-  ["porkbun.com", "Porkbun"],
-  ["weebly.com", "Weebly"],
-];
 
 const LOOKUP_TIMEOUT_MS = 4000;
 
@@ -89,12 +66,6 @@ async function registrarOf(domain: string): Promise<string | null> {
   return fullName ? String(fullName[3]) : null;
 }
 
-function dnsHostOf(nameservers: string[]) {
-  const first = nameservers[0];
-  if (!first) return null;
-  return DNS_HOSTS.find(([suffix]) => first.includes(suffix))?.[1] ?? first;
-}
-
 /**
  * The domain a lead's site launches at: a founder's override, or the domain of their old website when the owner
  * controls it. Null when the old site lives on a builder's or link page's address the owner can't point anywhere.
@@ -118,5 +89,5 @@ export async function domainFacts(website: string): Promise<DomainFacts | null> 
   const domain = domainOf(website);
   if (!domain) return null;
   const [nameservers, registrar] = await Promise.all([nameserversOf(domain), registrarOf(domain)]);
-  return { domain, registrar, dnsHost: dnsHostOf(nameservers), nameservers };
+  return { domain, registrar, dnsHost: dnsHostOf(nameservers, registrar), nameservers };
 }
