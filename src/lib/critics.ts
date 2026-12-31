@@ -57,23 +57,12 @@ export const TARGET_SENTENCE: Record<CriticTarget, string> = {
   section: "This is a section note: change only the section it points at, and use only styles the site's system already has. Do not add colours, type styles or one-off values.",
 };
 
-const MAX_PROPOSAL_WORDS = 8;
+export type ProposalWords = { question: string; detail: string };
 
-const wordsOf = (text: string) => text.split(" ").filter(Boolean);
-
-/** The first clause that fits the limit, so the words still make sense when cut. Null when no clause fits. */
-function leadingClause(sentence: string): string | null {
-  const [clause] = sentence.split(/[,;:]\s/);
-  const words = wordsOf(clause);
-  return words.length >= 3 && words.length <= MAX_PROPOSAL_WORDS ? clause : null;
-}
-
-/** A proposal as a few plain words: its first sentence, or the first clause of it when the sentence is long. */
-export function proposalWords(text: string): string {
-  const sentence = (text.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s/)[0] ?? "").replace(/[.!?]$/, "");
-  const words = wordsOf(sentence);
-  if (words.length <= MAX_PROPOSAL_WORDS) return sentence;
-  return leadingClause(sentence) ?? `${words.slice(0, MAX_PROPOSAL_WORDS).join(" ")}...`;
+/** A proposal in the critic's own words, never cut: its first sentence is the question and the rest explains it. */
+export function proposalWords(text: string): ProposalWords {
+  const [first = "", ...rest] = text.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s/);
+  return { question: first.replace(/\.$/, ""), detail: rest.join(" ") };
 }
 
 /** The notes a founder is asked about: the ones the pipeline left open or only proposed, system notes first. */

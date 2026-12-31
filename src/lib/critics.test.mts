@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { acceptedShare, type CriticNote, hasEarnedTrust, hasProposals, proposalsFrom, proposalWords, tallyKinds } from "./critics";
 import { compileReviewNote, DEVICE_WIDTH, type ReviewNote } from "./review";
-import { askAnchor, askFromProposal } from "./reviewAsks";
+import { askAnchor, askFromProposal, askMark } from "./reviewAsks";
 
 const note = (overrides: Partial<CriticNote>): CriticNote => ({
   id: "home-s03-text-1",
@@ -86,10 +86,16 @@ describe("proposals", () => {
     assert.equal(hasProposals([note({ status: "open" })]), true);
   });
 
-  it("writes a proposal as its first sentence, cut to a few words", () => {
-    assert.equal(proposalWords("Cut this section to two sentences. The rest repeats the home page."), "Cut this section to two sentences");
-    assert.equal(proposalWords("Give every section the same heading position, so the page reads as one piece."), "Give every section the same heading position");
-    assert.equal(proposalWords("Replace the three paragraphs of body copy under the hero with one short line"), "Replace the three paragraphs of body copy under...");
+  it("asks a proposal in full, its first sentence as the question and the rest under it", () => {
+    assert.deepEqual(proposalWords("Cut this section to two sentences. The rest repeats\n the home page."), { question: "Cut this section to two sentences", detail: "The rest repeats the home page." });
+    const long = "Replace the three paragraphs of body copy under the hero with one short line, so the photo is seen first";
+    assert.deepEqual(proposalWords(long), { question: long, detail: "" });
+    assert.equal(proposalWords("Does the photo need a caption?").question, "Does the photo need a caption?");
+  });
+
+  it("names a proposal by its kind on the page, where the whole question would not fit", () => {
+    assert.equal(askMark(askFromProposal("job-1", note({ kind: "cohesion" }))), "Sections do not fit together");
+    assert.equal(askMark(askFromProposal("job-1", note({ kind: "other" }))), "");
   });
 
   it("becomes a question that outlines the note's element and keeps the job it came from", () => {

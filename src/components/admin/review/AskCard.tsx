@@ -2,7 +2,7 @@
 
 import { AppWindow, ArrowsHorizontal, Check, CircleNotch, DeviceMobile, GlobeHemisphereWest, Image, Layout, Palette, Quotes, Shapes, SkipForward, TextAa, Wrench, X, type Icon } from "@phosphor-icons/react";
 import type { CriticTarget } from "@/lib/critics";
-import type { AskRepair, AskTopic, RepairView } from "@/lib/reviewAsks";
+import type { AskRepair, AskTopic, RepairView, ReviewAsk } from "@/lib/reviewAsks";
 import KnifeStroke from "../KnifeStroke";
 import Segmented, { type Segment } from "../Segmented";
 import type { AsksState } from "./useReviewAsks";
@@ -124,11 +124,11 @@ function ProposalChoices({ onAnswer }: { onAnswer: (accepted: boolean) => void }
     <>
       <Button onClick={() => onAnswer(true)} variant="solid" size="chip">
         <Check size={16} weight="bold" aria-hidden="true" />
-        Yes
+        Fix it
       </Button>
       <Button onClick={() => onAnswer(false)} size="chip">
         <X size={16} weight="bold" aria-hidden="true" />
-        No
+        Leave it
       </Button>
     </>
   );
@@ -138,6 +138,16 @@ function Choices({ ask, flow, onProposal, repair }: { ask: NonNullable<AskFlow["
   if (ask.repair) return <RepairChoices onAnswer={repair.onAnswer} />;
   if (ask.proposal) return <ProposalChoices onAnswer={onProposal} />;
   return <QuestionChoices flow={flow} />;
+}
+
+/** The whole question, never cut. The card scrolls a very long one, so the answers under it stay on the screen. */
+function Question({ ask }: { ask: ReviewAsk }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 wrap-anywhere text-pretty">
+      <p className="text-lg font-semibold">{ask.question}</p>
+      {ask.detail && <p className="text-ink-soft text-base">{ask.detail}</p>}
+    </div>
+  );
 }
 
 /**
@@ -150,14 +160,14 @@ export default function AskCard({ state, flow, onProposal, repair, className = "
   const ask = flow.current;
   const TopicIcon = ask?.repair ? Wrench : ask ? TOPIC_ICON[ask.topic] : AppWindow;
   return (
-    <section aria-label="Question about this preview" aria-live="polite" className={`flex flex-col gap-2.5 ${className}`}>
+    <section aria-label="Question about this preview" aria-live="polite" className={`flex min-h-0 flex-col gap-2.5 ${className}`}>
       {state.status === "loading" && <Writing />}
       {state.status === "ready" && flow.finished && <Finished repairs={state.asks.some((entry) => entry.repair)} />}
       {ask && (
         <>
-          <div className="flex items-start gap-2.5">
+          <div className="flex max-h-[35dvh] min-h-0 items-start gap-2.5 overflow-y-auto overscroll-contain">
             <TopicIcon size={22} aria-hidden="true" className="text-ink-soft mt-0.5 shrink-0" />
-            <p className={`min-w-0 text-lg font-semibold text-pretty ${ask.repair ? "max-lg:line-clamp-3" : ""}`}>{ask.question}</p>
+            <Question ask={ask} />
           </div>
           {ask.proposal && <TargetMark target={ask.proposal.target} />}
           {ask.repair && <RepairViews repair={ask.repair} controls={repair} />}

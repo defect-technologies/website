@@ -71,7 +71,7 @@ const ARROYO_CRITIC_NOTES: CriticNote[] = [
   criticNote("home-s02-text-1", { quote: "Family owned since 1987", text: "Cut this section to two sentences. The history repeats the About page.", source: "verify:density", model: "measured" }),
   criticNote("home-s00-cohesion-1", { target: "system", kind: "cohesion", selector: "", text: "Put every section heading in the same place. Use one background family so the page reads as one piece.", source: "critic:zoom-out" }),
   criticNote("home-s03-spacing-1", { kind: "spacing", selector: "main > section:nth-of-type(3)", device: "tablet", quote: "Call for a free estimate", text: "The call button touches the card edge at tablet width. Give it room.", source: "verify:clearance", model: "measured", status: "open" }),
-  criticNote("home-s04-palette-1", { target: "seam", kind: "palette", selector: "main > section:nth-of-type(4)", device: "desktop", text: "The orange band against the teal footer is hard on the eyes. Calm one of them.", source: "critic:seam" }),
+  criticNote("home-s04-palette-1", { target: "seam", kind: "palette", selector: "main > section:nth-of-type(4)", device: "desktop", text: "A hard full-width edge separates the orange band from the teal footer, so the page looks like two sites stacked on top of each other. Carry one background colour across the boundary, or let the band's photo run into the footer.", source: "critic:seam" }),
   criticNote("home-s01-font-1", { kind: "font", selector: "main > section:nth-of-type(1)", text: "Change the heading font to one with more weight.", status: "applied" }),
 ];
 

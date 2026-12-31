@@ -1,4 +1,4 @@
-import { type CriticDevice, type CriticKind, type CriticNote, type CriticTarget, proposalWords } from "./critics";
+import { type CriticDevice, type CriticKind, type CriticNote, type CriticTarget, KIND_LABEL, proposalWords } from "./critics";
 import type { RepairCheck } from "./repairs";
 import type { Device, NoteAnchor } from "./review";
 
@@ -10,8 +10,10 @@ export type AskTopic = (typeof ASK_TOPICS)[number];
 export type ReviewAsk = {
   id: string;
   topic: AskTopic;
-  /** At most MAX_ASK_WORDS words: the outlined element on the page says what it's about. */
+  /** At most MAX_ASK_WORDS words when Claude wrote it. A proposal or a repaired note is as long as it was written. */
   question: string;
+  /** The rest of a critic's proposal, after its first sentence. */
+  detail?: string;
   path: string;
   selector: string;
   /** Words from the element, so the founder and the builder can find it without the selector. */
@@ -67,7 +69,16 @@ const KIND_TOPIC: Record<CriticKind, AskTopic> = {
 
 export function askFromProposal(jobId: string, note: CriticNote): ReviewAsk {
   const { id, kind, target, device, text } = note;
-  return { id: `proposal:${id}`, topic: KIND_TOPIC[kind], question: proposalWords(text), path: note.path, selector: note.selector, quote: note.quote, proposal: { jobId, id, kind, target, device, text } };
+  return { id: `proposal:${id}`, topic: KIND_TOPIC[kind], ...proposalWords(text), path: note.path, selector: note.selector, quote: note.quote, proposal: { jobId, id, kind, target, device, text } };
+}
+
+const REPAIRED_MARK = "Your note is about this";
+
+/** The few words pinned to the element on the page. A long question is said in full on the card, and only named here. */
+export function askMark(ask: ReviewAsk): string {
+  if (ask.repair) return REPAIRED_MARK;
+  if (!ask.proposal) return ask.question;
+  return ask.proposal.kind === "other" ? "" : KIND_LABEL[ask.proposal.kind];
 }
 
 export const MIN_ASKS = 3;
