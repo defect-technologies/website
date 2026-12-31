@@ -19,7 +19,7 @@ after(closeDatabase);
 const { eq } = await import("drizzle-orm");
 const { db } = await import("../db/client");
 const { businesses, designBoards, doNotContact, previewJobs } = await import("../db/schema");
-const { builtPreview, buildsToday, failuresInARow, latestJob, launchBlocker, requestPreview, runNext, updateJob } = await import("./jobs");
+const { askedByFounder, AUTO_QUEUE_ACTOR, builtPreview, buildsToday, failuresInARow, latestJob, launchBlocker, requestPreview, runNext, updateJob } = await import("./jobs");
 const { claimNext } = await import("./api");
 const { updateRunnerSettings } = await import("./settings");
 const { CANCELLED_STEP, NEW_DESIGN_NOTE } = await import("@/lib/previewJobs");
@@ -107,6 +107,19 @@ test("a claim cancels the build of a do-not-contact business and takes the next,
   assert.equal((await ask())?.lead.id, client.id);
   const job = await latestJob(blocked.id, "preview");
   assert.deepEqual([job?.status, job?.step], ["failed", CANCELLED_STEP]);
+});
+
+test("a founder's request covers the jobs that follow it, and ends when the runner picks the business by itself", async () => {
+  const asked = await lead();
+  const isTheirs = async (by: string) => {
+    const { job } = await requestPreview(asked, by);
+    const theirs = await askedByFounder(job);
+    await updateJob(job.id, { status: "done", finishedAt: new Date() });
+    return theirs;
+  };
+  const answers = [];
+  for (const by of ["brendan@g.studio", "designer@example.com", "bot:runner", AUTO_QUEUE_ACTOR, "bot:runner", "brendan@g.studio"]) answers.push(await isTheirs(by));
+  assert.deepEqual(answers, [true, true, true, false, false, true]);
 });
 
 test("designs go on past the daily cap, and builds stop at it", async () => {

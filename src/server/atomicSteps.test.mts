@@ -149,6 +149,20 @@ test("a request brings back a business we passed on, and leaves a client who can
   assert.equal(await stageAfter("cancelled-bakery", { previewUrl: "https://c.vercel.app", paidAt: new Date(), cancelledAt: new Date() }), "lost");
 });
 
+test("the preview someone asked for goes to them, not to the contact we found for their business", async () => {
+  const { acceptRequest } = await import("./inbound/requests");
+  const { db } = await import("./db/client");
+  const { activity, businesses } = await import("./db/schema");
+  const { eq } = await import("drizzle-orm");
+  const website = "https://asked-bakery.example";
+  const request = await newRequest({ email: "pat@pat-lee.example", website });
+  const [lead] = await (await db()).insert(businesses).values({ businessName: "Asked Bakery", slug: "asked-bakery", linkCode: "askedbakery", stage: "lost", website, email: "old@asked-bakery.example", ownerFirstName: "Dana" } as never).returning();
+  const accepted = await acceptRequest(request.id, { name: "Pat Lee", email: "pat@pat-lee.example", businessName: "Asked Bakery", website, about: "" }, "a");
+  assert.deepEqual([accepted.id, accepted.email, accepted.ownerFirstName], [lead.id, "pat@pat-lee.example", "Pat"]);
+  const kept = await (await db()).select().from(activity).where(eq(activity.businessId, lead.id));
+  assert.ok(kept.some(({ detail }) => detail.includes("old@asked-bakery.example")), "the old address stays in the activity");
+});
+
 test("two bot replies to one email send one email", async () => {
   const { replyToInbound } = await import("./bots/inbound");
   const request = await newRequest({ source: "email", kind: "bot", subject: "Hours?" });

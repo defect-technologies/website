@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import type { Bot } from "@/lib/bots";
 import { planHasEnded } from "@/lib/cancellation";
 import type { LaunchRecord } from "@/lib/launchRecords";
 import { REDRAWN, REDRAWN_PREFIX, REPLACED, REVISE_PREFIX } from "@/lib/boards";
@@ -131,22 +132,32 @@ export const newestFirst = [
   desc(previewJobs.createdAt),
 ];
 
-/** The businesses a founder asked a preview for. It stays their request when a designer then picks the design, or the runner tries again. */
-export function businessesAsked(database: Db) {
+export const AUTO_QUEUE_ACTOR = "auto-queue";
+
+/** Who picks a business without anyone asking: the runner's own queue, and the Outreach bot when founders let it. */
+const AUTOMATIC_PICKERS = [AUTO_QUEUE_ACTOR, "bot:outreach" satisfies `bot:${Bot}`];
+
+/**
+ * Who each business's builds are for: the founder who asked last, or the automatic pick that came after. The jobs that
+ * follow a request (a designer's choice, the runner's retry) belong to it, so they don't count here.
+ */
+export function buildsAskedBy(database: Db) {
+  const asker = sql<string>`lower(${previewJobs.requestedBy})`;
   return database
-    .selectDistinct({ businessId: previewJobs.businessId })
+    .selectDistinctOn([previewJobs.businessId], { businessId: previewJobs.businessId, byFounder: sql<boolean>`${inArray(asker, env.founderEmails())}`.as("by_founder") })
     .from(previewJobs)
-    .where(and(eq(previewJobs.kind, "preview"), inArray(sql`lower(${previewJobs.requestedBy})`, env.founderEmails())))
+    .where(and(eq(previewJobs.kind, "preview"), inArray(asker, [...env.founderEmails(), ...AUTOMATIC_PICKERS])))
+    .orderBy(previewJobs.businessId, ...newestFirst)
     .as("asked");
 }
 
-/** Whether a founder asked for this business's build. */
+/** Whether a founder asked for the build this job belongs to. */
 export async function askedByFounder(job: PreviewJob): Promise<boolean> {
   if (job.kind !== "preview") return false;
   const database = await db();
-  const asked = businessesAsked(database);
-  const rows = await database.select().from(asked).where(eq(asked.businessId, job.businessId));
-  return rows.length > 0;
+  const asked = buildsAskedBy(database);
+  const [row] = await database.select({ byFounder: asked.byFounder }).from(asked).where(eq(asked.businessId, job.businessId));
+  return row?.byFounder ?? false;
 }
 
 export type LaunchResult = { projectId: string; liveUrl: string; records: LaunchRecord[]; approvedPreview?: string };
@@ -224,8 +235,6 @@ export async function failuresInARow(businessId: string): Promise<number> {
   const firstSuccess = jobs.findIndex((job) => job.status === "done");
   return firstSuccess === -1 ? jobs.length : firstSuccess;
 }
-
-export const AUTO_QUEUE_ACTOR = "auto-queue";
 
 /** The new lead most worth a preview: never requested, has a website and an email, highest outdated score first. */
 /** How many leads are waiting for the runner to queue them by itself (the same leads nextLeadToBuild picks from). */

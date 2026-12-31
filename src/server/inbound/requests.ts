@@ -181,11 +181,22 @@ async function createLead(fields: AcceptFields, request: InboundRequest): Promis
   return lead;
 }
 
+/**
+ * The preview goes to the person who asked, so their address and name take the place of the contact we found ourselves,
+ * and an email saved for that contact is dropped. The activity keeps the old address. A client keeps their own.
+ */
+async function writeToAsker(lead: Business, { email, name }: AcceptFields, by: string) {
+  if (isClient(lead) || lead.email.toLowerCase() === email.toLowerCase()) return;
+  await updateBusiness(lead.id, { email, ownerFirstName: firstNameOf(name), emailDraft: null });
+  await record(by, "changed the email address to the one that asked", { businessId: lead.id, detail: lead.email ? `${lead.email} → ${email}` : email });
+}
+
 /** A lead we found ourselves becomes a request when they ask before we've emailed them, so they get the request email, not the cold one. */
-async function adoptLead(lead: Business, fields: AcceptFields): Promise<Business> {
+async function adoptLead(lead: Business, fields: AcceptFields, by: string): Promise<Business> {
   if (lead.firstSentAt) return lead;
   const brief = lead.website || fields.website ? lead.brief : fields.about;
   await updateBusiness(lead.id, { source: "request", brief, ownerFirstName: lead.ownerFirstName || firstNameOf(fields.name), priceArm: lead.priceArm ?? INBOUND_PRICE_ARM });
+  await writeToAsker(lead, fields, by);
   return (await businessById(lead.id)) ?? lead;
 }
 
@@ -268,7 +279,7 @@ async function reopen(lead: Business) {
 }
 
 async function makeLeadWithPreview(request: InboundRequest, fields: AcceptFields, found: Business | null, by: string) {
-  const lead = found ? await adoptLead(found, fields) : await createLead(fields, request);
+  const lead = found ? await adoptLead(found, fields, by) : await createLead(fields, request);
   if (!lead.previewUrl) await requestPreview(lead, by);
   await reopen(lead);
   return lead;
