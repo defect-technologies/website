@@ -7,6 +7,8 @@ import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
 import { editorReady, emailSignInLink, enterUrl, linksReady } from "@/server/editor/signInLinks";
 import { businessById } from "@/server/leads/businesses";
+import { SendOutcomeUnknown } from "@/server/mail/gmail";
+import { resendWelcome } from "@/server/onboarding/welcome";
 import { relaunchLiveSites, type Relaunch } from "@/server/runner/relaunch";
 import { addClientSite, changeSiteOwner, clientSite } from "@/server/sites/clientSites";
 import { addEditorAndRecord, isSiteEditor, normalizeEmail, removeEditorAndRecord } from "@/server/sites/siteEditors";
@@ -74,6 +76,23 @@ export async function sendLinkAction(form: FormData) {
   }
   await record(founder.email, "emailed a sign-in link", { businessId: site.businessId, detail: `${site.url} to ${site.ownerEmail}` });
   redirect(sitePage(site.slug, "link=sent"));
+}
+
+/** The welcome email again, to whoever owns the site now. Only a client who has paid has one. */
+export async function resendWelcomeAction(form: FormData) {
+  const founder = await requireFounder();
+  const site = await clientSite(String(form.get("slug") ?? ""));
+  if (!site) redirect("/admin/sites?status=live");
+  const business = site.businessId ? await businessById(site.businessId) : null;
+  if (!business?.paidAt) redirect(sitePage(site.slug, "welcome=not-client"));
+  try {
+    await resendWelcome(business, site.ownerEmail, founder.email);
+  } catch (error) {
+    console.error(`[welcome] Welcome email for ${site.slug} failed to send`, error);
+    redirect(sitePage(site.slug, error instanceof SendOutcomeUnknown ? "welcome=unconfirmed" : "welcome=failed"));
+  }
+  revalidatePath("/admin", "layout");
+  redirect(sitePage(site.slug, "welcome=sent"));
 }
 
 /** Signs the founder into the client's editor as themselves, so their edits are logged under their own name. */

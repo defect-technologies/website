@@ -70,7 +70,7 @@ const unconfirmed = (to: string, body: string): Welcome => ({ to, body, gmailId:
  * It always comes from the studio inbox, where the Onboarding bot follows up. A failure is thrown to the payment's
  * follow-ups, which flag it for the founders, and the next sync tries again.
  */
-export async function sendWelcome(business: Business, to: string, since?: Date) {
+export async function sendWelcome(business: Business, to: string, since?: Date, sentBy = "stripe sync") {
   if (await alreadyWelcomed(business, since)) return;
   const body = welcomeBody(business);
   try {
@@ -79,11 +79,16 @@ export async function sendWelcome(business: Business, to: string, since?: Date) 
       await studioMailboxId(),
     );
     const { gmailId, threadId, headerMessageId } = delivery;
-    await saveWelcome(business, { to, body: delivery.email.body, gmailId, threadId, headerMessageId, fromAddress: delivery.email.from.email, mailboxId: delivery.mailbox?.id ?? null, sentBy: "stripe sync" });
-    await record("stripe sync", "sent welcome email", { businessId: business.id, detail: to });
+    await saveWelcome(business, { to, body: delivery.email.body, gmailId, threadId, headerMessageId, fromAddress: delivery.email.from.email, mailboxId: delivery.mailbox?.id ?? null, sentBy });
+    await record(sentBy, "sent welcome email", { businessId: business.id, detail: to });
   } catch (error) {
     if (error instanceof SendOutcomeUnknown) await saveWelcome(business, unconfirmed(to, body));
-    await record("stripe sync", "welcome email failed", { businessId: business.id, detail: (error as Error).message });
+    await record(sentBy, "welcome email failed", { businessId: business.id, detail: (error as Error).message });
     throw error;
   }
+}
+
+/** A founder sends the welcome email once more, as after moving an account to another address. It goes to the address given and no other. */
+export async function resendWelcome(business: Business, to: string, founderEmail: string) {
+  await sendWelcome(business, to, new Date(), founderEmail);
 }
