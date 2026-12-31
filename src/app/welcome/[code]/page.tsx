@@ -25,6 +25,7 @@ import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
 import type { Business } from "@/server/db/schema";
 import { env } from "@/server/env";
 import { freeLaunchAddress, launchDomainOf } from "@/server/integrations/domain";
+import { checkoutEmail } from "@/server/leads/checkoutEmail";
 import { monthlyPriceOf } from "@/server/leads/priceArm";
 import { businessByLinkCode } from "@/server/leads/businesses";
 import { oldSiteLossesFor } from "@/server/leads/oldSiteLosses";
@@ -90,13 +91,12 @@ function CheckoutArea({ business, code }: { business: Business; code: string }) 
       </Notice>
     );
   }
-  // A returning client's account keeps its address, and this page is open to anyone with the link, so it isn't filled in.
   const keepsAccount = Boolean(business.paidAt && business.ownerEmail);
   return (
     <PlanCheckout
       code={code}
       publishableKey={publishableKey}
-      suggestedEmail={keepsAccount ? business.email : business.ownerEmail || business.email}
+      suggestedEmail={checkoutEmail(business)}
       emailHint={keepsAccount ? "This email is for the payment. You'll still sign in to your portal with the same email as before." : undefined}
       monthlyPrice={monthlyPriceOf(business)}
     />
