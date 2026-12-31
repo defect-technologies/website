@@ -29,9 +29,12 @@ async function isThisSitesAddress(host: string, projectId: string, lead: Busines
   return Boolean(site && site.name === `site-${lead.slug}` && site.hosts.includes(host));
 }
 
+const launchIsOurs = async (lead: Business, { launch }: Reported) => !launch || isThisSitesAddress(hostOf(launch.liveUrl), launch.projectId, lead);
+
 const CHECKS: Record<JobKind, (lead: Business, body: Reported) => Promise<boolean>> = {
   preview: async (_lead, { previewUrl }) => !previewUrl || isOurPreview(hostOf(previewUrl)),
-  launch: async (lead, { launch }) => !launch || isThisSitesAddress(hostOf(launch.liveUrl), launch.projectId, lead),
+  launch: launchIsOurs,
+  prepare: launchIsOurs,
 };
 
 /** Refuses a finished job whose address isn't one of our deployments. When Vercel can't be asked, the runner reports again. */

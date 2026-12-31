@@ -25,6 +25,7 @@ const OUTCOME = sql<BuildOutcome>`case
   when ${previewJobs.status} = 'failed' then 'failed'
   when ${previewJobs.status} = 'waiting_for_usage' then 'paused'
   when ${previewJobs.kind} = 'launch' then 'launched'
+  when ${previewJobs.kind} = 'prepare' then 'prepared'
   else 'built' end`;
 
 async function outcomeCounts(): Promise<Record<BuildOutcome, number>> {

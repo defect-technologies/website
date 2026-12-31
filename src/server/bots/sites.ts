@@ -11,6 +11,7 @@ import { connected } from "../integrations/domainRecords";
 import { record } from "../activity";
 import { oldSiteLossesFor } from "../leads/oldSiteLosses";
 import { activeJobFor, builtPreview, lastLaunch, latestJob, launchBlocker, previewBuiltBy, requestPreview } from "../runner/jobs";
+import { goLive } from "../runner/goLive";
 import { clientSite } from "../sites/clientSites";
 import { signSiteToken } from "../sites/siteKeys";
 import { actorOf, BotError } from "./http";
@@ -59,7 +60,7 @@ export async function requestLaunch(key: BotKey, id: string) {
   const blocker = launchBlocker(lead);
   if (blocker) throw new BotError(409, blocker);
   await requireOwnerMail(lead);
-  const { job, created } = await requestPreview(lead, actorOf(key), "", "launch");
+  const { job, created } = await goLive(lead, actorOf(key));
   if (job.kind !== "launch") throw new BotError(409, "A build for this lead is still running. Launch once it's done.");
   return { ok: true, jobId: job.id, alreadyRunning: !created, status: job.status };
 }

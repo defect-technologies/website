@@ -15,9 +15,7 @@ import type { RepairNotes } from "@/lib/repairs";
 import type { BotKey, BrandFile, Business, PreviewJob } from "../db/schema";
 import { env } from "../env";
 import { launchHostOf } from "../integrations/domain";
-import { saveLaunchedSite } from "../sites/clientSites";
 import { siteSecret } from "../sites/siteKeys";
-import { prepareDomain } from "../sites/domainCare";
 import { closeFlagsOn, raiseFlag } from "../bots/flags";
 import { BotError } from "../bots/http";
 import { ownedLead } from "../bots/leads";
@@ -39,6 +37,7 @@ import { approvedPreviewOf, autoQueueNext, builtPreviewOf, buildsToday, claimJob
 import { clearFailureStreak, flagFailure, recordLeadFailure, recordMachineFault } from "./faults";
 import { buildSavedNotes } from "./followUp";
 import { repairChecks, repairNotesFor, RepairsField } from "./repairs";
+import { finishLaunched, finishPrepared, queueNextPrepare } from "./goLive";
 import { activePause, runnerSettings, updateRunnerSettings } from "./settings";
 import { tellFounders } from "./tellFounders";
 
@@ -79,7 +78,7 @@ async function limitsNow(): Promise<Limits> {
 }
 
 /** A launch uses no Claude: it goes ahead through a pause or the daily cap, for a runner that says it can do one. */
-const WITHOUT_CLAUDE: JobKind[] = ["launch"];
+const WITHOUT_CLAUDE: JobKind[] = ["launch", "prepare"];
 
 /** One lane of the runner only launches (only=launch), so a client who has paid never waits for a build. */
 const launchesOnly = (search: URLSearchParams) => search.get("only") === "launch";
@@ -87,7 +86,7 @@ const launchesOnly = (search: URLSearchParams) => search.get("only") === "launch
 /** The kinds of work this runner may take now. A runner from before a kind existed doesn't send its can=, so it's never handed one. */
 function kindsAllowed(search: URLSearchParams, noBuilds: string | null): JobKind[] {
   const can = search.getAll("can");
-  const withoutClaude = WITHOUT_CLAUDE.filter((kind) => can.includes(kind));
+  const withoutClaude = can.includes("launch") ? WITHOUT_CLAUDE : [];
   return noBuilds ? withoutClaude : [...withoutClaude, "preview"];
 }
 
@@ -99,7 +98,7 @@ type Asker = { runnerName: string; kit: string; search: URLSearchParams };
  * needn't store it. It stays in the runner's memory for that one launch.
  */
 function launchPayload(job: PreviewJob, lead: Business) {
-  if (job.kind !== "launch") return {};
+  if (job.kind === "preview") return {};
   const editorSecret = siteSecret(lead.slug);
   if (!editorSecret) throw new BotError(503, "There is no editor key for this site on the admin, so it can't be launched yet.");
   return { launch: { domain: launchHostOf(lead), editorSecret, previewUrl: approvedPreviewOf(job) || lead.previewUrl } };
@@ -119,7 +118,8 @@ const OWNER_HAS_SEEN: Business["stage"][] = ["sent", "clicked", "replied", "paid
  */
 function jobPayload(job: PreviewJob, lead: PricedLead, checkoutUrl: string, files: { brand: BrandFile[]; inspo: Inspo[] }, boards: { on: boolean; choice: BoardChoice | null; redraw: BoardRedraw | null }, repair: { on: boolean; notes: RepairNotes | null }) {
   return {
-    job: { id: job.id, attempt: job.attempts, note: job.note, kind: job.kind },
+    // To the runner, getting a site ready is a launch: only the admin knows that nobody has been told yet.
+    job: { id: job.id, attempt: job.attempts, note: job.note, kind: job.kind === "prepare" ? "launch" : job.kind },
     ...(job.kind === "preview" && boards.on ? { boards: true } : {}),
     ...(boards.choice ? { board: boards.choice } : {}),
     ...(boards.redraw ? { boardsAgain: boards.redraw } : {}),
@@ -196,10 +196,17 @@ async function claimAsked(asker: Asker, limits: Limits): Promise<PreviewJob | nu
   return claimRepair(asker);
 }
 
+/** With no launch waiting, a paid client's site is put on its own project before they press "make it live" (goLive.ts). */
+async function claimPrepare({ runnerName, search }: Asker): Promise<PreviewJob | null> {
+  if (!search.getAll("can").includes("launch")) return null;
+  const queued = await queueNextPrepare();
+  return queued ? claimJob(runnerName, queued.id) : null;
+}
+
 /** The next job: work a founder or client is waiting on first, then new designs a founder asked for, then the runner's own. */
 async function claimWork(asker: Asker, limits: Limits): Promise<PreviewJob | null> {
-  if (launchesOnly(asker.search)) return claimNextJob(asker.runnerName, ["launch"]);
-  const asked = await claimAsked(asker, limits);
+  if (launchesOnly(asker.search)) return (await claimNextJob(asker.runnerName, WITHOUT_CLAUDE)) ?? claimPrepare(asker);
+  const asked = (await claimAsked(asker, limits)) ?? (await claimPrepare(asker));
   if (asked || limits.paused) return asked;
   // New designs a founder asked for build nothing, so they go ahead past the daily cap, and before any the runner draws itself.
   const redraw = await claimNextJob(asker.runnerName, ["preview"], "redraw");
@@ -231,7 +238,7 @@ async function designAndRepairFor(job: PreviewJob, lead: Business, kit: string) 
   return { boards, repair: { on: repair, notes: repair ? await repairNotesFor(lead.id, lead.previewUrl) : null } };
 }
 
-const CLAIMED: Record<JobKind, string> = { preview: "claimed a preview build", launch: "claimed a launch" };
+const CLAIMED: Record<JobKind, string> = { preview: "claimed a preview build", launch: "claimed a launch", prepare: "started getting a site ready to go live" };
 
 /** The kit version a runner sends, when it looks like one: a site's kit is compared with it to tell a repair from a full build. */
 const kitOf = (search: URLSearchParams) => /^\d+\.\d+\.\d+$/.test(search.get("kit") ?? "") ? search.get("kit")! : "";
@@ -459,44 +466,20 @@ async function finishBuilt(job: PreviewJob, lead: Business, body: Done) {
   await tellDesignerPreviewWaits(lead);
 }
 
-/** The address the site answers on: the owner's domain once they connect it, or the free defect.tech address. */
-function liveAddress(lead: Business) {
-  return `https://${launchHostOf(lead)}`;
-}
-
-async function flagRelaunchNotes(lead: Business, notes: string[], siteUrl: string) {
-  if (!notes.length) return;
-  await raiseFlag("runner" satisfies Bot, lead.id, {
-    headline: `${lead.businessName}: check the relaunched site`,
-    needs: "fix",
-    ask: "Open the site and check what the launch noted.",
-    fixer: "either",
-    topic: "launch",
-    urgent: false,
-    options: [],
-    details: notes.join("\n"),
-    link: siteUrl,
-  });
-}
-
-async function finishLaunched(job: PreviewJob, lead: Business, body: Done) {
+/** The result a launch must report, whichever kind of job ran it. */
+function reportedLaunch(body: Done) {
   if (!body.launch) throw new BotError(400, "A finished launch needs launch: { projectId, liveUrl, records }.");
-  const siteUrl = liveAddress(lead);
-  const approvedPreview = approvedPreviewOf(job) || lead.previewUrl;
-  const notes = body.launch.notes ?? [];
-  await updateBusiness(lead.id, { vercelProjectId: body.launch.projectId, siteUrl, launchedAt: lead.launchedAt ?? new Date() });
-  await closeFlagsOn(lead.id, ["launch"], "Closed itself: the site launched.", ACTOR);
-  await flagRelaunchNotes(lead, notes, siteUrl);
-  await saveLaunchedSite({ slug: lead.slug, ownerEmail: lead.ownerEmail || lead.email, url: siteUrl, businessId: lead.id, createdBy: ACTOR });
-  await prepareDomain(lead, body.launch.records);
-  await updateJob(job.id, { status: "done", step: "Live", result: { ...body.launch, approvedPreview }, ...results(body) });
-  const records = body.launch.records.map((entry) => `${entry.type} ${entry.name} → ${entry.value}`).join(", ");
-  await record(ACTOR, "launched the site", { businessId: lead.id, detail: [`${body.launch.liveUrl}; ${records}`, ...notes].join("; ") });
+  return body.launch;
 }
+
+const finishLaunch = (job: PreviewJob, lead: Business, body: Done) => finishLaunched(job, lead, reportedLaunch(body), results(body));
+
+const finishPrepare = (job: PreviewJob, lead: Business, body: Done) => finishPrepared(job, lead, reportedLaunch(body), results(body));
 
 const FINISH_DONE: Record<JobKind, (job: PreviewJob, lead: Business, body: Done) => Promise<void>> = {
   preview: finishBuilt,
-  launch: finishLaunched,
+  launch: finishLaunch,
+  prepare: finishPrepare,
 };
 
 function finishDone(job: PreviewJob, lead: Business, body: Done) {
@@ -527,6 +510,8 @@ async function finishSkipped(job: PreviewJob, lead: Business, body: Done) {
   await record(ACTOR, "skipped a lead", { businessId: lead.id, detail: body.criticVerdict || "Their current site is already good." });
 }
 
+const FAILED: Record<JobKind, string> = { preview: "preview build failed", launch: "launch failed", prepare: "couldn't get a site ready to go live" };
+
 async function finishFailed(job: PreviewJob, lead: Business, body: Done) {
   if (body.skipped && job.kind === "preview") {
     await clearFailureStreak();
@@ -534,7 +519,7 @@ async function finishFailed(job: PreviewJob, lead: Business, body: Done) {
   }
   if (body.fault && job.kind === "preview") return recordMachineFault(job, lead, body.logTail ?? "", spendOf(body));
   await updateJob(job.id, { status: "failed", step: "Failed", ...results(body) });
-  await record(ACTOR, job.kind === "launch" ? "launch failed" : "preview build failed", { businessId: lead.id, detail: lastLines(body.logTail ?? "", 3) });
+  await record(ACTOR, FAILED[job.kind as JobKind], { businessId: lead.id, detail: lastLines(body.logTail ?? "", 3) });
   if (job.kind === "preview") await recordLeadFailure(lead.id, body.logTail ?? "");
   await retryOrGiveUp(job, lead, body);
 }

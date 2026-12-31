@@ -64,12 +64,15 @@ async function medianMinutes(matching: SQL | undefined): Promise<number | null> 
   return median(rows.map((row) => row.minutes ?? 0));
 }
 
+/** A launch whose work was done ahead of time finishes in seconds, which says nothing about how long the work takes. */
+const SHORTEST_LAUNCH_SECONDS = 15;
+
 /** The middle length of the last 20 launches. The runner reports no minutes for one, so it is counted from start to finish. */
 async function medianLaunchMinutes(): Promise<number | null> {
   const rows = await (await db())
     .select({ minutes: sql<number>`extract(epoch from ${previewJobs.finishedAt} - ${previewJobs.startedAt})::float / 60` })
     .from(previewJobs)
-    .where(and(eq(previewJobs.status, "done"), eq(previewJobs.kind, "launch"), isNotNull(previewJobs.startedAt), isNotNull(previewJobs.finishedAt)))
+    .where(and(eq(previewJobs.status, "done"), inArray(previewJobs.kind, ["launch", "prepare"]), sql`${previewJobs.finishedAt} - ${previewJobs.startedAt} > make_interval(secs => ${SHORTEST_LAUNCH_SECONDS})`))
     .orderBy(desc(previewJobs.finishedAt))
     .limit(20);
   return median(rows.map((row) => row.minutes));

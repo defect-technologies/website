@@ -17,6 +17,7 @@ const finishedClock = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_
 const OUTCOME_LOOK: Record<BuildOutcome, { icon: Icon; tone: StatusTone }> = {
   built: { icon: CheckCircle, tone: "good" },
   launched: { icon: RocketLaunch, tone: "good" },
+  prepared: { icon: CheckCircle, tone: "quiet" },
   boards: { icon: SquaresFour, tone: "quiet" },
   failed: { icon: WarningCircle, tone: "bad" },
   skipped: { icon: MinusCircle, tone: "quiet" },

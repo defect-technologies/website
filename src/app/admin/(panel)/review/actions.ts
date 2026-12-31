@@ -11,7 +11,8 @@ import { flags, type Flag } from "@/server/db/schema";
 import { handFlagToClaude } from "@/server/flags/claudeQueue";
 import { handBackToClientCare } from "@/server/inbound/requests";
 import { businessById } from "@/server/leads/businesses";
-import { requestPreview, retryBuild } from "@/server/runner/jobs";
+import { goLive } from "@/server/runner/goLive";
+import { retryBuild } from "@/server/runner/jobs";
 
 const Resolution = z.object({
   id: z.uuid(),
@@ -24,7 +25,7 @@ async function retry(flag: Flag, founder: string): Promise<string | null> {
   const lead = flag.businessId ? await businessById(flag.businessId) : null;
   if (!lead) return null;
   if (flag.topic === "launch") {
-    await requestPreview(lead, founder, "", "launch");
+    await goLive(lead, founder);
     return "Retried the launch.";
   }
   await retryBuild(lead, founder);

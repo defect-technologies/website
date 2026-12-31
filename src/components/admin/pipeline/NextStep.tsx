@@ -388,7 +388,7 @@ function cancelledSetupCard(context: StepContext): CardParts {
 
 function buildInWorkLaunch({ detail }: StepContext): CardParts {
   const build = detail.build;
-  if (build?.kind === "current") return { say: "The site launches now", body: <BuildProgress step={build.job.step} eta={build.job.eta} now={detail.now} /> };
+  if (build?.kind === "current") return { say: build.job.kind === "prepare" ? "The runner gets the site ready to go live" : "The site launches now", body: <BuildProgress step={build.job.step} eta={build.job.eta} now={detail.now} /> };
   return { say: "The launch is in the queue", sub: "The runner launches the site on its next turn." };
 }
 

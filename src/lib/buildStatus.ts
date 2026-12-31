@@ -23,7 +23,8 @@ export type UsualMinutes = { build: number; designs: number; launch: number };
 
 type JobShape = { drawing: boolean; kind?: string };
 
-export const isLaunch = (job: { kind?: string }) => job.kind === "launch";
+/** Work for the lanes that launch: a launch, or a site got ready for one. */
+export const isLaunch = (job: { kind?: string }) => job.kind === "launch" || job.kind === "prepare";
 
 export function usualMinutesOf(job: JobShape, usual: UsualMinutes): number {
   if (isLaunch(job)) return usual.launch;
@@ -150,7 +151,7 @@ function requester(actor: string): string | null {
   return local.charAt(0).toUpperCase() + local.slice(1);
 }
 
-const JOB_NOUN: Record<JobKind, string> = { preview: "preview", launch: "launch" };
+const JOB_NOUN: Record<JobKind, string> = { preview: "preview", launch: "launch", prepare: "launch" };
 
 /**
  * How a job came to be, as a sentence: "Claude queued this preview with notes for the builder." or "Queued again

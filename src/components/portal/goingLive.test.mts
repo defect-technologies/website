@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { GoingLive } from "@/server/portal/goingLive";
 
 mock.module("server-only", { namedExports: {} });
+mock.module("@/components/admin/overview/LiveRefresh", { defaultExport: () => createElement("i", { id: "refreshes" }) });
 mock.module("@/app/portal/actions", { namedExports: { approvePreviewAction: async () => {}, connectDomainAction: async () => {} } });
 (globalThis as { React?: unknown }).React = react;
 
@@ -62,7 +63,17 @@ test("a waiting step is muted by colour, not faded", () => {
 test("a launch that waits for another says so", () => {
   const steps = { changes: "done", live: "current", domain: "waiting" } as const;
   assert.match(render({ steps, launchQueuedBehind: true }), /next in line/);
-  assert.match(render({ steps }), /less than ten minutes/);
+  assert.match(render({ steps }), /updates by itself/);
+});
+
+test("the page refreshes only while something is on its way without the owner", () => {
+  const goingLive = { changes: "done", live: "current", domain: "waiting" } as const;
+  const theirTurn = { changes: "current", live: "waiting", domain: "waiting" } as const;
+  assert.match(render({ steps: goingLive }), /refreshes/);
+  assert.match(render({ steps: theirTurn, makingChanges: true }), /refreshes/);
+  assert.doesNotMatch(render({ steps: goingLive, launchFailed: true }), /refreshes/);
+  assert.doesNotMatch(render({ steps: theirTurn }), /refreshes/);
+  assert.doesNotMatch(render({}), /refreshes/);
 });
 
 test("a failed relaunch leaves a launched site live", () => {

@@ -12,6 +12,7 @@ import { isUploadFor, removeBrandFile, saveBrandFile } from "@/server/leads/bran
 import { businessById, updateBusiness } from "@/server/leads/businesses";
 import { importLeads } from "@/server/leads/import";
 import { ensurePriceArm } from "@/server/leads/priceArm";
+import { goLive } from "@/server/runner/goLive";
 import { builtPreview, isActive, jobById, launchBlocker, requestPreview, runNext, updateJob } from "@/server/runner/jobs";
 import { closeFlagsOn } from "@/server/bots/flags";
 
@@ -118,7 +119,7 @@ export async function launchSiteAction(form: FormData) {
   const founder = await requireFounder();
   const lead = await businessById(String(form.get("id") ?? ""));
   if (!lead || launchBlocker(lead)) return;
-  await requestPreview(lead, founder.email, "", "launch");
+  await goLive(lead, founder.email);
   revalidatePath("/admin", "layout");
 }
 

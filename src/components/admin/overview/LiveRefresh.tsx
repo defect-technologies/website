@@ -43,8 +43,8 @@ export function FreshOnArrival({ renderedAt }: { renderedAt: number }) {
   return null;
 }
 
-/** Re-reads the page from the server every 15 seconds while the tab is open and in use, so it stays current. `silent` leaves out the line that says when. */
-export default function LiveRefresh({ renderedAt, silent = false }: { renderedAt: number; silent?: boolean }) {
+/** Re-reads the page from the server every 15 seconds (or `everyMs`) while the tab is open and in use, so it stays current. `silent` leaves out the line that says when. */
+export default function LiveRefresh({ renderedAt, silent = false, everyMs = REFRESH_MS }: { renderedAt: number; silent?: boolean; everyMs?: number }) {
   const router = useRouter();
   const [now, setNow] = useState(renderedAt);
   const lastAsked = useRef(renderedAt);
@@ -69,12 +69,12 @@ export default function LiveRefresh({ renderedAt, silent = false }: { renderedAt
       const current = Date.now();
       setNow(current);
       if (document.visibilityState !== "visible" || current - lastUsed.current > ATTENDED_MS) return;
-      if (current - Math.max(renderedAt, lastAsked.current) < REFRESH_MS) return;
+      if (current - Math.max(renderedAt, lastAsked.current) < everyMs) return;
       lastAsked.current = current;
       router.refresh();
     }, 1000);
     return () => window.clearInterval(tick);
-  }, [router, renderedAt]);
+  }, [router, renderedAt, everyMs]);
 
   if (silent) return null;
   const seconds = Math.max(0, Math.round((now - renderedAt) / 1000));

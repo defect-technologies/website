@@ -14,6 +14,7 @@ export const STOP_HEADLINE = "Builds stopped after three failures in a row";
 
 const FAILED_HEADLINE: Record<JobKind, (name: string) => string> = {
   launch: (name) => `${name} couldn't go live`,
+  prepare: (name) => `${name} isn't ready to go live`,
   preview: (name) => `${name}'s new site didn't build`,
 };
 

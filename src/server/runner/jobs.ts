@@ -7,6 +7,7 @@ import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, FAULT_STEP, founde
 import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, designBoards, previewJobs, type Business, type PreviewJob } from "../db/schema";
+import { launchHostOf } from "../integrations/domain";
 import { businessById, updateBusiness } from "../leads/businesses";
 import { jobWaitsForAddress, reachable } from "../leads/reachable";
 import { jobOfTurnedAway } from "../leads/turnedAway";
@@ -26,6 +27,7 @@ export async function activeJobFor(businessId: string): Promise<PreviewJob | nul
 const REQUEST_ACTION: Record<JobKind, (note: string) => string> = {
   preview: (note) => (note ? "requested a preview rebuild" : "requested a preview"),
   launch: () => "requested a launch",
+  prepare: () => "queued a site to be got ready to go live",
 };
 
 /** Whether a note already stands in these notes as a part of its own, as after a double tap or a bot's second try. */
@@ -57,6 +59,12 @@ async function keepNote(existing: PreviewJob, lead: Business, requestedBy: strin
   return { job, created: false, noted: true };
 }
 
+/** A launch keeps which preview it is of. A prepare also keeps the host, because its deploy names it. */
+function versionToLaunch(lead: Business, kind: JobKind) {
+  if (kind === "preview") return {};
+  return { result: { approvedPreview: lead.previewUrl, ...(kind === "prepare" ? { host: launchHostOf(lead) } : {}) } };
+}
+
 /**
  * Queues a build (or a launch) for the lead, or adds the note to the job already queued or running. The build of a lead
  * with no address stays in the queue, and no runner takes it until someone adds one (leads/reachable.ts).
@@ -66,7 +74,7 @@ export async function requestPreview(lead: Business, requestedBy: string, note =
   if (existing) return keepNote(existing, lead, requestedBy, note, kind);
   const [job] = await (await db())
     .insert(previewJobs)
-    .values({ businessId: lead.id, requestedBy, note, kind, ...(kind === "launch" ? { result: { approvedPreview: lead.previewUrl } } : {}) })
+    .values({ businessId: lead.id, requestedBy, note, kind, ...versionToLaunch(lead, kind) })
     .onConflictDoNothing()
     .returning();
   if (!job) {
@@ -264,13 +272,13 @@ export async function launchesAreFull(): Promise<boolean> {
   const running = await (await db())
     .select({ id: previewJobs.id })
     .from(previewJobs)
-    .where(and(eq(previewJobs.kind, "launch"), inArray(previewJobs.status, ["claimed", "running"])))
+    .where(and(inArray(previewJobs.kind, ["launch", "prepare"]), inArray(previewJobs.status, ["claimed", "running"])))
     .limit(LAUNCHES_AT_ONCE);
   return running.length === LAUNCHES_AT_ONCE;
 }
 
 /** A launch queued before the client cancelled waits until they resume. */
-const notCancelledBeforeLaunch = sql`not (${previewJobs.kind} = 'launch' and exists (select 1 from ${businesses} where ${businesses.id} = ${previewJobs.businessId} and ${businesses.cancelledAt} is not null and ${businesses.launchedAt} is null))`;
+const notCancelledBeforeLaunch = sql`not (${previewJobs.kind} in ('launch', 'prepare') and exists (select 1 from ${businesses} where ${businesses.id} = ${previewJobs.businessId} and ${businesses.cancelledAt} is not null and ${businesses.launchedAt} is null))`;
 
 /**
  * Claims the first queued job of a kind this runner can do, in one statement. A build that waits for an address is left. SKIP LOCKED means two runners
@@ -307,7 +315,7 @@ export async function claimJob(runnerName: string, jobId: string): Promise<Previ
   return job ?? null;
 }
 
-const notBeingReported = or(isNull(previewJobs.reportingAt), lt(previewJobs.reportingAt, sql`now() - interval '5 minutes'`));
+export const notBeingReported = or(isNull(previewJobs.reportingAt), lt(previewJobs.reportingAt, sql`now() - interval '5 minutes'`));
 
 /** Takes the job for one report at a time. Null while another report of it is being applied, or once it has ended. */
 export async function lockReport(id: string): Promise<PreviewJob | null> {

@@ -7,6 +7,7 @@ import { domainFacts, launchDomainOf } from "../integrations/domain";
 import { oldRecords, partlyMoved, type EmailCheck, type OldRecord } from "../integrations/domainRecords";
 import { pendingOneClick, type OneClick } from "../integrations/oneClickDns";
 import { businessById } from "../leads/businesses";
+import { preparesOlderVersion } from "../runner/goLive";
 import { launchesAreFull } from "../runner/jobs";
 import type { PortalSite } from "../sites/clientSites";
 import { mailCheck } from "../sites/domainCare";
@@ -103,7 +104,7 @@ export async function goingLiveFor(site: PortalSite): Promise<GoingLive | null> 
     oldSiteLosses,
     domain,
     dnsHost: facts?.dnsHost ?? null,
-    makingChanges: isActive(previewBuild?.status),
+    makingChanges: isActive(previewBuild?.status) || (await preparesOlderVersion(lead)),
     ...(await launchProgress(launch, move.emailCheck)),
     ...move,
     oneClickAt: oneClick?.provider ?? null,
