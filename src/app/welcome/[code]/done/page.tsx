@@ -10,7 +10,7 @@ import SectionHeading from "@/components/welcome/SectionHeading";
 import SignUpSteps from "@/components/welcome/SignUpSteps";
 import { hasRunningPlan } from "@/lib/cancellation";
 import { SIGNED_UP } from "@/content/headlines";
-import { afterSignUp } from "@/content/welcome";
+import { stepsAfterPaying } from "@/content/welcome";
 import { freeLaunchAddress, launchDomainOf } from "@/server/integrations/domain";
 import { finishWelcomeCheckout, paidWith } from "@/server/integrations/stripe";
 import type { Business } from "@/server/db/schema";
@@ -55,7 +55,7 @@ function SignedUp(access: Access) {
       </div>
       <section className="flex flex-col gap-10" aria-labelledby="next">
         <SectionHeading id="next">What happens next</SectionHeading>
-        <SignUpSteps steps={afterSignUp({ domain: launchDomainOf(business), freeAddress: freeLaunchAddress(business) })} current={0} />
+        <SignUpSteps steps={stepsAfterPaying({ domain: launchDomainOf(business), freeAddress: freeLaunchAddress(business) })} current={0} />
       </section>
     </>
   );

@@ -6,6 +6,7 @@ import { renderToString } from "react-dom/server";
 const lead = { slug: "poppy", businessName: "Poppy Florist", ownerEmail: "owner@example.com", paidAt: null as Date | null };
 let status = "unknown";
 let paidWithOwnerAddress = true;
+let ownDomain: string | null = null;
 mock.module("server-only", {});
 mock.module("next/navigation", {
   namedExports: {
@@ -20,7 +21,7 @@ mock.module("next/navigation", {
 });
 mock.module("@/server/leads/businesses", { namedExports: { businessByLinkCode: async () => lead } });
 mock.module("@/server/integrations/stripe", { namedExports: { finishWelcomeCheckout: async () => status, paidWith: async () => paidWithOwnerAddress } });
-mock.module("@/server/integrations/domain", { namedExports: { launchDomainOf: () => null, freeLaunchAddress: () => "poppy.defect.tech" } });
+mock.module("@/server/integrations/domain", { namedExports: { launchDomainOf: () => ownDomain, freeLaunchAddress: () => "poppy.defect.tech" } });
 mock.module("@/components/SiteNav", { defaultExport: () => null });
 mock.module("@/components/SiteFooter", { defaultExport: () => null });
 mock.module("@/components/PaintedHeadline", { defaultExport: () => null });
@@ -57,4 +58,14 @@ test("a checkout paid with another address isn't shown the account's address", a
   const html = await render();
   assert.match(html, /the email already on your account/);
   assert.doesNotMatch(html, /owner@example\.com/);
+});
+
+test("after paying, the last step says where the website goes live", async () => {
+  status = "complete";
+  assert.match(await render(), /and we will make the changes\.[\s\S]*online at poppy\.defect\.tech\. You can connect your own domain later/);
+
+  ownDomain = "poppyflorist.example";
+  const html = await render();
+  assert.match(html, /help you connect poppyflorist\.example to it/);
+  assert.doesNotMatch(html, /You’re done/);
 });

@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
-import { CONTACT_LINE, SELLER_BY_EMAIL } from "@/content/welcome";
 import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
-import { LEGAL_NAME, MAILING_ADDRESS } from "@/lib/seo";
 import { Card } from "../admin/ui";
-import LinkedText from "./LinkedText";
 import { Guarantee, ReturningRefundRule } from "./RefundPolicy";
 
 function PriceSummary({ price }: { price: number }) {
@@ -14,29 +11,6 @@ function PriceSummary({ price }: { price: number }) {
         <span className="text-ink-soft text-xl">a month</span>
       </p>
       {price < REGULAR_MONTHLY_PRICE && <p className="text-ink-soft text-lg text-pretty">The plan is usually ${REGULAR_MONTHLY_PRICE} a month. Your price stays the same for as long as you&rsquo;re with us.</p>}
-    </div>
-  );
-}
-
-/** California (BPC 17538(d)) wants the seller's name and address before payment, no smaller than the offer, with how to get them by email beside them. */
-function Seller() {
-  return (
-    <p className="text-ink-soft text-pretty">
-      <span className="block">{LEGAL_NAME}</span>
-      <span className="block">{MAILING_ADDRESS}</span>
-      <LinkedText>{SELLER_BY_EMAIL}</LinkedText>
-    </p>
-  );
-}
-
-function Payment({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-6">
-      {children}
-      <p className="text-ink-soft text-pretty">
-        <LinkedText>{CONTACT_LINE}</LinkedText>
-      </p>
-      <Seller />
     </div>
   );
 }
@@ -55,7 +29,7 @@ export default function PlanPanel({ price, returning, children }: Props) {
           <PriceSummary price={price} />
           <ReturningRefundRule />
         </div>
-        <Payment>{children}</Payment>
+        <div className="min-w-0 lg:self-center">{children}</div>
       </Card>
     );
   }
@@ -69,9 +43,7 @@ export default function PlanPanel({ price, returning, children }: Props) {
           <Guarantee />
         </div>
       </div>
-      <div className="lg:px-10 lg:pb-10">
-        <Payment>{children}</Payment>
-      </div>
+      <div className="min-w-0 lg:px-10 lg:pb-10">{children}</div>
     </Card>
   );
 }

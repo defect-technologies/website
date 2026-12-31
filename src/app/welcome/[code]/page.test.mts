@@ -12,7 +12,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 let lead: Record<string, unknown> = {};
 let losses: string[] = [];
 let monthlyPrice = 59;
-let ownDomain: string | null = null;
 const blank = { defaultExport: () => null };
 
 mock.module("server-only", { namedExports: {} });
@@ -20,11 +19,11 @@ mock.module("@/server/leads/businesses", { namedExports: { businessByLinkCode: a
 mock.module("@/server/leads/previewLiveness", { namedExports: { goneForVisitor: async () => Boolean(lead.previewGoneAt) } });
 mock.module("@/server/leads/oldSiteLosses", { namedExports: { oldSiteLossesFor: async () => losses } });
 mock.module("@/server/env", { namedExports: { env: { stripePublishableKey: () => "" } } });
-mock.module("@/server/integrations/domain", { namedExports: { launchDomainOf: () => ownDomain, freeLaunchAddress: () => "poppy.defect.tech" } });
 mock.module("@/server/leads/priceArm", { namedExports: { monthlyPriceOf: () => monthlyPrice } });
 for (const path of ["SiteNav", "PaintedHeadline", "welcome/SitePreviewFrame", "welcome/WelcomeOpened", "welcome/WelcomeVideo"]) {
   mock.module(`@/components/${path}`, blank);
 }
+mock.module("@/server/integrations/domain", { namedExports: { launchDomainOf: () => null, freeLaunchAddress: () => "poppy.defect.tech" } });
 mock.module("@/components/welcome/PlanCheckout", blank);
 (globalThis as { React?: unknown }).React = react;
 
@@ -51,18 +50,12 @@ test("a preview that was taken down says so, and one being rebuilt says that", a
 /** The page's words without its tags, so a link in the middle of a sentence doesn't break the match. */
 const words = async () => (await render()).replace(/<[^>]+>/g, "").replaceAll("&#x27;", "'");
 
-test("signing up is two steps, with no sign-in step, and each kind of address has its own going-live text", async () => {
+test("signing up is two steps that end with being done, with no sign-in step and no address to connect", async () => {
   lead = business;
-  ownDomain = null;
-  assert.equal((await render()).match(/<ol[\s\S]*?<\/ol>/)?.[0].match(/<li/g)?.length, 2);
-  assert.match(await words(), /Ask for changes[\s\S]*Your website goes live/);
-  assert.match(await words(), /online at poppy\.defect\.tech\. You can connect your own domain later/);
-  assert.doesNotMatch(await words(), /Sign in to your portal/);
-
-  ownDomain = "poppyflorist.example";
-  assert.match(await words(), /help you connect poppyflorist\.example to it/);
-  assert.doesNotMatch(await words(), /poppy\.defect\.tech/);
-  ownDomain = null;
+  const steps = (await render()).match(/<ol[\s\S]*?<\/ol>/)?.[0] ?? "";
+  assert.equal(steps.match(/<li/g)?.length, 2);
+  assert.match(steps, /Ask for changes[\s\S]*such as wording or photos, and we will make the changes\.[\s\S]*Your website goes live[\s\S]*You’re done\./);
+  assert.doesNotMatch(steps, /domain|defect\.tech|portal/i);
 });
 
 test("what they get is headed with the price this business was offered", async () => {
@@ -93,13 +86,40 @@ test("a returning client is told payments aren't refunded, and sees no guarantee
   assert.doesNotMatch(text, /7 days|first week|money back|100%/i);
 });
 
-test("the seller's legal name stays on the page without the seller paragraphs", async () => {
+/** Everything from the checkout's heading to the end of the page's main part, and then the footer. */
+async function checkoutAndFooter() {
+  const [main, footer = ""] = (await render()).split("<footer");
+  return { checkout: main.split("Start your plan").at(-1) ?? "", footer };
+}
+
+test("the checkout has no contact line or seller block, and the footer has the seller's name and address once", async () => {
   lead = business;
-  assert.match(await words(), /Defect Technologies, California/);
-  assert.doesNotMatch(await words(), /California general partnership/);
+  const { checkout, footer } = await checkoutAndFooter();
+  assert.doesNotMatch(checkout, /Have a question|Defect Technologies|PO Box/);
+  assert.match(footer, /Defect Technologies<\/span><span[^>]*>PO Box 18557, Los Angeles, CA 90018/);
+  assert.equal(footer.match(/Defect Technologies/g)?.length, 1);
+  assert.doesNotMatch(footer, /California general partnership/);
 });
 
-test("the seller's name and address show in the checkout section, with how to get them by email", async () => {
-  const checkout = (await words()).split("Start your plan").at(-1) ?? "";
-  assert.match(checkout, /Defect Technologies\s*PO Box 18557, Los Angeles, CA 90018\s*To get our name and address by email, write to hello@defect\.tech/);
+test("the seller's name and address are as large as the offer's text", async () => {
+  lead = business;
+  const offerSize = /<p class="[^"]*\btext-xl\b[^"]*">For \$/;
+  const sellerSize = /<p class="[^"]*\btext-xl\b[^"]*"><span[^>]*>Defect Technologies/;
+  const html = await render();
+  assert.match(html, offerSize);
+  assert.match(html, sellerSize);
+});
+
+test("the page doesn't offer our address by email", async () => {
+  lead = business;
+  assert.doesNotMatch(await words(), /name and address by email/);
+});
+
+test("the five pictures are decorative, and are finished in the page's HTML", async () => {
+  lead = business;
+  const html = (await render()).match(/aria-labelledby="plan"[\s\S]*?<\/section>/)?.[0] ?? "";
+  for (const kind of ["website", "hosting", "updates", "editor", "report"]) {
+    assert.match(html, new RegExp(`aria-hidden="true"[^>]*>(?:(?!</li>)[\\s\\S])*/paint/welcome/${kind}-ground\\.webp`), kind);
+  }
+  assert.doesNotMatch(html, /opacity:\s*0|opacity-0/);
 });

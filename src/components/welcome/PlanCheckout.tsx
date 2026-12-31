@@ -15,9 +15,9 @@ import { CHECKOUT_APPEARANCE, CHECKOUT_FONTS } from "./stripeAppearance";
 
 type Start = { state: "idle" } | { state: "starting" } | { state: "ready"; stripe: Stripe; clientSecret: string } | { state: "paid" } | { state: "failed" };
 
-/** What paying signs them up for, said where they pay: the price, that it renews, and how to stop it. */
+/** What paying signs them up for, said where they pay: the price, and that it renews until they cancel. */
 function RenewalTerms({ monthlyPrice }: { monthlyPrice: number }) {
-  return <p className="text-ink-soft text-sm text-pretty">Your plan renews every month at ${monthlyPrice} until you cancel. You can cancel online anytime from your portal.</p>;
+  return <p className="text-ink-soft text-sm text-pretty">Your plan renews every month at ${monthlyPrice} until you cancel.</p>;
 }
 
 async function openCheckout(code: string, publishableKey: string): Promise<Start> {
