@@ -1,8 +1,9 @@
 import { requireFounder } from "@/server/auth/session";
-import { ArrowSquareOut, EnvelopeSimple, UserSwitch, WarningCircle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowSquareOut, EnvelopeSimple, HandWaving, UserSwitch, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ConfirmForm } from "@/components/admin/ConfirmSubmit";
 import OpenEditorButton from "@/components/admin/OpenEditorButton";
 import PathBar from "@/components/admin/shell/PathBar";
 import SiteEditors from "@/components/admin/SiteEditors";
@@ -11,12 +12,13 @@ import { TextField } from "@/components/admin/fields";
 import { Card, KeyValue, Notice, SectionHeading, StatusMark, When } from "@/components/admin/ui";
 import { businessPath, pipelinePath } from "@/lib/adminPaths";
 import { LINK_MINUTES, editorReady, linksReady } from "@/server/editor/signInLinks";
+import { businessById } from "@/server/leads/businesses";
 import { launchedKit } from "@/server/runner/jobs";
 import { clientSite, type ClientSiteRow } from "@/server/sites/clientSites";
 import { editorsOf } from "@/server/sites/siteEditors";
-import { addEditorAction, changeOwnerAction, removeEditorAction, sendEditorLinkAction, sendLinkAction } from "../actions";
+import { addEditorAction, changeOwnerAction, removeEditorAction, resendWelcomeAction, sendEditorLinkAction, sendLinkAction } from "../actions";
 
-type Query = { added?: string; link?: string; to?: string; owner?: string; editor?: string; editors?: string };
+type Query = { added?: string; link?: string; to?: string; owner?: string; editor?: string; editors?: string; welcome?: string };
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Query> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -56,6 +58,15 @@ function editorNotices(result?: string): [boolean, "good" | "bad", string][] {
   return found ? [[true, ...found]] : [];
 }
 
+function welcomeNotices(ownerEmail: string, result?: string): [boolean, "good" | "bad", string][] {
+  return [
+    [result === "sent", "good", `Sent ${ownerEmail} the welcome email.`],
+    [result === "unconfirmed", "bad", "Gmail did not confirm. Check Sent in Gmail before sending the welcome email again."],
+    [result === "failed", "bad", "The welcome email was not sent. Check the inbox in Settings > Connections, then try again."],
+    [result === "not-client", "bad", "Only a client who has paid gets the welcome email."],
+  ];
+}
+
 function notices(site: ClientSiteRow, query: Query) {
   const host = new URL(site.url).host;
   const shown: [boolean, "good" | "bad" | "warn", string][] = [
@@ -67,6 +78,7 @@ function notices(site: ClientSiteRow, query: Query) {
     [query.editor === "not-ready", "bad", "Set EDITOR_MASTER_SECRET on this Vercel project to open the editor."],
     [query.owner === "invalid", "bad", "Check that email address and try again."],
     ...editorNotices(query.editors),
+    ...welcomeNotices(site.ownerEmail, query.welcome),
   ];
   return shown.filter(([visible]) => visible).map(([, tone, text]) => (
     <Notice key={text} tone={tone}>
@@ -82,6 +94,7 @@ export default async function SitePage({ params, searchParams }: Props) {
   const query = await searchParams;
   const ready = linksReady();
   const editors = await editorsOf(site.id);
+  const business = site.businessId ? await businessById(site.businessId) : null;
   const kit = await launchedKit(site.businessId);
 
   return (
@@ -99,12 +112,25 @@ export default async function SitePage({ params, searchParams }: Props) {
       <section className="flex flex-col gap-3">
         <SectionHeading>Owner</SectionHeading>
         {!ready && <StatusMark icon={WarningCircle} tone="warn" label="Sign-in links off" detail="Set SIGN_IN_EMAIL_API_KEY, SIGN_IN_EMAIL_FROM and EDITOR_MASTER_SECRET on this Vercel project." />}
-        <form action={sendLinkAction}>
-          <input type="hidden" name="slug" value={site.slug} />
-          <SubmitButton variant="soft" disabled={!ready} icon={<EnvelopeSimple size={18} aria-hidden="true" />}>
-            Email {site.ownerEmail} a sign-in link
-          </SubmitButton>
-        </form>
+        <div className="flex flex-wrap items-start gap-2">
+          <form action={sendLinkAction}>
+            <input type="hidden" name="slug" value={site.slug} />
+            <SubmitButton variant="soft" disabled={!ready} icon={<EnvelopeSimple size={18} aria-hidden="true" />}>
+              Email {site.ownerEmail} a sign-in link
+            </SubmitButton>
+          </form>
+          {business?.paidAt && (
+            <ConfirmForm
+              action={resendWelcomeAction}
+              fields={{ slug: site.slug }}
+              trigger="Send the welcome email again"
+              question={`Send the welcome email to ${site.ownerEmail}?`}
+              confirmLabel="Send"
+              triggerVariant="soft"
+              icon={<HandWaving size={18} aria-hidden="true" />}
+            />
+          )}
+        </div>
         <Card className="p-6">
           <form action={changeOwnerAction} className="flex flex-wrap items-end gap-4">
             <input type="hidden" name="slug" value={site.slug} />

@@ -60,7 +60,7 @@ export default function PlanCheckout({ code, publishableKey, suggestedEmail, ema
       {start.state === "ready" && (
         <CheckoutElementsProvider
           stripe={start.stripe}
-          options={{ clientSecret: start.clientSecret, defaultValues: { email: suggestedEmail }, elementsOptions: { appearance: CHECKOUT_APPEARANCE, fonts: CHECKOUT_FONTS, loader: "never" } }}
+          options={{ clientSecret: start.clientSecret, defaultValues: suggestedEmail ? { email: suggestedEmail } : undefined, elementsOptions: { appearance: CHECKOUT_APPEARANCE, fonts: CHECKOUT_FONTS, loader: "never" } }}
         >
           <CheckoutForm code={code} suggestedEmail={suggestedEmail} emailHint={emailHint} onAlreadyPaid={showSignedUp} />
         </CheckoutElementsProvider>
