@@ -42,7 +42,7 @@ function BusinessLink({ id }: { id: string | null }) {
   if (!id) return null;
   return (
     <AdminLink href={businessPath(id)} className="text-ink-soft hover:text-ink focus-visible:outline-ink inline-flex min-h-11 w-fit items-center gap-1.5 rounded-control text-sm font-medium focus-visible:outline-2">
-      Open the business in Pipeline
+      Open the business
       <ArrowRight size={14} weight="bold" aria-hidden="true" />
     </AdminLink>
   );

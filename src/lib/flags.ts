@@ -14,6 +14,9 @@ export const FIXER_LABEL: Record<Fixer, string> = { either: "Either of you", bre
 export const FLAG_TOPICS = ["launch", "build", "preview-review", "client-waiting", "stop-request", "domain", "site-change", "billing", "email-quality", "feature-request", "other"] as const;
 export type FlagTopic = (typeof FLAG_TOPICS)[number];
 
+/** The runner's answer that lets a first email go out with the preview it held. */
+export const READY_TO_SEND = "Ready to send";
+
 /** Someone waits for a founder to read their email. A bot's own reply settles only client-waiting. */
 export const FOUNDER_READS: readonly FlagTopic[] = ["client-waiting", "stop-request"];
 

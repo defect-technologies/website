@@ -4,6 +4,8 @@ import { MagnifyingGlass } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { SearchHit } from "@/server/search";
+import HolderMark from "./business/HolderMark";
+import StepMark from "./business/StepMark";
 
 const DEBOUNCE_MS = 150;
 
@@ -47,7 +49,7 @@ function searchWords({ status, hits }: Search): string {
   return status === "done" && !hits.length ? "No match" : "";
 }
 
-const PANEL = "bg-surface shadow-lifted absolute inset-x-0 top-full z-30 mt-1.5 rounded-xl p-1.5 lg:w-96";
+const PANEL = "bg-surface shadow-lifted absolute inset-x-0 top-full z-30 mt-1.5 rounded-xl p-1.5 lg:w-[28rem]";
 
 /** "/" or ⌘K jumps to the search box from anywhere in the admin, unless you're typing somewhere else. */
 function useShortcut(input: React.RefObject<HTMLInputElement | null>) {
@@ -64,6 +66,27 @@ function useShortcut(input: React.RefObject<HTMLInputElement | null>) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [input]);
+}
+
+/** One result: whose move it is as a mark, the name and why it is where it is, then its step and what it pays. */
+function Hit({ hit }: { hit: SearchHit }) {
+  return (
+    <>
+      <HolderMark mover={hit.mover} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate font-semibold">{hit.name}</span>
+        <span className={`truncate text-sm ${hit.mover === "stuck" ? "text-bad" : "text-ink-soft"}`}>{hit.words}</span>
+        {hit.matched && <span className="text-ink-faint truncate text-sm">{hit.matched}</span>}
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-0.5 text-sm">
+        <span className="flex items-center gap-2">
+          {hit.label}
+          {hit.step && <StepMark step={hit.step} />}
+        </span>
+        {hit.pays && <span className="font-semibold tabular-nums">{hit.pays}</span>}
+      </span>
+    </>
+  );
 }
 
 /** Finds a business, or open mail in Inbox, by name, website or email and opens it. */
@@ -128,7 +151,7 @@ export default function SearchBox({ autoFocus = false }: { autoFocus?: boolean }
         <kbd className="text-ink-faint bg-paper-shade rounded-control hidden px-1.5 text-xs lg:inline">/</kbd>
       </label>
       {open && (
-        <ul id={listId} role="listbox" aria-label="Results" className={`${PANEL} max-h-96 overflow-auto`}>
+        <ul id={listId} role="listbox" aria-label="Results" className={`${PANEL} max-h-[34rem] overflow-auto`}>
           {hits.map((hit, index) => (
             <li
               key={hit.id}
@@ -138,13 +161,9 @@ export default function SearchBox({ autoFocus = false }: { autoFocus?: boolean }
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => go(hit)}
               onMouseEnter={() => setActive(index)}
-              className={`flex cursor-pointer flex-col gap-0.5 rounded-control px-3 py-2 text-sm ${index === active ? "bg-paper-shade" : ""}`}
+              className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-3 py-2 ${index === active ? "bg-paper-shade" : ""}`}
             >
-              <span className="flex items-center justify-between gap-3">
-                <span className="truncate font-semibold">{hit.name}</span>
-                <span className="text-ink-soft shrink-0">{hit.label}</span>
-              </span>
-              <span className="text-ink-faint truncate">{hit.where}</span>
+              <Hit hit={hit} />
             </li>
           ))}
         </ul>

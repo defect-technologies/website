@@ -4,6 +4,7 @@ import { cache } from "react";
 import { boardStateOf, causeSpec, placeOf, STEP_CAUSES, STEPS, type Cause, type LadderFacts, type LadderSettings, type Place, type Step } from "@/lib/ladder";
 import type { Bot } from "@/lib/bots";
 import { needsFounder } from "@/lib/botWatch";
+import { isMoot } from "@/lib/standing";
 import type { FlagRow } from "./bots/flags";
 import { lastCheckIns } from "./bots/watch";
 import { db } from "./db/client";
@@ -22,6 +23,8 @@ export type PipelineJob = Pick<PreviewJob, "id" | "businessId" | "kind" | "statu
 export type PipelineRow = {
   business: Business;
   place: Place;
+  /** Where the business is without the question that a bot asks about it. */
+  beneath: Place;
   job: PipelineJob | null;
   /** The runner works on this business at this moment. */
   working: boolean;
@@ -165,7 +168,7 @@ function factsOf(business: Business, sources: Sources): LadderFacts {
     repaired: Boolean(built?.repaired),
     sendBlockers: sources.blockers.get(business.id)?.length ?? 0,
     lastMessage,
-    flagged: (sources.flags.get(business.id)?.length ?? 0) > 0,
+    flagged: (sources.flags.get(business.id) ?? []).some((flag) => !isMoot(flag, business)),
     requestOpen: lastMessage === "in",
     unanswered: needsFounder({ lastDirection: lastMessage, lastAt: thread?.lastAt ?? null, stage: business.stage, founderAnswers: business.founderAnswers }, sources.checkIns, new Date()),
   };
@@ -243,13 +246,16 @@ async function readPipeline() {
   const rows: PipelineRow[] = all.map((business) => {
     const job = sources.jobs.get(business.id) ?? null;
     const boards = sources.boards.get(business.id);
-    const place = placeOf(factsOf(business, sources), settings);
+    const facts = factsOf(business, sources);
+    const place = placeOf(facts, settings);
+    const beneath = placeOf({ ...facts, flagged: false }, settings);
     return {
       business,
       place,
+      beneath,
       job,
       working: Boolean(job && sources.working.has(job.id)),
-      boardId: place.cause === "design_choose" ? (boards?.waitingId ?? null) : null,
+      boardId: beneath.cause === "design_choose" ? (boards?.waitingId ?? null) : null,
       flags: sources.flags.get(business.id) ?? [],
       sendBlockers: sources.blockers.get(business.id) ?? [],
       since: SINCE[place.step](business, job, boards),

@@ -15,7 +15,7 @@ export const SETTINGS_HREF = "/admin/settings";
 
 /** Pages below a tab, by the start of their path. Everything else below /admin belongs to Today. */
 const REACHES: [TabId, string[]][] = [
-  ["pipeline", ["/admin/pipeline", "/admin/sites", "/admin/builds"]],
+  ["pipeline", ["/admin/pipeline", "/admin/business", "/admin/sites", "/admin/builds"]],
   ["inbox", ["/admin/inbox", "/admin/messages"]],
   ["settings", ["/admin/settings"]],
 ];
