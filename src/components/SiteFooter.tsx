@@ -20,10 +20,9 @@ function pageItem(page: { href: string; label: string }) {
   );
 }
 
-/** California (BPC 17538(d)) wants the seller's legal name and address on a page that sells, no smaller or harder to read than the offer. */
 function SellerAddress() {
   return (
-    <p className="text-ink-soft px-2 text-xl">
+    <p className="text-ink-soft px-2">
       <span className="block">{LEGAL_NAME}</span>
       <span className="block">{MAILING_ADDRESS}</span>
     </p>
