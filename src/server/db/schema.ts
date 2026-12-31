@@ -664,9 +664,10 @@ export const prospects = pgTable(
 
 /**
  * "lead_finder" for leads it found, "queued" for a business a founder or Claude queued by its website, and "request"
- * only for a business that asked us itself, through the form on defect.tech or by email to hello@.
+ * only for a business that asked us itself, through the form on defect.tech or by email to hello@. "test" is a made-up
+ * business (leads/testBusinesses.ts): it is set when the row is made and never changes, to it or from it.
  */
-export type LeadSource = "lead_finder" | "queued" | "request";
+export type LeadSource = "lead_finder" | "queued" | "request" | "test";
 
 /** A student designer who chooses designs and reviews builds in the founders' place. Emails are stored lowercased. */
 export const designers = pgTable(

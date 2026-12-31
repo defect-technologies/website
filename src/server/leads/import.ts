@@ -4,6 +4,7 @@ import { PRICE_ARMS } from "@/lib/stages";
 import { db } from "../db/client";
 import { businesses } from "../db/schema";
 import { websiteKey } from "@/lib/ownedDomain";
+import { isTest } from "@/lib/testBusiness";
 import { blockedContacts } from "./businesses";
 import { isBlocked } from "./contactKeys";
 import { parseCsv } from "./csv";
@@ -103,10 +104,14 @@ function toBusiness(row: Record<string, string>, existing: Existing): NewBusines
 
 async function loadExisting(): Promise<Existing> {
   const rows = await (await db())
-    .select({ placeId: businesses.placeId, website: businesses.website, slug: businesses.slug, niche: businesses.niche, arm: businesses.priceArm })
+    .select({ placeId: businesses.placeId, website: businesses.website, slug: businesses.slug, niche: businesses.niche, arm: businesses.priceArm, source: businesses.source })
     .from(businesses);
   const existing: Existing = { placeIds: new Set(), websites: new Set(), slugs: new Set(), armCounts: new Map() };
   for (const row of rows) {
+    if (isTest(row)) {
+      existing.slugs.add(row.slug);
+      continue;
+    }
     if (row.placeId) existing.placeIds.add(row.placeId);
     existing.websites.add(websiteKey(row.website));
     existing.slugs.add(row.slug);

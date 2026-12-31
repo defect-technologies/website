@@ -40,7 +40,12 @@ mock.module("node:dns/promises", { namedExports: { resolveMx: (domain: string) =
 
 /** What the preview's address answers to the check before each email: up unless a test says otherwise. */
 let previewStatus = 200;
-globalThis.fetch = (async () => new Response(null, { status: previewStatus, headers: previewStatus === 410 ? { "x-vercel-error": "DEPLOYMENT_DELETED" } : {} })) as typeof fetch;
+/** What else happens while an email is prepared, just before it is claimed. */
+let duringPreviewCheck = async () => {};
+globalThis.fetch = (async () => {
+  await duringPreviewCheck();
+  return new Response(null, { status: previewStatus, headers: previewStatus === 410 ? { "x-vercel-error": "DEPLOYMENT_DELETED" } : {} });
+}) as typeof fetch;
 
 const pglite = new PGlite();
 const database = drizzle(pglite, { schema });
@@ -80,6 +85,7 @@ beforeEach(async () => {
   coldInboxes = null;
   mxLookup = async () => [{ exchange: "mx.shop.example", priority: 10 }];
   previewStatus = 200;
+  duringPreviewCheck = async () => {};
   await database.delete(activity);
   await database.delete(schema.flags);
   await database.delete(messages);
@@ -161,6 +167,28 @@ describe("the inbox a cold email goes from", () => {
     const { failingChecks } = await import("./compose");
     const problems = failingChecks(studioThread, { ...DEFAULT_SETTINGS, mailingAddress: "1 Main St", senderName: "Boris" }, { blocked: new Set(), emailed: new Map(), mailboxes: coldInboxes }, { kind: "follow_up" });
     assert.ok(problems.some((problem) => /first email went from hello@defect\.tech/.test(problem)));
+  });
+});
+
+describe("a request accepted while an email to the old contact is on its way out", () => {
+  it("sends nothing to the old contact and keeps the address that asked", async () => {
+    const { acceptRequest } = await import("../inbound/requests");
+    const asker = { name: "Pat Lee", email: "pat@shop.example", businessName: "Sunrise Bakery", website: "", about: "A bakery" };
+    const [request] = await database.insert(schema.inboundRequests).values({ ...asker, source: "form", kind: "request" }).returning();
+    duringPreviewCheck = async () => {
+      duringPreviewCheck = async () => {};
+      await acceptRequest(request.id, asker, "boris@defect.tech");
+    };
+    let sends = 0;
+    deliverImpl = async () => {
+      sends += 1;
+      return delivered("never");
+    };
+    await database.update(businesses).set({ website: "https://shop.example" }).where(eq(businesses.id, businessId));
+    const result = await sendOutreach("first", businessId, founder);
+    const lead = await savedBusiness();
+    assert.deepEqual([result.ok, sends, lead.email, lead.source, lead.firstSentAt], [false, 0, "pat@shop.example", "request", null]);
+    await database.delete(schema.inboundRequests);
   });
 });
 

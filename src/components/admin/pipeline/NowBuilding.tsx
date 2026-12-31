@@ -48,9 +48,9 @@ async function Idle({ next, now }: { next: QueuedBuild | undefined; now: number 
 
 /** What the runner works on at this moment, above every step, or that it works on nothing and why. */
 export default async function NowBuilding() {
-  const [{ current, queue, now }, { rows }] = await Promise.all([runnerStatus(), pipeline()]);
+  const [{ current, queue, now }, { rows, tests }] = await Promise.all([runnerStatus(), pipeline()]);
   if (current.length === 0) return <Idle next={queue[0]} now={now} />;
-  const causes = new Map(rows.map((row) => [row.business.id, row.place.cause]));
+  const causes = new Map([...rows, ...tests].map((row) => [row.business.id, row.place.cause]));
   return (
     <section aria-label="Being built now" className="flex flex-col gap-3">
       {current.map((job) => (

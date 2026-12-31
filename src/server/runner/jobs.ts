@@ -125,17 +125,24 @@ export function approvedPreviewOf(job: PreviewJob | null): string {
   return (job?.result as { approvedPreview?: string } | null)?.approvedPreview ?? "";
 }
 
-/** A job still going comes first, then the one that ended last. A retry moved to the front of the queue is dated back, so creation dates don't say which job is newest. */
+/** A job still going comes first, then the one that ended last. A retry moved to the front of the queue is dated back, so creation dates don't say which job is newest. The id decides between jobs of the same moment, so every query picks the same one. */
 export const newestFirst = [
   sql`${previewJobs.status} in ('queued', 'claimed', 'running') desc`,
   sql`coalesce(${previewJobs.finishedAt}, ${previewJobs.createdAt}) desc`,
   desc(previewJobs.createdAt),
+  desc(previewJobs.id),
 ];
 
 export const AUTO_QUEUE_ACTOR = "auto-queue";
 
-/** Who picks a business without anyone asking: the runner's own queue, and the Outreach bot when founders let it. */
-const AUTOMATIC_PICKERS = [AUTO_QUEUE_ACTOR, "bot:outreach" satisfies `bot:${Bot}`];
+/** Who asks through POST /api/engine/queue when the call names nobody: Claude, working on a flag. */
+export const CLAUDE_ACTOR = "claude";
+
+/**
+ * Who queues a build that no founder asked for: the runner's own queue, the Outreach bot when founders let it, and
+ * Claude. Claude's note already makes the builder build, so its job needs no founder behind it.
+ */
+const AUTOMATIC_PICKERS = [AUTO_QUEUE_ACTOR, CLAUDE_ACTOR, "bot:outreach" satisfies `bot:${Bot}`];
 
 /**
  * Who each business's builds are for: the founder who asked last, or the automatic pick that came after. The jobs that

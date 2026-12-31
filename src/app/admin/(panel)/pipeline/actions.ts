@@ -5,10 +5,12 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
+import { businessPath } from "@/lib/adminPaths";
 import { businessById, updateBusiness } from "@/server/leads/businesses";
 import { addAddress } from "@/server/leads/addAddress";
 import { eraseBusiness } from "@/server/leads/erase";
 import { removePreview } from "@/server/leads/retention";
+import { createTestBusiness } from "@/server/leads/testBusinesses";
 import { syncMail } from "@/server/mail/sync";
 import { releaseUnsent, skipLead, unskipLead } from "@/server/outreach/send";
 import { followBusiness } from "@/server/moved";
@@ -20,6 +22,33 @@ const LaneStep = z.coerce.number().int().positive();
 
 async function businessIn(form: FormData) {
   return businessById(String(form.get("id") ?? ""));
+}
+
+export type NewTest = { errors: { name?: string; website?: string; note?: string }; failed?: string; values: { name: string; website: string; note: string } };
+
+const TestBusiness = z.object({
+  name: z.string().trim().min(1, "Give the test a name.").max(80, "Keep the name to 80 characters."),
+  website: z
+    .string()
+    .trim()
+    .transform((address) => (address && !/^https?:\/\//i.test(address) ? `https://${address}` : address))
+    .pipe(z.union([z.literal(""), z.url({ protocol: /^https?$/, hostname: z.regexes.domain })], "Write a website address, such as example.com.")),
+  note: z.string().trim().max(MAX_NOTE, `Keep the note to ${MAX_NOTE} characters.`),
+});
+
+/** Makes a test business, queues its build and opens its page. */
+export async function createTestBusinessAction(_previous: NewTest, form: FormData): Promise<NewTest> {
+  const founder = await requireFounder();
+  const typed = (name: string) => String(form.get(name) ?? "");
+  const values = { name: typed("name"), website: typed("website"), note: typed("note") };
+  const parsed = TestBusiness.safeParse(values);
+  if (!parsed.success) {
+    const { fieldErrors } = z.flattenError(parsed.error);
+    return { errors: { name: fieldErrors.name?.[0], website: fieldErrors.website?.[0], note: fieldErrors.note?.[0] }, values };
+  }
+  const business = await createTestBusiness(parsed.data, founder.email);
+  revalidatePath("/admin", "layout");
+  redirect(businessPath(business.id));
 }
 
 /** A founder passes on a business: it goes to Closed and nothing more is built or sent for it. */

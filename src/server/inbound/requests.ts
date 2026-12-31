@@ -1,14 +1,14 @@
 import "server-only";
 import { createHmac } from "node:crypto";
-import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, notInArray, type SQL } from "drizzle-orm";
 import { awaitsReplyAfterAnswer, INBOUND_PRICE_ARM, isAutomaticMail, type InboundKind, type InboundSource, type InboundStatus } from "@/lib/inbound";
 import { attachmentRecords } from "@/lib/attachments";
 import { replySubject } from "@/lib/emailLinks";
-import { isClient, unsentStage } from "@/lib/stages";
+import { isClient, unsentStage, type Stage } from "@/lib/stages";
 import { record } from "../activity";
 import type { Cap } from "../attempts";
 import { db } from "../db/client";
-import { businesses, flags, inboundRequests, type Business, type InboundRequest, type Mailbox } from "../db/schema";
+import { businesses, flags, inboundRequests, messages, type Business, type InboundRequest, type Mailbox } from "../db/schema";
 import { env } from "../env";
 import { emailFounders } from "../flags/notify";
 import { resolveFlag } from "../bots/flags";
@@ -22,6 +22,7 @@ import { domainOf } from "../mail/mime";
 import { deliver } from "../mail/outbox";
 import { STUDIO_INBOX, STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
 import { requestPreview } from "../runner/jobs";
+import { notTest } from "../leads/testMark";
 
 /** A refusal a founder or the form can show as is. */
 export class InboundError extends Error {}
@@ -135,7 +136,7 @@ export type LeadMatcher = (fields: Pick<InboundRequest, "email" | "website">) =>
 
 /** Finds the lead we already have for a business: the same email address, or a website or company email on the lead's own website domain. */
 export async function leadMatcher(): Promise<LeadMatcher> {
-  const rows = await (await db()).select().from(businesses);
+  const rows = await (await db()).select().from(businesses).where(notTest);
   const byDomain = leadsByDomain(rows);
   return (fields) => {
     const email = fields.email.toLowerCase();
@@ -182,23 +183,30 @@ async function createLead(fields: AcceptFields, request: InboundRequest): Promis
 }
 
 /**
- * The preview goes to the person who asked, so their address and name take the place of the contact we found ourselves,
- * and an email saved for that contact is dropped. The activity keeps the old address. A client keeps their own.
+ * A lead we found ourselves becomes a request when they ask before we've emailed them, so they get the request email,
+ * not the cold one. It goes to the person who asked: their address and name take the place of the contact we found, and
+ * an email saved for that contact is dropped. The activity keeps the old address. A client keeps their own contact.
+ * It is one update, and only of a lead still unsent, so an email being sent goes out before it or is stopped by it.
  */
-async function writeToAsker(lead: Business, { email, name }: AcceptFields, by: string) {
-  if (isClient(lead) || lead.email.toLowerCase() === email.toLowerCase()) return;
-  await updateBusiness(lead.id, { email, ownerFirstName: firstNameOf(name), emailDraft: null });
-  await record(by, "changed the email address to the one that asked", { businessId: lead.id, detail: lead.email ? `${lead.email} → ${email}` : email });
-}
-
-/** A lead we found ourselves becomes a request when they ask before we've emailed them, so they get the request email, not the cold one. */
 async function adoptLead(lead: Business, fields: AcceptFields, by: string): Promise<Business> {
   if (lead.firstSentAt) return lead;
   const brief = lead.website || fields.website ? lead.brief : fields.about;
-  await updateBusiness(lead.id, { source: "request", brief, ownerFirstName: lead.ownerFirstName || firstNameOf(fields.name), priceArm: lead.priceArm ?? INBOUND_PRICE_ARM });
-  await writeToAsker(lead, fields, by);
-  return (await businessById(lead.id)) ?? lead;
+  const keepsContact = isClient(lead) || lead.email.toLowerCase() === fields.email.toLowerCase();
+  const contact = keepsContact
+    ? { ownerFirstName: lead.ownerFirstName || firstNameOf(fields.name) }
+    : { email: fields.email, ownerFirstName: firstNameOf(fields.name), emailDraft: null };
+  const [adopted] = await (await db())
+    .update(businesses)
+    .set({ source: "request", brief, priceArm: lead.priceArm ?? INBOUND_PRICE_ARM, ...contact, updatedAt: new Date() })
+    .where(and(eq(businesses.id, lead.id), isNull(businesses.firstSentAt), notTest, isClient(lead) ? undefined : notAClient))
+    .returning();
+  if (adopted && !keepsContact) {
+    await record(by, "changed the email address to the one that asked", { businessId: lead.id, detail: lead.email ? `${lead.email} → ${fields.email}` : fields.email });
+  }
+  return adopted ?? (await businessById(lead.id)) ?? lead;
 }
+
+const notAClient = and(isNull(businesses.paidAt), notInArray(businesses.stage, ["paid", "live"]));
 
 async function openRequest(id: string): Promise<InboundRequest> {
   const request = await inboundById(id);
@@ -267,21 +275,58 @@ async function leadToAccept(fields: AcceptFields): Promise<Business | null> {
 }
 
 /**
- * A business that was set aside asks us now, so it leaves Closed. One we emailed before is in a conversation, and gets
- * no cold follow-up. A client who cancelled stays: only a new plan brings them back (clients/returningClient.ts).
+ * A business that was set aside asks us now, so it leaves Closed. One we emailed before, or are emailing now, is in a
+ * conversation, and gets no cold follow-up at the old address. A client who cancelled stays: only a new plan brings
+ * them back (clients/returningClient.ts).
  */
-async function reopen(lead: Business) {
-  const stage = lead.firstSentAt ? "replied" : unsentStage(lead);
+async function moveToAsked(lead: Business) {
+  const database = await db();
+  const move = (stage: Stage, only: SQL | undefined) =>
+    database
+      .update(businesses)
+      .set({ stage, updatedAt: new Date() })
+      .where(and(eq(businesses.id, lead.id), isNull(businesses.paidAt), only));
+  await move("replied", and(isNotNull(businesses.firstSentAt), inArray(businesses.stage, ["preview_built", "sent", "clicked", "lost"])));
+  await move(unsentStage(lead), and(isNull(businesses.firstSentAt), eq(businesses.stage, "lost")));
+}
+
+/**
+ * One we emailed before keeps its address, because that email went there. What they asked goes into its conversation
+ * instead, dated now, so it is the message that an answer goes to: the box to write in names the person who asked. A
+ * founder answers it, because the bot would write in the old contact's thread. It counts as unverified: a form checks no
+ * sender, and a request doesn't keep what Google said about an email.
+ */
+async function putInConversation(lead: Business, request: InboundRequest, fields: AcceptFields, by: string) {
+  const now = new Date();
   await (await db())
-    .update(businesses)
-    .set({ stage, updatedAt: new Date() })
-    .where(and(eq(businesses.id, lead.id), eq(businesses.stage, "lost"), isNull(businesses.paidAt)));
+    .insert(messages)
+    .values({
+      businessId: lead.id,
+      mailboxId: request.mailboxId,
+      direction: "in",
+      kind: "inbound",
+      gmailId: request.gmailId,
+      threadId: request.threadId,
+      headerMessageId: request.headerMessageId,
+      fromAddress: fields.email,
+      toAddress: STUDIO_INBOX,
+      subject: request.subject || FORM_SUBJECT,
+      body: request.body || fields.about || "Asked us for a website.",
+      senderCheck: "unverified",
+      attachments: request.attachments,
+      at: now,
+      readAt: now,
+    })
+    .onConflictDoNothing();
+  await updateBusiness(lead.id, { founderAnswers: true });
+  await record(by, "put their request in the conversation", { businessId: lead.id, detail: `Answers go to ${fields.email}` });
 }
 
 async function makeLeadWithPreview(request: InboundRequest, fields: AcceptFields, found: Business | null, by: string) {
   const lead = found ? await adoptLead(found, fields, by) : await createLead(fields, request);
   if (!lead.previewUrl) await requestPreview(lead, by);
-  await reopen(lead);
+  await moveToAsked(lead);
+  if (lead.firstSentAt && !isClient(lead)) await putInConversation(lead, request, fields, by);
   return lead;
 }
 

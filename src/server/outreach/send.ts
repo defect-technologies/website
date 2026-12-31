@@ -18,11 +18,13 @@ import { STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
 import { outreachSettings } from "../settings";
 import { unsentStage } from "@/lib/stages";
 import { sendRefusal } from "@/lib/previewLiveness";
-import { blockers, composeBody, composeSubject, type EmailKind, type RequestThread, type SendContext } from "./compose";
+import { isTest } from "@/lib/testBusiness";
+import { blockers, composeBody, composeSubject, firstKindFor, type EmailKind, type RequestThread, type SendContext } from "./compose";
 import { EMAILED_FOR_ANOTHER, emailedAddresses, emailedForAnother } from "./emailed";
 import { undeliverableReason } from "./mailCheck";
 import { PACIFIC_MIDNIGHT } from "./pacificDay";
 import { sentToday } from "./queue";
+import { TEST_MAIL_REFUSAL } from "../leads/testMark";
 
 export type SendResult = { ok: true; to: string } | { ok: false; error: string };
 
@@ -39,12 +41,16 @@ const isCold = (kind: EmailKind) => kind !== "requested";
 /** A follow-up is only for someone who was emailed and has not answered. */
 const unanswered = and(isNull(businesses.repliedAt), inArray(businesses.stage, ["sent", "clicked"]));
 
+/** The contact and source the lead had when its email was written. A request accepted since then changes both. */
+type WrittenFor = Pick<Business, "email" | "source">;
+const stillWrittenFor = ({ email, source }: WrittenFor) => and(eq(businesses.email, email), eq(businesses.source, source));
+
 type Claim = "claimed" | "taken" | "capped";
 
 /** Cold emails sent today, plus those claimed today whose message is not saved yet, so a send in flight counts. */
 const coldEmailsToday = sql`(
   (select count(*) from messages where direction = 'out' and kind in ('first', 'follow_up') and at >= ${PACIFIC_MIDNIGHT})
-  + (select count(*) from businesses b where b.source <> 'request' and (
+  + (select count(*) from businesses b where b.source not in ('request', 'test') and (
       (b.first_sent_at >= ${PACIFIC_MIDNIGHT} and not exists (select 1 from messages m where m.business_id = b.id and m.kind = 'first'))
       or (b.follow_up_sent_at >= ${PACIFIC_MIDNIGHT} and not exists (select 1 from messages m where m.business_id = b.id and m.kind = 'follow_up'))))
 )`;
@@ -53,9 +59,9 @@ const coldEmailsToday = sql`(
  * Marks the email as going out in one statement, so a double click or both founders at once can't send it twice.
  * A cold email is claimed under a lock that also counts the day's sends, so two founders can't both take the last one.
  */
-async function claim(kind: EmailKind, id: string, dailyLimit: number): Promise<Claim> {
+async function claim(kind: EmailKind, id: string, writtenFor: WrittenFor, dailyLimit: number): Promise<Claim> {
   const column = CLAIM_COLUMN[kind];
-  const open = and(eq(businesses.id, id), isNull(column), kind === "follow_up" ? unanswered : undefined);
+  const open = and(eq(businesses.id, id), isNull(column), stillWrittenFor(writtenFor), kind === "follow_up" ? unanswered : undefined);
   const claimOne = (database: Pick<Awaited<ReturnType<typeof db>>, "update">, withinLimit = sql`true`) =>
     database
       .update(businesses)
@@ -83,7 +89,7 @@ async function firstSubject(business: Business) {
   return first?.subject ?? "";
 }
 
-type Prepared = { business: Business; recipients: Recipients; subject: string; body: string; thread: RequestThread | null };
+type Prepared = { business: Business; writtenFor: WrittenFor; recipients: Recipients; subject: string; body: string; thread: RequestThread | null };
 
 /** Why one of the addresses a founder typed can't get this email: every To, CC and BCC is checked. */
 function refusedRecipient(kind: EmailKind, lead: Business, edits: EmailEdits | undefined, { blocked, emailed }: SendContext) {
@@ -95,6 +101,14 @@ function refusedRecipient(kind: EmailKind, lead: Business, edits: EmailEdits | u
 }
 
 const dailyLimitReached = (limit: number) => `You've sent today's ${limit}. Raise the limit in Settings > Automation, or send tomorrow.`;
+
+/** Why this kind of email can't go to the lead as it is now, or null. */
+function refusedKind(kind: EmailKind, lead: Business, sent: number, limit: number): string | null {
+  if (isTest(lead)) return TEST_MAIL_REFUSAL;
+  if (isCold(kind) && sent >= limit) return dailyLimitReached(limit);
+  if (kind === "follow_up" || kind === firstKindFor(lead)) return null;
+  return "Nothing was sent. They asked us for a website since this email was written. Open it again to see who it goes to now.";
+}
 
 /** Every email links to the preview, so it is asked whether it still answers just before one goes out. */
 async function previewRefusal(business: Business): Promise<string | null> {
@@ -113,7 +127,8 @@ async function unreachableReason(business: Business, recipients: Recipients, { m
 async function prepare(kind: EmailKind, id: string, problem?: string, edits?: EmailEdits): Promise<Prepared | string> {
   const [stored, settings, blocked, emailed, sent, mailboxes] = await Promise.all([businessById(id), outreachSettings(), blockedContacts(), emailedAddresses(), sentToday(), coldMailboxes()]);
   if (!stored) return "That business no longer exists.";
-  if (isCold(kind) && sent >= settings.dailyLimit) return dailyLimitReached(settings.dailyLimit);
+  const notNow = refusedKind(kind, stored, sent, settings.dailyLimit);
+  if (notNow) return notNow;
   const context = { blocked, emailed, mailboxes };
   const refused = refusedRecipient(kind, stored, edits, context);
   if (refused) return refused;
@@ -126,7 +141,7 @@ async function prepare(kind: EmailKind, id: string, problem?: string, edits?: Em
   const recipients = recipientsOf(business, edits);
   const unreachable = await unreachableReason(business, recipients, context);
   if (unreachable) return unreachable;
-  return { business, recipients, subject, body, thread };
+  return { business, writtenFor: stored, recipients, subject, body, thread };
 }
 
 /** A business that asked us hears from hello@defect.tech as the team, in the thread they asked in. */
@@ -161,6 +176,15 @@ function outgoing(kind: EmailKind, prepared: Prepared, from: Mailbox | null, sen
   };
 }
 
+/** Keeps an address the founder typed on the card, unless the lead's contact changed while the email went out. */
+async function keepTypedAddress({ business, writtenFor }: Prepared) {
+  if (business.email === writtenFor.email) return;
+  await (await db())
+    .update(businesses)
+    .set({ email: business.email, updatedAt: new Date() })
+    .where(and(eq(businesses.id, business.id), stillWrittenFor(writtenFor)));
+}
+
 async function remember(kind: EmailKind, prepared: Prepared, delivery: Awaited<ReturnType<typeof deliver>>, founder: Founder, problem?: string) {
   const { business } = prepared;
   const now = new Date();
@@ -180,7 +204,8 @@ async function remember(kind: EmailKind, prepared: Prepared, delivery: Awaited<R
   }).onConflictDoNothing();
   const firstFields = kind !== "follow_up" ? { threadId: delivery.threadId, firstMessageHeaderId: delivery.headerMessageId, mailboxId: delivery.mailbox?.id ?? null } : {};
   const problemField = problem ? { emailProblem: problem } : {};
-  await updateBusiness(business.id, { ...firstFields, ...problemField, email: business.email, emailDraft: null, lastContactAt: now });
+  await updateBusiness(business.id, { ...firstFields, ...problemField, emailDraft: null, lastContactAt: now });
+  await keepTypedAddress(prepared);
   await advanceStage(business.id, "sent");
   await record(founder.email, SENT_ACTION[kind], { businessId: business.id, detail: everyone(prepared.recipients).join(", ") });
 }
@@ -242,13 +267,19 @@ async function rememberAfterSend(kind: EmailKind, prepared: Prepared, delivery: 
   );
 }
 
+const NOT_CLAIMED: Record<EmailKind, string> = {
+  first: "Nothing was sent. This one already went out, or their contact just changed. Open it again to check.",
+  requested: "Nothing was sent. This one already went out, or their contact just changed. Open it again to check.",
+  follow_up: "Nothing was sent. They answered, it already went out, or their contact just changed.",
+};
+
 export async function sendOutreach(kind: EmailKind, id: string, founder: Founder, problem?: string, edits?: EmailEdits): Promise<SendResult> {
   const prepared = await prepare(kind, id, problem, edits);
   if (typeof prepared === "string") return { ok: false, error: prepared };
   const { senderName, dailyLimit } = await outreachSettings();
-  const claimed = await claim(kind, id, dailyLimit);
+  const claimed = await claim(kind, id, prepared.writtenFor, dailyLimit);
   if (claimed === "capped") return { ok: false, error: dailyLimitReached(dailyLimit) };
-  if (claimed === "taken") return { ok: false, error: kind === "follow_up" ? "They answered, or it already went out." : "This one already went out. The queue was out of date." };
+  if (claimed === "taken") return { ok: false, error: NOT_CLAIMED[kind] };
   const delivery = await deliverOrRelease(kind, prepared, senderName);
   if ("ok" in delivery) return delivery;
   await rememberAfterSend(kind, prepared, delivery, founder, problem);

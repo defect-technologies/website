@@ -1,7 +1,6 @@
 import type { Icon } from "@phosphor-icons/react";
 import { CheckCircle, Circle, MinusCircle, RadioButton } from "@phosphor-icons/react/dist/ssr";
 import { pathOf, type PathState, type PathStep } from "@/lib/businessPath";
-import type { Step } from "@/lib/ladder";
 import type { pathFacts } from "@/server/businessPath";
 
 type Look = { icon: Icon; weight: "fill" | "regular"; mark: string; label: string; said: string };
@@ -13,14 +12,14 @@ const LOOK: Record<PathState, Look> = {
   ahead: { icon: Circle, weight: "regular", mark: "text-ink/35", label: "text-ink-faint", said: "not yet" },
 };
 
-const LABEL: Record<Exclude<PathStep, "start">, string> = { design: "Design", build: "Build", check: "Check", paid: "Paid", live: "Live" };
+const LABEL: Record<Exclude<PathStep, "start" | "paid">, string> = { design: "Design", build: "Build", check: "Check", live: "Live" };
 
-type Props = { step: Step; facts: Awaited<ReturnType<typeof pathFacts>>; /** Who the step waits for, as the end of "Build ...". */ waits: string };
+type Props = { facts: Awaited<ReturnType<typeof pathFacts>>; /** Who the step waits for, as the end of "Build ...". */ waits: string };
 
 /** The whole way of a business from the first word to a live site, with the step it is on and who that step waits for. */
-export default function BusinessPath({ step, facts, waits }: Props) {
-  const nameOf = (name: PathStep) => (name === "start" ? facts.start : LABEL[name]);
-  const steps = pathOf(step, facts.done);
+export default function BusinessPath({ facts, waits }: Props) {
+  const names: Record<PathStep, string> = { ...LABEL, start: facts.start, paid: facts.setUp };
+  const steps = pathOf(facts.step, facts.done);
   const here = steps.find(({ state }) => state === "here");
   return (
     <section aria-label="Path" className="flex flex-col gap-2">
@@ -35,7 +34,7 @@ export default function BusinessPath({ step, facts, waits }: Props) {
                 {!last && <span className={`h-0.5 flex-1 rounded-full ${state === "done" ? "bg-ink" : "bg-ink/15"}`} />}
               </span>
               <span className={`pr-1 text-xs sm:text-sm ${label}`}>
-                {nameOf(name)}
+                {names[name]}
                 <span className="sr-only">, {said}</span>
               </span>
             </li>
@@ -44,7 +43,7 @@ export default function BusinessPath({ step, facts, waits }: Props) {
       </ol>
       {here && waits && (
         <p className="text-ink-soft text-sm">
-          <span className="text-ink font-semibold">{nameOf(here.step)}</span> {waits}
+          <span className="text-ink font-semibold">{names[here.step]}</span> {waits}
         </p>
       )}
     </section>

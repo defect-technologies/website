@@ -70,11 +70,13 @@ export const CAUSE = {
   emailed_waiting: { label: "Wait for their reply", holder: "them" },
   talking_ours: { label: "Wait for our answer", holder: "machine" },
   talking_theirs: { label: "Wait for their answer", holder: "them" },
+  setup_test: { label: "A test, ready to launch", holder: "you" },
   setup_launching: { label: "The site launches now", holder: "machine" },
   setup_working: { label: "The Onboarding bot sets them up", holder: "machine" },
   setup_cancelled: { label: "Cancelled their plan", holder: "nobody" },
   live_cancelled: { label: "Cancelled their plan", holder: "nobody" },
   live_request: { label: "A request is open", holder: "machine" },
+  live_test: { label: "A test site, live", holder: "nobody" },
   live_ok: { label: "No open request", holder: "nobody" },
   closed_passed: { label: "Skipped by the runner", holder: "nobody" },
   closed_by_you: { label: "Passed by a founder", holder: "nobody" },
@@ -96,8 +98,8 @@ export const STEP_CAUSES: Record<Step, Cause[]> = {
   send: ["asks_you", "send_blocked", "send_manual", "send_ready"],
   emailed: ["asks_you", "emailed_follow_up_due", "emailed_opened", "emailed_followed_up", "emailed_waiting"],
   talking: ["asks_you", "yours_to_answer", "talking_ours", "talking_theirs", "founder_handles"],
-  setting_up: ["asks_you", "setup_cancelled", "yours_to_answer", "setup_launching", "setup_working", "founder_handles"],
-  live: ["asks_you", "yours_to_answer", "live_cancelled", "live_request", "live_ok", "founder_handles"],
+  setting_up: ["asks_you", "setup_cancelled", "yours_to_answer", "setup_test", "setup_launching", "setup_working", "founder_handles"],
+  live: ["asks_you", "yours_to_answer", "live_cancelled", "live_request", "live_test", "live_ok", "founder_handles"],
   closed: ["closed_passed", "closed_by_you", "closed_cancelled", "closed_lost", "closed_opted_out"],
 };
 
@@ -160,6 +162,8 @@ export type LadderFacts = {
   founderAnswers: boolean;
   /** They wrote last and no bot is going to answer in time. */
   unanswered: boolean;
+  /** Set for a test business only: it goes from its check straight to its launch. */
+  test?: { launched: boolean };
 };
 
 export type LadderSettings = { designBoards: boolean; autoSend: boolean };
@@ -311,9 +315,17 @@ const BY_STAGE: Record<Stage, (facts: LadderFacts, settings: LadderSettings) => 
   opted_out: () => at("closed", "closed_opted_out"),
 };
 
+/** A test is never emailed and never pays, so once its site is checked it waits for a founder to launch it. */
+function testPlace(launched: boolean, facts: LadderFacts, settings: LadderSettings): Place {
+  if (siteLaunches(facts)) return at("setting_up", "setup_launching");
+  if (launched && facts.stage !== "lost" && !workPlace(facts, settings)) return at("live", "live_test");
+  const place = BY_STAGE[facts.stage](facts, settings);
+  return place.step === "send" ? at("setting_up", "setup_test") : place;
+}
+
 /** Where a business is, and why. A bot's open question about it comes before every other cause of its step. */
 export function placeOf(facts: LadderFacts, settings: LadderSettings): Place {
-  const place = BY_STAGE[facts.stage](facts, settings);
+  const place = facts.test ? testPlace(facts.test.launched, facts, settings) : BY_STAGE[facts.stage](facts, settings);
   return facts.flagged && place.step !== "closed" ? at(place.step, "asks_you") : place;
 }
 

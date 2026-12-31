@@ -1,4 +1,5 @@
 import "server-only";
+import { isTest } from "@/lib/testBusiness";
 import { createHash } from "node:crypto";
 import { and, eq, gte, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import { CHARGING_STATUSES, planHasEnded } from "@/lib/cancellation";
@@ -24,6 +25,7 @@ import {
 } from "../alerts/money";
 import { stagesBefore } from "@/lib/stages";
 import { getJson, integration, OUTSIDE_CALL_TIMEOUT_MS } from "./result";
+import { notTest } from "../leads/testMark";
 
 const API = "https://api.stripe.com/v1";
 const SYNC_KEY = "sync.stripe";
@@ -180,7 +182,7 @@ async function markPaid(session: CheckoutSession, business: Business) {
       ...(isSetAside(business) && { stage: "paid" as const }),
       updatedAt: new Date(),
     })
-    .where(and(eq(businesses.id, business.id), isNull(businesses.paidAt)))
+    .where(and(eq(businesses.id, business.id), isNull(businesses.paidAt), notTest))
     .returning({ id: businesses.id });
   if (claimed.length === 0) return;
   await record("stripe sync", "paid", { businessId: business.id, detail: planFor(session) });
@@ -304,7 +306,7 @@ export function syncPayments() {
     const startedAt = Math.floor(Date.now() / 1000);
     const data = await completedCheckoutsSince(since);
     let everyone: Promise<Business[]> | undefined;
-    const all = async () => (everyone ??= db().then((database) => database.select().from(businesses)));
+    const all = async () => (everyone ??= db().then((database) => database.select().from(businesses).where(notTest)));
     const outcomes: Recorded[] = [];
     for (const session of data) outcomes.push(await recordCheckout(session, all));
     const failedTimes = outcomes.flatMap((outcome) => (typeof outcome === "object" ? [outcome.failedAt] : []));
@@ -340,6 +342,7 @@ async function monthlyPriceFor(dollars: number): Promise<string> {
  * that makes it free skips the card. Returns the client secret the page loads the checkout with.
  */
 export async function startWelcomeCheckout(business: Business, returnUrl: string): Promise<string> {
+  if (isTest(business)) throw new Error("A test business never pays, so it has no checkout.");
   if (!env.stripeKey()) throw new Error("STRIPE_API_KEY isn't set.");
   const created = await stripePost<{ client_secret: string }>("/checkout/sessions", {
     ui_mode: "elements",

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { hasBearer } from "@/server/auth/bearer";
 import { env } from "@/server/env";
 import { queueSite } from "@/server/leads/queueSite";
-import { buildsToday, leadsWaitingToBuild } from "@/server/runner/jobs";
+import { buildsToday, CLAUDE_ACTOR, leadsWaitingToBuild } from "@/server/runner/jobs";
 import { runnerSettings } from "@/server/runner/settings";
 import { runnerStatus } from "@/server/runner/status";
 
@@ -14,7 +14,8 @@ const QueueBody = z.object({
   businessName: z.string().trim().max(120).optional(),
   /** A founder's note for the builder. Any note also means build even if the current site is already good. */
   note: z.string().trim().max(4000).optional(),
-  requestedBy: z.string().trim().min(1).max(80).default("claude"),
+  /** A founder's address makes the build that founder's request. Claude's own, the default, is nobody's and ends an earlier one (see buildsAskedBy). */
+  requestedBy: z.string().trim().min(1).max(80).default(CLAUDE_ACTOR),
 });
 
 /**

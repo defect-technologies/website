@@ -1,6 +1,7 @@
 import "server-only";
 import { and, count, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { DEFAULT_SPOT_CHECK_SETTINGS, type SpotCheckSettings } from "@/lib/spotChecks";
+import { isTest } from "@/lib/testBusiness";
 import { record } from "./activity";
 import { db } from "./db/client";
 import { businesses, designerClaims, settings, spotChecks, type Business, type SpotCheck } from "./db/schema";
@@ -26,6 +27,7 @@ export async function saveSpotCheckSettings(value: SpotCheckSettings, updatedBy:
  * the Spot checks page. A preview is picked at most once, however often it's reported.
  */
 export async function maybePickForSpotCheck(lead: Business, previewUrl: string, jobId: string | null, actor: string, random = Math.random) {
+  if (isTest(lead)) return false;
   const { share } = await spotCheckSettings();
   if (share <= 0 || random() >= share) return false;
   const [picked] = await (await db())

@@ -16,10 +16,22 @@ export const isTurnedAway = sql`(businesses.stage = 'opted_out' and businesses.p
 /** turnedAway, for a query over preview jobs. */
 export const jobOfTurnedAway = sql`exists (select 1 from businesses where businesses.id = preview_jobs.business_id and ${isTurnedAway})`;
 
+const cancelled = () => ({ status: "failed" as const, step: CANCELLED_STEP, finishedAt: new Date() });
+
+/** Cancels a build that a runner took but has not started, when its business opted out in between. Says whether it did. */
+export async function cancelUnstartedBuild(jobId: string): Promise<boolean> {
+  const rows = await (await db())
+    .update(previewJobs)
+    .set(cancelled())
+    .where(and(eq(previewJobs.id, jobId), eq(previewJobs.status, "claimed"), jobOfTurnedAway))
+    .returning({ id: previewJobs.id });
+  return rows.length > 0;
+}
+
 /** Cancels the queued builds of turned-away businesses: one business, or all of them. */
 export async function cancelQueuedBuilds(businessId?: string) {
   await (await db())
     .update(previewJobs)
-    .set({ status: "failed", step: CANCELLED_STEP, finishedAt: new Date() })
+    .set(cancelled())
     .where(and(eq(previewJobs.status, "queued"), jobOfTurnedAway, businessId ? eq(previewJobs.businessId, businessId) : undefined));
 }

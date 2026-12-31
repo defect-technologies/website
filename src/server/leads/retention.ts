@@ -14,10 +14,10 @@ import { cancelQueuedBuilds, isTurnedAway, turnedAway } from "./turnedAway";
 
 /**
  * A business that pays, paid once, or has a site of its own, such as a favour site added by hand. Neither the daily job
- * nor a founder's button removes anything of theirs.
+ * nor a founder's button removes anything of theirs. A test business is never a client, not even once it is launched.
  */
-const isClient = sql`(businesses.paid_at is not null or businesses.vercel_project_id <> '' or businesses.launched_at is not null
-  or businesses.stage in ('paid', 'live') or exists (select 1 from client_sites where client_sites.business_id = businesses.id))`;
+const isClient = sql`(businesses.source <> 'test' and (businesses.paid_at is not null or businesses.vercel_project_id <> '' or businesses.launched_at is not null
+  or businesses.stage in ('paid', 'live') or exists (select 1 from client_sites where client_sites.business_id = businesses.id)))`;
 
 export async function isClientLead(businessId: string): Promise<boolean> {
   const [row] = await (await db()).select({ id: businesses.id }).from(businesses).where(and(eq(businesses.id, businessId), isClient));
