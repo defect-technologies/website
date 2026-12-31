@@ -8,14 +8,13 @@ import { db } from "../db/client";
 import { businesses, type Business } from "../db/schema";
 import { launchBlocker, requestPreview } from "../runner/jobs";
 import { newLinkCode, uniqueSlug } from "./import";
+import { testBrief } from "./testBrief";
 
 export type TestBusinessInput = { name: string; website: string; note: string };
 
-const NO_WEBSITE_BRIEF = "A made-up business, for a test of how we build websites. Invent nothing that a visitor could take for a real person, address, phone number or review.";
-
 /**
- * Makes a test business and queues its build. This is the only place that writes the test mark, and nothing changes the
- * source of a business afterwards. It launches at a free address of ours, never at the domain of the website given here.
+ * Makes a test business and queues its build. This is the only place that writes the test mark. A real lead's source can
+ * change later (adoptLead makes an unsent one a request), but a test stays a test. It launches at a free address of ours, never at the domain of the website given here.
  */
 export async function createTestBusiness({ name, website, note }: TestBusinessInput, founder: string): Promise<Business> {
   const database = await db();
@@ -29,7 +28,7 @@ export async function createTestBusiness({ name, website, note }: TestBusinessIn
       businessName: testName(name),
       nameConfirmedBy: founder,
       website,
-      brief: website ? "" : note || NO_WEBSITE_BRIEF,
+      brief: website ? "" : testBrief(name, note),
       launchDomain: `${slug}.${STUDIO_DOMAIN}`,
       source: TEST_SOURCE,
       priceArm: PRICE_ARMS[0],

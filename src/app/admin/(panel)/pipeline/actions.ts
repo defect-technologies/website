@@ -10,6 +10,7 @@ import { businessById, updateBusiness } from "@/server/leads/businesses";
 import { addAddress } from "@/server/leads/addAddress";
 import { eraseBusiness } from "@/server/leads/erase";
 import { removePreview } from "@/server/leads/retention";
+import { takeDownTest } from "@/server/leads/takeDownTest";
 import { createTestBusiness } from "@/server/leads/testBusinesses";
 import { syncMail } from "@/server/mail/sync";
 import { releaseUnsent, skipLead, unskipLead } from "@/server/outreach/send";
@@ -166,6 +167,15 @@ export async function deletePreviewAction(businessId: string): Promise<{ error?:
   const business = await businessById(businessId);
   if (!business) return GONE;
   const removal = await removePreview(business, founder.email, "A founder pressed Delete preview.");
+  revalidatePath("/admin", "layout");
+  return removal.ok ? {} : { error: removal.error };
+}
+
+export async function takeDownTestAction(businessId: string): Promise<{ error?: string }> {
+  const founder = await requireFounder();
+  const business = await businessById(businessId);
+  if (!business) return GONE;
+  const removal = await takeDownTest(business, founder.email);
   revalidatePath("/admin", "layout");
   return removal.ok ? {} : { error: removal.error };
 }

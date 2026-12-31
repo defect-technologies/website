@@ -27,6 +27,7 @@ import QueueCard from "../QueueCard";
 import SubmitButton from "../SubmitButton";
 import { StatusMark, When } from "../ui";
 import AddEmail from "./AddEmail";
+import { TakeDownTestButton } from "./RemovalButtons";
 import SendNow from "./SendNow";
 import AdminLink from "@/components/admin/shell/AdminLink";
 import { Card } from "../ui";
@@ -462,7 +463,7 @@ function buildInWorkLaunch({ detail }: StepContext): CardParts {
 const LIVE_SAY: Partial<Record<Cause, string>> = { live_cancelled: "They cancelled their plan", live_request: "Their email waits for an answer", live_test: "This test site is live", live_ok: "Their site is live" };
 
 function liveWords({ row, botIsOff }: StepContext): string | undefined {
-  if (row.place.cause === "live_test") return `To take it down, delete the project site-${row.business.slug} in Vercel. Then you can delete the test under Details.`;
+  if (row.place.cause === "live_test") return "When you are done with it, take it down here. After that you can launch it again, or delete the test under Details.";
   if (row.place.cause !== "live_request") return undefined;
   return botIsOff ? "Answer them, and make the changes that they ask for." : "The Client care bot answers their emails and makes the changes that they ask for.";
 }
@@ -483,6 +484,7 @@ function liveCard(context: StepContext): CardParts {
             <span className="sr-only"> (opens in a new tab)</span>
           </a>
         )}
+        {row.place.cause === "live_test" && <TakeDownTestButton businessId={business.id} />}
       </>
     ),
     more: (

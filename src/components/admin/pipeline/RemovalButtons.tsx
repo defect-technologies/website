@@ -1,7 +1,7 @@
 "use client";
 
-import { Trash, UserMinus } from "@phosphor-icons/react";
-import { deletePreviewAction, eraseBusinessAction } from "@/app/admin/(panel)/pipeline/actions";
+import { CloudSlash, Trash, UserMinus } from "@phosphor-icons/react";
+import { deletePreviewAction, eraseBusinessAction, takeDownTestAction } from "@/app/admin/(panel)/pipeline/actions";
 import ConfirmButton from "../ConfirmButton";
 
 export function DeletePreviewButton({ businessId }: { businessId: string }) {
@@ -12,6 +12,19 @@ export function DeletePreviewButton({ businessId }: { businessId: string }) {
       warning="Their preview link will stop opening the website."
       confirmLabel="Delete preview"
       onConfirm={() => deletePreviewAction(businessId)}
+    />
+  );
+}
+
+export function TakeDownTestButton({ businessId }: { businessId: string }) {
+  return (
+    <ConfirmButton
+      label="Take down test site"
+      variant="soft"
+      icon={<CloudSlash size={16} aria-hidden="true" />}
+      warning="The live site stops opening and its project in Vercel is deleted."
+      confirmLabel="Take it down"
+      onConfirm={() => takeDownTestAction(businessId)}
     />
   );
 }

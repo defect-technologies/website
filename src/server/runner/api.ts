@@ -2,7 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { Bot } from "@/lib/bots";
-import { withoutTestLabel } from "@/lib/testBusiness";
+import { isTest, withoutTestLabel } from "@/lib/testBusiness";
 import { READY_TO_SEND } from "@/lib/flags";
 import { record } from "../activity";
 import { type BuiltPreview, changesBuiltPreview, founderNote, isRepair, joinNotes, LOG_TAIL_LIMIT, MAX_FAILED_BUILDS, type JobKind, type RunnerSettings, RETRY_NOTE, RUNNER_ACTOR, RUNNER_ASK_AGAIN_SECONDS, SKIPPED_STEP } from "@/lib/previewJobs";
@@ -260,9 +260,9 @@ async function claimPayload(job: PreviewJob, { runnerName, kit }: Asker) {
   const lead = await ensurePriceArm(await leadForJob(job));
   await record(ACTOR, CLAIMED[job.kind as JobKind], { businessId: lead.id, detail: `${runnerName}, attempt ${job.attempts}` });
   const { boards, repair } = await designAndRepairFor(job, lead, kit);
-  // A client who has paid already has their plan, so their previews carry no "Make it live" button.
+  // A client who has paid already has their plan and a test never pays, so their previews carry no "Make it live" button.
   const files = { brand: await brandFilesFor(lead.id), inspo: await inspoForRunner(lead.id) };
-  return jobPayload(job, lead, lead.paidAt ? "" : welcomeLink(lead), files, boards, repair, await askedByFounder(job));
+  return jobPayload(job, lead, lead.paidAt || isTest(lead) ? "" : welcomeLink(lead), files, boards, repair, await askedByFounder(job));
 }
 
 /** GET /api/runner/next: claims one queued build, or 204 with why there's nothing to do. */

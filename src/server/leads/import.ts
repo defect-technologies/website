@@ -21,7 +21,7 @@ export function newLinkCode(): string {
   return [...randomBytes(8)].map((byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join("");
 }
 
-function slugify(name: string) {
+export function slugify(name: string) {
   return (
     name
       .toLowerCase()

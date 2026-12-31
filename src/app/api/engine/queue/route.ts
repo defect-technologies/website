@@ -14,7 +14,7 @@ const QueueBody = z.object({
   businessName: z.string().trim().max(120).optional(),
   /** A founder's note for the builder. Any note also means build even if the current site is already good. */
   note: z.string().trim().max(4000).optional(),
-  /** A founder's address makes the build that founder's request. Claude's own, the default, is nobody's and ends an earlier one (see buildsAskedBy). */
+  /** A founder's address makes the build that founder's request. Claude's own, the default, is nobody's and ends an earlier one (see buildsAskedBy), unless that build is still queued. */
   requestedBy: z.string().trim().min(1).max(80).default(CLAUDE_ACTOR),
 });
 

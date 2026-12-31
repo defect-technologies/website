@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { CANCELLED_STEP } from "@/lib/previewJobs";
 import { db } from "../db/client";
 import { previewJobs, type Business } from "../db/schema";
@@ -30,8 +30,17 @@ export async function cancelUnstartedBuild(jobId: string): Promise<boolean> {
 
 /** Cancels the queued builds of turned-away businesses: one business, or all of them. */
 export async function cancelQueuedBuilds(businessId?: string) {
+  await cancelQueuedJobs(and(jobOfTurnedAway, businessId ? eq(previewJobs.businessId, businessId) : undefined));
+}
+
+/** A test that is closed counts as lost, not as opted out, so cancelQueuedBuilds passes it by. */
+export async function cancelQueuedBuildsOfTest(businessId: string) {
+  await cancelQueuedJobs(eq(previewJobs.businessId, businessId));
+}
+
+async function cancelQueuedJobs(whose: SQL | undefined) {
   await (await db())
     .update(previewJobs)
     .set(cancelled())
-    .where(and(eq(previewJobs.status, "queued"), jobOfTurnedAway, businessId ? eq(previewJobs.businessId, businessId) : undefined));
+    .where(and(eq(previewJobs.status, "queued"), whose));
 }

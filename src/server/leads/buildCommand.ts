@@ -1,5 +1,5 @@
 import "server-only";
-import { withoutTestLabel } from "@/lib/testBusiness";
+import { isTest, withoutTestLabel } from "@/lib/testBusiness";
 import type { Business } from "../db/schema";
 import { welcomeLink } from "../outreach/compose";
 
@@ -23,7 +23,7 @@ export function buildCommand(business: Business): string | null {
   const source = business.website ? shellQuote(business.website) : `--brief ${shellQuote(buildBrief(business))}`;
   return [
     `PRICE=${price}`,
-    `CHECKOUT_URL=${shellQuote(welcomeLink(business))}`,
+    ...(isTest(business) ? [] : [`CHECKOUT_URL=${shellQuote(welcomeLink(business))}`]),
     "preview/build_preview.sh",
     source,
     business.slug,
