@@ -1,9 +1,11 @@
 import { previewWithoutBanner } from "@/lib/previewAddress";
 
+type SitePreviewFrameProps = { previewUrl: string; businessName: string; domain: string; className?: string };
+
 /** The owner's actual new site, live and scrollable, in a browser window addressed to their own domain. */
-export default function SitePreviewFrame({ previewUrl, businessName, domain }: { previewUrl: string; businessName: string; domain: string }) {
+export default function SitePreviewFrame({ previewUrl, businessName, domain, className = "" }: SitePreviewFrameProps) {
   return (
-    <figure className="min-w-0">
+    <figure className={`min-w-0 ${className}`}>
       <div className="bg-surface shadow-lifted overflow-hidden rounded-2xl">
         <div className="bg-paper-shade flex h-9 items-center gap-3 px-3">
           <span className="flex gap-1.5" aria-hidden="true">
@@ -14,7 +16,7 @@ export default function SitePreviewFrame({ previewUrl, businessName, domain }: {
           <span className="bg-surface text-ink-soft min-w-0 flex-1 truncate rounded-full px-3 py-0.5 text-center text-sm">{domain}</span>
         </div>
         {/* Phones see the site at their own width; larger screens see the desktop layout at half size. */}
-        <div className="relative h-[34rem] overflow-hidden sm:aspect-[16/10] sm:h-auto">
+        <div data-site-page className="relative h-[34rem] overflow-hidden sm:aspect-[16/10] sm:h-auto">
           <iframe
             src={previewWithoutBanner(previewUrl)}
             title={`${businessName}'s new website`}

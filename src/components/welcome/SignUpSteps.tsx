@@ -1,6 +1,11 @@
 import type { Step } from "@/content/welcome";
 import KnifeStroke from "../admin/KnifeStroke";
 
+function StepBody({ step }: { step: Step }) {
+  if ("finish" in step) return <p className="font-display text-vermilion text-7xl leading-none font-black lg:text-[5rem] xl:text-[5.5rem]">{step.finish}</p>;
+  return <p className="text-ink-soft max-w-[46ch] text-lg text-pretty wrap-break-word">{step.detail}</p>;
+}
+
 /** What happens after checkout, in order. Once they've paid, the knife stroke marks the step they're on. */
 export default function SignUpSteps({ steps, current }: { steps: Step[]; current?: number }) {
   return (
@@ -15,7 +20,7 @@ export default function SignUpSteps({ steps, current }: { steps: Step[]; current
             </span>
             <div className="flex min-w-0 flex-col gap-2">
               <h3 className="heading-card text-ink">{step.title}</h3>
-              <p className="text-ink-soft max-w-[46ch] text-lg text-pretty wrap-break-word">{step.detail}</p>
+              <StepBody step={step} />
             </div>
           </li>
         );

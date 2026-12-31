@@ -95,6 +95,8 @@ export class KnifePass {
     private readonly mode: PassMode,
     painting: CanvasImageSource | null = null,
     angle = sidewaysAngle(),
+    /** How much faster than usual the knife moves. */
+    private readonly pace = 1,
   ) {
     this.context = canvas.getContext("2d");
     this.mask = blankLike(canvas);
@@ -111,13 +113,17 @@ export class KnifePass {
   }
 
   get finished(): boolean {
-    return performance.now() - this.started >= PASS_DURATION_MS;
+    return this.elapsed >= PASS_DURATION_MS;
+  }
+
+  private get elapsed(): number {
+    return (performance.now() - this.started) * this.pace;
   }
 
   frame(): void {
     const mask = this.mask.getContext("2d");
     if (!this.context || !mask) return;
-    const elapsed = performance.now() - this.started;
+    const { elapsed } = this;
     mask.clearRect(0, 0, this.mask.width, this.mask.height);
     for (const band of this.bands) this.traceBand(mask, band, elapsed);
     this.composite(this.context);

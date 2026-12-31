@@ -12,7 +12,8 @@ const { default: PlanCheckout } = await import("./PlanCheckout");
 test("the checkout waits for the owner to ask to pay", () => {
   const html = renderToString(createElement(PlanCheckout, { code: "abcd", publishableKey: "pk_test_stand_in", suggestedEmail: "", monthlyPrice: 59 }));
   assert.match(html, /Continue to payment/);
-  assert.match(html, /renews every month/);
+  assert.match(html, /Your plan renews every month at [^.]*59[^.]* until you cancel\.<\/p>/);
+  assert.doesNotMatch(html, /cancel online/);
   assert.doesNotMatch(html, /Loading the payment form/);
 });
 

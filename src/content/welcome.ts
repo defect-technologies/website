@@ -4,7 +4,8 @@
  * docs in defect-tech/02-system.
  */
 
-export type Step = { title: string; detail: string };
+/** A step is explained by its detail, or ends the list with a few big words. */
+export type Step = { title: string } & ({ detail: string } | { finish: string });
 
 /** Where the website goes live: the owner's own domain, or a free defect.tech address when they have none they control. */
 export type LaunchAddress = { domain: string | null; freeAddress: string };
@@ -14,12 +15,16 @@ function goingLive({ domain, freeAddress }: LaunchAddress): string {
   return `Your website will be online at ${freeAddress}. You can connect your own domain later from your portal.`;
 }
 
-/** In the order onboarding runs. The website editor opens at launch, so changes before then come to us by email. */
-export function afterSignUp(address: LaunchAddress): Step[] {
-  return [
-    { title: "Ask for changes", detail: "Email us any small changes you’d like, such as wording or photos. We’ll make them before your website goes live." },
-    { title: "Your website goes live", detail: goingLive(address) },
-  ];
+/** The website editor opens at launch, so changes before then come to us by email. */
+const ASK_FOR_CHANGES: Step = { title: "Ask for changes", detail: "Email us any small changes you’d like, such as wording or photos, and we will make the changes." };
+const GOES_LIVE = "Your website goes live";
+
+/** For someone deciding whether to sign up. Where the website goes live can wait until they have. */
+export const STEPS_BEFORE_PAYING: Step[] = [ASK_FOR_CHANGES, { title: GOES_LIVE, finish: "You’re done." }];
+
+/** For someone who has just paid and may have a domain to connect. */
+export function stepsAfterPaying(address: LaunchAddress): Step[] {
+  return [ASK_FOR_CHANGES, { title: GOES_LIVE, detail: goingLive(address) }];
 }
 
 export const whatYouGetHeading = (monthlyPrice: number) => `What you get for $${monthlyPrice} a month`;
@@ -36,10 +41,6 @@ export const INCLUDED: Included[] = [
 ];
 
 export const CANCEL_ANYTIME = "There’s no setup fee, and you can cancel anytime from your portal. We’ll keep your website up for at least 30 days after you cancel so you have time to move.";
-
-export const CONTACT_LINE = "Have a question? We’re here to help. Email us at hello@defect.tech.";
-
-export const SELLER_BY_EMAIL = "To get our name and address by email, write to hello@defect.tech.";
 
 /** Terms §4.7: the first payment of a first subscription is refunded on request within seven days. A returning client has no guarantee. */
 export const GUARANTEE = {
