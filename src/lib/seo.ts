@@ -11,6 +11,7 @@ export const SITE_URL = "https://defect.tech";
 
 export const SITE_NAME = "defect.tech";
 export const LEGAL_NAME = "Defect Technologies";
+export const MAILING_ADDRESS = "PO Box 18557, Los Angeles, CA 90018";
 export const EMAIL = "hello@defect.tech";
 export const DESCRIPTION = "We design beautiful, interactive websites for small businesses and keep them current for $79 a month.";
 
