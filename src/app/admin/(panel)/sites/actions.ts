@@ -13,7 +13,7 @@ import { businessById, updateBusiness } from "@/server/leads/businesses";
 import { importLeads } from "@/server/leads/import";
 import { ensurePriceArm } from "@/server/leads/priceArm";
 import { goLive } from "@/server/runner/goLive";
-import { builtPreview, isActive, jobById, launchBlocker, requestPreview, runNext, updateJob } from "@/server/runner/jobs";
+import { builtPreview, isActive, jobById, launchBlocker, removeQueuedLaunch, requestPreview, runNext, updateJob } from "@/server/runner/jobs";
 import { closeFlagsOn } from "@/server/bots/flags";
 
 export type FormResult = { ok: boolean; message: string };
@@ -183,6 +183,16 @@ export async function runNextAction(form: FormData) {
   if (!id.success) return;
   const job = await jobById(id.data);
   if (job && (await runNext(job.id))) await record(founder.email, "moved a build to the front of the queue", { businessId: job.businessId });
+  revalidatePath("/admin", "layout");
+}
+
+/** A founder takes a launch back out of the queue, so the client can ask for it again. */
+export async function removeQueuedLaunchAction(form: FormData) {
+  const founder = await requireFounder();
+  const id = z.uuid().safeParse(form.get("id"));
+  if (!id.success) return;
+  const job = await removeQueuedLaunch(id.data);
+  if (job) await record(founder.email, "took a launch out of the queue", { businessId: job.businessId, detail: `Requested by ${job.requestedBy}` });
   revalidatePath("/admin", "layout");
 }
 

@@ -365,6 +365,19 @@ export async function runNext(id: string): Promise<boolean> {
   return moved.length > 0;
 }
 
+/**
+ * Takes a launch out of the queue before a runner has it. The job is deleted, not failed: the client's portal reads a
+ * failed launch as something that went wrong, and offers "make it live" again only when no launch is left. Null when it
+ * isn't a launch or a runner has it already.
+ */
+export async function removeQueuedLaunch(id: string): Promise<PreviewJob | null> {
+  const [job] = await (await db())
+    .delete(previewJobs)
+    .where(and(eq(previewJobs.id, id), eq(previewJobs.kind, "launch"), eq(previewJobs.status, "queued"), eq(previewJobs.attempts, 0)))
+    .returning();
+  return job ?? null;
+}
+
 export async function updateJob(id: string, fields: Partial<PreviewJob>) {
   const [job] = await (await db()).update(previewJobs).set(fields).where(eq(previewJobs.id, id)).returning();
   return job;

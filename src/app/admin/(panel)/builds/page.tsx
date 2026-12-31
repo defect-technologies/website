@@ -1,8 +1,9 @@
 import { requireFounder } from "@/server/auth/session";
-import { ArrowCounterClockwise, ArrowLineUp, Moon, WarningCircle, XCircle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowCounterClockwise, ArrowLineUp, Moon, WarningCircle, X, XCircle } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import BuildHistory, { SiteLink } from "@/components/admin/BuildHistory";
 import BuildProgress, { clockTime, minutesText } from "@/components/admin/BuildProgress";
+import ConfirmRowButton from "@/components/admin/ConfirmRowButton";
 import LiveRefresh from "@/components/admin/overview/LiveRefresh";
 import { pageFrom } from "@/components/admin/Pager";
 import PathBar from "@/components/admin/shell/PathBar";
@@ -15,7 +16,7 @@ import { hiddenOutcomes } from "@/lib/previewJobs";
 import { runnerDay } from "@/server/overview";
 import { buildHistory } from "@/server/runner/history";
 import { runnerStatus, type CurrentBuild, type JobRow, type QueuedBuild } from "@/server/runner/status";
-import { runNextAction, settleAbandonedJobAction } from "../sites/actions";
+import { removeQueuedLaunchAction, runNextAction, settleAbandonedJobAction } from "../sites/actions";
 
 export const metadata: Metadata = { title: "Builds" };
 
@@ -56,7 +57,7 @@ function Queue({ jobs, now }: { jobs: QueuedBuild[]; now: number }) {
       <Card>
         <ol className="divide-ink/8 divide-y">
           {jobs.map((job, index) => (
-            <li key={job.id} className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 px-5 py-3 sm:grid-cols-[2rem_minmax(0,1fr)_auto_auto]">
+            <li key={job.id} className="relative grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 px-5 py-3 sm:grid-cols-[2rem_minmax(0,1fr)_auto_auto]">
               <span className="text-ink-faint tabular-nums">{index + 1}</span>
               <span className="min-w-0">
                 <SiteLink job={job} />
@@ -65,12 +66,31 @@ function Queue({ jobs, now }: { jobs: QueuedBuild[]; now: number }) {
                 </span>
               </span>
               <span className="text-ink-soft col-start-2 row-start-2 text-sm tabular-nums sm:col-start-3 sm:row-start-1">{job.after ? `starts after ${job.after}` : `starts ~${clockTime(job.startsAt, now)}`}</span>
-              <span className="col-start-3 row-span-2 row-start-1 size-10 sm:col-start-4 sm:row-span-1">{index > 0 && <RunNext job={job} />}</span>
+              <span className="col-start-3 row-span-2 row-start-1 flex min-h-10 min-w-10 sm:col-start-4 sm:row-span-1">
+                {index > 0 && <RunNext job={job} />}
+                {canRemove(job) && <RemoveLaunch job={job} />}
+              </span>
             </li>
           ))}
         </ol>
       </Card>
     </Section>
+  );
+}
+
+/** The same launches removeQueuedLaunch takes out. */
+const canRemove = (job: QueuedBuild) => job.kind === "launch" && job.attempts === 0;
+
+/** Asks once, then takes the launch out of the queue. The client can ask for it again in their portal. */
+function RemoveLaunch({ job }: { job: QueuedBuild }) {
+  return (
+    <ConfirmRowButton
+      action={removeQueuedLaunchAction}
+      id={job.id}
+      label={`Remove ${job.businessName}'s launch from the queue`}
+      confirmLabel="Remove launch"
+      icon={<X size={18} weight="bold" aria-hidden="true" />}
+    />
   );
 }
 

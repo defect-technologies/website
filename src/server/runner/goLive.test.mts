@@ -22,7 +22,7 @@ const { eq } = await import("drizzle-orm");
 const { businesses, previewJobs } = await import("../db/schema");
 const { claimNext, reportDone } = await import("./api");
 const { goLive } = await import("./goLive");
-const { requestPreview } = await import("./jobs");
+const { removeQueuedLaunch, requestPreview } = await import("./jobs");
 const { goingLiveFor } = await import("../portal/goingLive");
 const { portalSitesFor, openPortal } = await import("../sites/clientSites");
 
@@ -150,4 +150,20 @@ test("the owner can't approve while an older version is got ready, and sees noth
   assert.deepEqual([(await checklist()).makingChanges, (await checklist()).steps.changes], [false, "current"]);
   await database.update(businesses).set({ previewUrl: "https://newer-abc.preview.defect.tech" }).where(eq(businesses.id, client.id));
   assert.equal((await checklist()).makingChanges, true);
+});
+
+test("a launch taken out of the queue leaves no launch, so the client can ask for it again", async () => {
+  const client = await paidLead();
+  const { job } = await requestPreview(client, "owner@ready.example", "", "launch");
+  assert.equal((await removeQueuedLaunch(job.id))?.id, job.id);
+  assert.deepEqual(await jobsOf(client.id), []);
+  assert.equal((await goLive(client, "owner@ready.example")).created, true);
+});
+
+test("only a launch that no runner has can be taken out of the queue", async () => {
+  const build = await requestPreview(await lead({}), "founder@defect.tech");
+  assert.equal(await removeQueuedLaunch(build.job.id), null);
+  const { job } = await requestPreview(await paidLead(), "owner@ready.example", "", "launch");
+  await askToLaunch();
+  assert.equal(await removeQueuedLaunch(job.id), null);
 });
