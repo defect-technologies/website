@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 import { acceptTermsAction, recordEarlierPaymentAction } from "@/app/welcome/[code]/actions";
 import { Button } from "../Button";
 import { TextField } from "../admin/fields";
-import { Card, Notice } from "../admin/ui";
+import { Notice } from "../admin/ui";
 import PromoCode from "./PromoCode";
 
 export function CheckoutFailed() {
@@ -24,7 +24,7 @@ export function CheckoutFailed() {
 /** The form's own outline while Stripe answers, so the page doesn't jump when the fields arrive. */
 export function CheckoutLoading() {
   return (
-    <Card className="flex min-h-[34rem] flex-col gap-6 p-6 sm:p-8" aria-busy="true">
+    <div className="flex min-h-[34rem] flex-col gap-6" aria-busy="true">
       <span className="sr-only">Loading the payment form</span>
       {[0, 1, 2].map((row) => (
         <div key={row} className="flex flex-col gap-2" aria-hidden="true">
@@ -32,7 +32,7 @@ export function CheckoutLoading() {
           <span className="bg-paper-shade h-11 rounded-control" />
         </div>
       ))}
-    </Card>
+    </div>
   );
 }
 
@@ -90,35 +90,33 @@ function PaymentForm({ checkout, code, suggestedEmail, emailHint = "You'll sign 
   };
 
   return (
-    <Card className="p-6 sm:p-8">
-      <form onSubmit={submit} className="flex flex-col gap-6">
-        <TextField
-          label="Email for your account"
-          name="accountEmail"
-          type="email"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          onBlur={(event) => shareEmail(checkout, event.currentTarget)}
-          hint={emailHint}
-        />
-        {needsCard && <PaymentElement options={PAYMENT_FIELDS} />}
-        <PromoCode checkout={checkout} />
-        <label className="flex items-start gap-3 text-base">
-          <input type="checkbox" name="terms" required className="accent-ink mt-0.5 size-5 shrink-0" />
-          <span>
-            I agree to the{" "}
-            <a href="/terms" target="_blank" rel="noopener" className="decoration-ink/30 hover:decoration-ink underline underline-offset-4">
-              Terms of Service
-            </a>
-            .
-          </span>
-        </label>
-        {problem && <Notice tone="bad">{problem}</Notice>}
-        <PayButton paying={paying} amount={needsCard ? dueToday.amount : null} />
-      </form>
-    </Card>
+    <form onSubmit={submit} className="flex flex-col gap-6">
+      <TextField
+        label="Email for your account"
+        name="accountEmail"
+        type="email"
+        autoComplete="email"
+        required
+        value={email}
+        onChange={(event) => setEmail(event.target.value)}
+        onBlur={(event) => shareEmail(checkout, event.currentTarget)}
+        hint={emailHint}
+      />
+      {needsCard && <PaymentElement options={PAYMENT_FIELDS} />}
+      <PromoCode checkout={checkout} />
+      <label className="flex items-start gap-3 text-base">
+        <input type="checkbox" name="terms" required className="accent-ink mt-0.5 size-5 shrink-0" />
+        <span>
+          I agree to the{" "}
+          <a href="/terms" target="_blank" rel="noopener" className="decoration-ink/30 hover:decoration-ink underline underline-offset-4">
+            Terms of Service
+          </a>
+          .
+        </span>
+      </label>
+      {problem && <Notice tone="bad">{problem}</Notice>}
+      <PayButton paying={paying} amount={needsCard ? dueToday.amount : null} />
+    </form>
   );
 }
 

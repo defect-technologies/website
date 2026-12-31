@@ -11,6 +11,7 @@ const render = () => renderToString(createElement(SellerDetails));
 test("the seller's name and the refund rule show, and the address only when it is set", () => {
   delete process.env.BUSINESS_STREET_ADDRESS;
   assert.match(render(), /a California general partnership/);
+  assert.match(render(), /first payment back within 7 days/);
   assert.match(render(), /aren’t refunded/);
   assert.doesNotMatch(render(), /Example Street/);
 
