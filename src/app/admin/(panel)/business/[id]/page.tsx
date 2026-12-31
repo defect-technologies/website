@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import BusinessPortrait from "@/components/admin/business/BusinessPortrait";
 import LiveRefresh from "@/components/admin/overview/LiveRefresh";
 import PathBar from "@/components/admin/shell/PathBar";
-import PhoneTools from "@/components/admin/shell/PhoneTools";
 import { pipelinePath } from "@/lib/adminPaths";
 import { requireFounder } from "@/server/auth/session";
 import { pipelineRow } from "@/server/pipeline";
@@ -25,10 +24,7 @@ export default async function BusinessPage({ params }: Props) {
   return (
     <>
       <LiveRefresh renderedAt={readStarted()} silent />
-      <div className="flex items-start justify-between gap-2 lg:hidden">
-        <PathBar crumbs={[{ label: "Pipeline", href: pipelinePath() }]} />
-        <PhoneTools settings={false} />
-      </div>
+      <PathBar crumbs={[{ label: "Pipeline", href: pipelinePath() }]} />
       <BusinessPortrait row={row} />
     </>
   );

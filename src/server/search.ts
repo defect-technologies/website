@@ -23,6 +23,13 @@ const searchedBusiness = ({ business }: PipelineRow) => [business.businessName, 
 
 const searchedRequest = (request: InboundRequest) => [request.name, request.businessName, request.email, request.website, request.subject];
 
+/** What to look for: an address pasted from a browser is found by its domain, however we wrote it down. */
+function queryOf(text: string): string {
+  const typed = text.trim().slice(0, 300).toLowerCase();
+  const site = /^(?:https?:\/\/|www\.)(?:www\.)?([^/?#\s]+)/.exec(typed);
+  return site ? site[1] : typed;
+}
+
 /** The first searched value with the text in it, or nothing when the name itself has it. */
 function matchedBy(query: string, name: string, values: string[]): string {
   if (name.toLowerCase().includes(query)) return "";
@@ -67,7 +74,7 @@ function requestHit(request: InboundRequest, query: string): SearchHit {
  * mail in Inbox from someone whose name, email, website or subject does.
  */
 export async function searchSites(text: string): Promise<SearchHit[]> {
-  const query = text.trim().slice(0, 100).toLowerCase();
+  const query = queryOf(text);
   if (query.length < 2) return [];
   const matches = contains(query);
   const [{ rows }, open] = await Promise.all([pipeline(), openFromPeople(["request", "founder", "unsorted", "bot"])]);

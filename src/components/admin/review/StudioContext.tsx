@@ -15,7 +15,7 @@ export type StudioActions = {
 };
 
 /** Where the studio's links go: `review` is the page a preview opens on with ?id=, `done` where a verdict lands. `from` stays on the way to the next preview. */
-export type StudioPaths = { close: string; closeLabel: string; review: string; done: string; from?: string };
+export type StudioPaths = { close: string; closeLabel: string; review: string; done: string; from?: string; /** Founders can search every business; a designer sees only their own. */ canSearch?: boolean };
 
 type Studio = { actions: StudioActions; paths: StudioPaths };
 

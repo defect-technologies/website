@@ -1,5 +1,6 @@
 import { CaretLeft, CaretRight } from "@phosphor-icons/react/dist/ssr";
 import { Fragment } from "react";
+import SearchButton from "./SearchButton";
 import AdminLink, { LinkArrow } from "./AdminLink";
 import { buttonClasses } from "@/components/Button";
 
@@ -65,6 +66,7 @@ export default function PathBar({ crumbs, pager, noun = "business", always = fal
         ))}
       </ol>
       {pager && pager.of > 1 && <Pager pager={pager} noun={noun} />}
+      <SearchButton className="lg:hidden" />
     </nav>
   );
 }

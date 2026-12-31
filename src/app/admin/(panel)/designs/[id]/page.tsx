@@ -30,5 +30,5 @@ export default async function DesignPage({ params, searchParams }: { params: Pro
   // A business is asked about its newest designs: an older set that still waits opens the newest one.
   const newest = waiting.find((other) => other.businessId === board.businessId);
   if (!board.chosenAt && newest && newest.id !== board.id) redirect(`/admin/designs/${newest.id}`);
-  return <DesignScreen board={board} actions={FOUNDER_BOARD_ACTIONS} close={{ href: TURN_PATH, label: "Close" }} pager={pagerFor(waiting, board)} missed={Boolean((await searchParams).missed)} />;
+  return <DesignScreen board={board} actions={FOUNDER_BOARD_ACTIONS} close={{ href: TURN_PATH, label: "Close" }} canSearch pager={pagerFor(waiting, board)} missed={Boolean((await searchParams).missed)} />;
 }

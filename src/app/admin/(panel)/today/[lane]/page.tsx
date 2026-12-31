@@ -8,6 +8,7 @@ import FlagCard from "@/components/admin/FlagCard";
 import BusinessPanel from "@/components/admin/pipeline/BusinessPanel";
 import QueueCard from "@/components/admin/QueueCard";
 import SettleCard from "@/components/admin/SettleCard";
+import SearchButton from "@/components/admin/shell/SearchButton";
 import { Pager, type PagerLinks } from "@/components/admin/shell/PathBar";
 import SpotCheckCard from "@/components/admin/SpotCheckCard";
 import SubmitButton from "@/components/admin/SubmitButton";
@@ -108,6 +109,7 @@ function Top({ title, pager }: { title: string; pager: PagerLinks | null }) {
       </AdminLink>
       <p className="text-ink-soft min-w-0 flex-1 truncate text-sm font-medium">{title}</p>
       {pager && pager.of > 1 && <Pager pager={pager} noun="item" />}
+      <SearchButton className="lg:hidden" />
     </header>
   );
 }

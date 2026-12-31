@@ -13,6 +13,7 @@ import { Pager, type PagerLinks } from "../shell/PathBar";
 import type { BoardActions } from "./boardActions";
 import { BoardPicture, DRAWN_AT, Letter, OptionFacts, Reach } from "./parts";
 import WidePicture from "./WidePicture";
+import SearchButton from "../shell/SearchButton";
 
 const NEW = "new";
 type Slide = BoardLetter | typeof NEW;
@@ -29,6 +30,8 @@ type Props = {
   revision: Revision | null;
   actions: BoardActions;
   close: { href: string; label: string };
+  /** Founders can search every business; a designer sees only their own. */
+  canSearch?: boolean;
   inspo?: ReactNode;
   /** Where these designs are among all that wait, with the way to the ones beside them. Left out for a designer, who has one list for everything. */
   pager?: PagerLinks | null;
@@ -151,18 +154,19 @@ function decisionFor(slide: Slide, options: BoardOption[], hasNote: boolean) {
 }
 
 /** Closes the chooser, names the business and switches between the options and the last screen. */
-function TopBar({ businessName, claimedBy, slides, slide, onShow, close, pager }: { businessName: string; claimedBy?: string; slides: Segment<Slide>[]; slide: Slide; onShow: (next: Slide) => void; close: Props["close"]; pager: PagerLinks | null }) {
+function TopBar({ businessName, claimedBy, slides, slide, onShow, close, canSearch, pager }: { businessName: string; canSearch: boolean; claimedBy?: string; slides: Segment<Slide>[]; slide: Slide; onShow: (next: Slide) => void; close: Props["close"]; pager: PagerLinks | null }) {
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-30 flex flex-wrap items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-      <div className="bg-paper/95 text-ink shadow-lifted pointer-events-auto flex min-h-11 min-w-0 items-center rounded-control pr-4 backdrop-blur">
+      <div className="bg-paper/95 text-ink shadow-lifted pointer-events-auto flex min-h-11 min-w-0 items-center rounded-control backdrop-blur">
         <Link href={close.href} className="focus-visible:outline-ink grid size-11 shrink-0 place-items-center rounded-control focus-visible:outline-2">
           <X size={18} aria-hidden="true" />
           <span className="sr-only">{close.label}</span>
         </Link>
-        <span className="flex min-w-0 flex-col">
+        <span className="flex min-w-0 flex-col pr-4">
           <h1 className="truncate text-sm font-semibold">{businessName}</h1>
           {claimedBy && <span className="text-ink-soft truncate text-xs">{claimedBy}&rsquo;s to choose</span>}
         </span>
+        {canSearch && <SearchButton variant="plain" size="icon-lg" className="shrink-0" />}
       </div>
       <div className="shadow-lifted pointer-events-auto shrink-0 rounded-control">
         <Segmented label="Design in view" options={slides} value={slide} onChange={onShow} />
@@ -207,7 +211,7 @@ function dockProblem(failed: boolean, microphone: string | null | undefined) {
  * shows it, then its idea, colours, type and the wide pictures. The dock's button asks to confirm the option in view,
  * with what the founder said or typed, and only the confirm builds it. The last screen asks for three new designs.
  */
-export default function PhoneChooser({ boardId, businessName, website, options, revision, actions, close, inspo, pager, claimedBy }: Props) {
+export default function PhoneChooser({ boardId, businessName, website, options, revision, actions, close, canSearch = false, inspo, pager, claimedBy }: Props) {
   const paging = pager && pager.of > 1 ? pager : null;
   const clearance = paging ? BELOW_TOP_BAR_AND_PAGER : BELOW_TOP_BAR;
   const slides = slidesOf(options);
@@ -248,7 +252,7 @@ export default function PhoneChooser({ boardId, businessName, website, options, 
   const revise = decision.revisable ? { label: `Revise ${decision.letter}`, icon: <PencilSimpleLine size={18} aria-hidden="true" />, onPress: () => decide(true) } : undefined;
   return (
     <div className="bg-paper fixed inset-0 z-20 flex flex-col lg:hidden">
-      <TopBar businessName={businessName} claimedBy={claimedBy} slides={slides} slide={slide} onShow={show} close={close} pager={paging} />
+      <TopBar businessName={businessName} claimedBy={claimedBy} slides={slides} slide={slide} onShow={show} close={close} canSearch={canSearch} pager={paging} />
       <div ref={track} onScroll={onScroll} className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
         {options.map((option) => (
           <OptionSlide key={option.letter} option={option} website={website} revision={revision} clearance={clearance} />

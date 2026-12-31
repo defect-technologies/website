@@ -16,7 +16,7 @@ import MissedNotice from "./MissedNotice";
 import PhoneChooser from "./PhoneChooser";
 
 /** `pager` places these designs among all that wait for a founder, with the way to the ones before and after. */
-type Props = { board: BoardWithLead; actions: BoardActions; close: { href: string; label: string }; pager?: PagerLinks | null; missed?: boolean };
+type Props = { board: BoardWithLead; actions: BoardActions; close: { href: string; label: string }; canSearch?: boolean; pager?: PagerLinks | null; missed?: boolean };
 
 type HeaderProps = Pick<Props, "close" | "pager"> & { title: string; website: string; claimedBy?: string };
 
@@ -59,7 +59,7 @@ async function claimantOf(board: BoardWithLead): Promise<string | undefined> {
  * Three designs for one lead, before its site is built: compare them, choose one and say what should change. Once
  * decided, what was decided. `missed` is a founder's decision that came after someone else's.
  */
-export default async function DesignScreen({ board, actions, close, pager = null, missed = false }: Props) {
+export default async function DesignScreen({ board, actions, close, canSearch, pager = null, missed = false }: Props) {
   const [lead, claimedBy] = await Promise.all([businessById(board.businessId), claimantOf(board)]);
   const website = lead?.website ?? "";
   const header = <ScreenHeader title={board.businessName} website={website} claimedBy={claimedBy} close={close} pager={pager} />;
@@ -78,6 +78,7 @@ export default async function DesignScreen({ board, actions, close, pager = null
         revision={revision ? { letter: revision.option.letter, name: revision.option.name, feedback: revision.feedback } : null}
         actions={actions}
         close={close}
+        canSearch={canSearch}
         inspo={inspo("h3")}
         pager={pager}
         claimedBy={claimedBy}

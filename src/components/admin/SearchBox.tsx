@@ -90,7 +90,7 @@ function Hit({ hit }: { hit: SearchHit }) {
 }
 
 /** Finds a business, or open mail in Inbox, by name, website or email and opens it. */
-export default function SearchBox({ autoFocus = false }: { autoFocus?: boolean }) {
+export default function SearchBox({ autoFocus = false, onLeave }: { autoFocus?: boolean; /** The box was opened for one search: a result was chosen, or Escape pressed with nothing typed. */ onLeave?: () => void }) {
   const router = useRouter();
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -107,6 +107,7 @@ export default function SearchBox({ autoFocus = false }: { autoFocus?: boolean }
     setQuery("");
     input.current?.blur();
     router.push(hit.href);
+    onLeave?.();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -114,7 +115,7 @@ export default function SearchBox({ autoFocus = false }: { autoFocus?: boolean }
       ArrowDown: () => setActive((index) => Math.min(index + 1, hits.length - 1)),
       ArrowUp: () => setActive((index) => Math.max(index - 1, 0)),
       Enter: () => go(hits[active]),
-      Escape: () => setQuery(""),
+      Escape: () => (query ? setQuery("") : onLeave?.()),
     };
     const move = moves[event.key];
     if (!move) return;
@@ -136,7 +137,7 @@ export default function SearchBox({ autoFocus = false }: { autoFocus?: boolean }
           aria-controls={listId}
           aria-activedescendant={open ? `${listId}-${active}` : undefined}
           aria-autocomplete="list"
-          placeholder="Search"
+          placeholder={onLeave ? "Name, website or email" : "Search"}
           autoComplete="off"
           spellCheck={false}
           value={query}
