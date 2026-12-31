@@ -20,7 +20,7 @@ const JUNK_LOCAL = new Set([
   "you", "your", "yourname", "name", "email", "user", "username", "test", "example", "john.doe", "johndoe", "someone",
   "firstname", "mymail", "sample", "filler", "demo", "janedoe", "jane.doe", "noreply", "no-reply", "donotreply",
   "do-not-reply", "mailer-daemon", "postmaster", "abuse", "webmaster", "privacy", "privacypolicy", "dmca", "ccpadr",
-  "cpo", "directoryupdate", "legal", "compliance", "security", "unsubscribe", "accessibility", "ada", "bounce", "mailer",
+  "cpo", "directoryupdate", "legal", "unsubscribe", "accessibility", "ada", "bounce", "mailer",
 ]);
 const JUNK_DOMAIN = new Set([
   "example.com", "example.org", "example.net", "yourcompany.com", "mysite.com", "mystore.com", "yourdomain.com",
@@ -29,7 +29,8 @@ const JUNK_DOMAIN = new Set([
   "asmobisoft.com", "group.calendar.google.com", "wixpress.com", "sentry.io",
 ]);
 const JUNK_EXACT = new Set(["impallari@gmail.com", "hello@rfuenzalida.com"]);
-const GLUED_LOCAL = /^(?:mailt(?:o)?(?=[a-z])|\d{3}[-.\s]\d{4}[a-z]|[0-9a-f]{20,}$)|(?:www\.|\.(?:com|net|org)[a-z])/i;
+const GLUED_LOCAL = /^(?:mailt(?:o)?(?=[a-z])|\d{3}[-.\s]\d{4}[a-z]|\d{5}[a-z]|[0-9a-f]{20,}$)|(?:www\.|\.(?:com(?!pany\b)|net|org)[a-z])/i;
+const GLUED_PREFIX = /^(?:\d[\d-]*|mailt(?:o)?|n|.*(?:www\.|\.(?:com(?!pany\b)|net|org)))$/i;
 
 /** Whether an address is malformed, a placeholder, a font/platform vendor, or glued text — never a real business inbox. */
 export function isBrokenOrJunkEmail(email: string): boolean {
@@ -48,7 +49,7 @@ function isGluedPrefixOf(leadEmail: string, seen: string[]): boolean {
   return seen.some((candidate) => {
     if (!candidate.includes("@") || candidate === lowered) return false;
     const [cleanLocal, cleanDomain] = candidate.split("@");
-    return cleanDomain === domain && cleanLocal.length >= 4 && local.endsWith(cleanLocal);
+    return cleanDomain === domain && cleanLocal.length >= 4 && local.endsWith(cleanLocal) && GLUED_PREFIX.test(local.slice(0, -cleanLocal.length));
   });
 }
 
