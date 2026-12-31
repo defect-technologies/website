@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { businessPath } from "@/lib/adminPaths";
 import { MOVED_COOKIE, MOVED_PATH } from "@/lib/moved";
 import { buttonClasses } from "../../Button";
+import { MOVED_LAYER } from "../layers";
 import { Card } from "../ui";
 
 function forget() {
@@ -27,7 +28,7 @@ export default function MovedCard({ id, mark, children }: { id: string; mark: st
     setDismissed(mark);
   };
   return (
-    <Card as="section" aria-label="The business you just moved" className="flex items-start gap-3 p-4 sm:p-5">
+    <Card as="section" aria-label="The business you just moved" className={`flex items-start gap-3 p-4 sm:p-5 ${MOVED_LAYER}`}>
       <div role="status" className="min-w-0 flex-1">
         {children}
       </div>

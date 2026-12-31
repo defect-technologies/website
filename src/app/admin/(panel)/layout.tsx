@@ -23,7 +23,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
         <Sidebar counts={counts} />
       </aside>
       {/* The bottom space belongs to the content: on a phone it clears the tab bar, on a laptop it would end the sticky sidebar's track early. */}
-      <main className="flex max-w-5xl min-w-0 flex-col gap-6 pb-28 has-data-wide:max-w-none lg:pb-16">
+      <main className="group/main flex max-w-5xl min-w-0 flex-col gap-6 pb-28 has-data-wide:max-w-none lg:pb-16">
         <MovedNotice />
         {children}
       </main>

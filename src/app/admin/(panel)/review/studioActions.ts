@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
+import { followBusiness } from "@/server/moved";
 import type { ReviewAsk } from "@/lib/reviewAsks";
 import type { SplitNote } from "@/server/review/noteWriter";
 import { addTasteLessons, restoreTasteLesson, retireTasteLesson, updateTasteLesson } from "@/server/review/taste";
@@ -11,11 +12,16 @@ import { answerProposal, approveReview, asksFor, businessFrom, type ProposalAnsw
 
 export type { ReviewResult };
 
+async function showWhereItWent(businessId: string) {
+  await followBusiness(businessId);
+  revalidatePath("/admin", "layout");
+}
+
 /** Sends the notes to the builder as one rebuild. The review keeps them with the founder who wrote them. */
 export async function sendReviewAction(input: ReviewInput): Promise<ReviewResult> {
   const founder = await requireFounder();
   const result = await sendReview(founder.email, input);
-  if (result.ok) revalidatePath("/admin", "layout");
+  if (result.ok) await showWhereItWent(input.businessId);
   return result;
 }
 
@@ -23,7 +29,7 @@ export async function sendReviewAction(input: ReviewInput): Promise<ReviewResult
 export async function approveReviewAction(input: ReviewInput): Promise<ReviewResult> {
   const founder = await requireFounder();
   const result = await approveReview(founder.email, input);
-  if (result.ok) revalidatePath("/admin", "layout");
+  if (result.ok) await showWhereItWent(input.businessId);
   return result;
 }
 

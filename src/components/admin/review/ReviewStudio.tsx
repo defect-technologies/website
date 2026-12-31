@@ -301,7 +301,7 @@ function Studio({ item, ...queue }: Props) {
   const phone = usePhoneReview({ draft: target, setDraft, dictation, add, device, path: bridge.path, confirming, setConfirming, submit, ask: { open: Boolean(openQuestion), answered: flow.noted } });
 
   return (
-    <div className={`bg-paper fixed inset-0 ${STUDIO_LAYER} flex flex-col gap-3 lg:p-4`}>
+    <div data-fills-screen className={`bg-paper fixed inset-0 ${STUDIO_LAYER} flex flex-col gap-3 lg:p-4`}>
       <StudioBar item={item} {...queue} />
       <PhoneTopBar item={item} position={queue.position} total={queue.total} nextId={queue.nextId} notes={count} notesOpen={notesOpen} onNotes={() => setNotesOpen((open) => !open)} />
       <PhoneDesignBar design={item.design} view={designView.view} onView={designView.setView} src={designView.picture?.src ?? null} />

@@ -251,7 +251,7 @@ export default function PhoneChooser({ boardId, businessName, website, options, 
   const decision = decisionFor(slide, options, Boolean(note.trim()));
   const revise = decision.revisable ? { label: `Revise ${decision.letter}`, icon: <PencilSimpleLine size={18} aria-hidden="true" />, onPress: () => decide(true) } : undefined;
   return (
-    <div className="bg-paper fixed inset-0 z-20 flex flex-col lg:hidden">
+    <div data-fills-phone className="bg-paper fixed inset-0 z-20 flex flex-col lg:hidden">
       <TopBar businessName={businessName} claimedBy={claimedBy} slides={slides} slide={slide} onShow={show} close={close} canSearch={canSearch} pager={paging} />
       <div ref={track} onScroll={onScroll} className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
         {options.map((option) => (
