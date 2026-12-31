@@ -46,7 +46,7 @@ same day hour hours open now
 `.split(/\s+/).filter(Boolean));
 /** Page titles and the words for a site itself. site_name.py's list, plus the site words a lead was emailed under. */
 const GENERIC_PARTS = new Set([
-  "home", "welcome", "homepage", "home page", "official site", "official website", "index", "about", "about us",
+  "home", "main", "welcome", "homepage", "home page", "official site", "official website", "index", "about", "about us",
   "contact", "contact us", "menu", "menus", "order online", "order now", "shop", "shop now", "blog", "services",
   "book now", "book online", "gallery", "locations", "our story", "faq",
   "book appointments", "book appointment", "book an appointment", "appointments", "schedule now",

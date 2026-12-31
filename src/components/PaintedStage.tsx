@@ -84,6 +84,9 @@ const WORDMARK_SIZES = "[--wordmark-size:clamp(4rem,min(21vw,(100svh-18rem)/4.2)
 /** The stage's two layers lie over each other while it is pinned, and follow each other down the page when it is still. */
 const LAYER = "pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center still:static";
 
+/** While pinned, the first screen centres between the nav bar and the scroll cue, which a low window hides. */
+const CLEAR_OF_EDGES = "pt-16 pb-20 still:py-0 [@media(max-height:40rem)]:pb-0";
+
 function ScrollCue({ visible }: { visible: boolean }) {
   return (
     <div
@@ -119,7 +122,7 @@ export default function PaintedStage() {
     <div ref={container} className="h-[240vh] still:h-auto">
       <div className="sticky top-0 h-svh overflow-hidden still:static still:flex still:h-auto still:flex-col still:items-center still:gap-[14vh] still:overflow-visible still:overflow-x-clip still:pt-24 still:pb-[16vh]">
         <KnifeCanvas className="still:hidden absolute inset-0 size-full" />
-        <div className={`${LAYER} ${WORDMARK_SIZES} pt-16 still:pt-0`}>
+        <div className={`${LAYER} ${WORDMARK_SIZES} ${CLEAR_OF_EDGES}`}>
           <WordmarkFlourish shown={wordmarkShown}>
             <PaintedHeadline as="h1" headline={WORDMARK} shown={wordmarkShown} style={WORDMARK_SIZE} />
           </WordmarkFlourish>

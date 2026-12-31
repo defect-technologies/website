@@ -1,30 +1,43 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNotNull, max, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, max, ne, sql, type SQL } from "drizzle-orm";
 import { cache } from "react";
-import { DEFAULT_BUILD_MINUTES, etaFor, median, queueStarts, splitActive, type Eta } from "@/lib/buildStatus";
-import { FINISHED_JOB_STATUSES } from "@/lib/previewJobs";
+import { DEFAULT_BUILD_MINUTES, DEFAULT_DESIGN_MINUTES, etaFor, median, queueStarts, SHORTEST_WHOLE_BUILD_MINUTES, splitActive, type Eta, type QueueStart, type UsualMinutes } from "@/lib/buildStatus";
+import { BOARDS_STEP, changesBuiltPreview, FINISHED_JOB_STATUSES } from "@/lib/previewJobs";
 import { db } from "../db/client";
 import { businesses, previewJobs, type PreviewJob } from "../db/schema";
+import { takesChoice } from "../boards/store";
 import { jobWaitsForAddress } from "../leads/reachable";
-import { queueOrder } from "./jobs";
+import { queueOrder, redrawWaits } from "./jobs";
+import { runnerSettingsOnce } from "../requestCache";
 
 export type JobRow = PreviewJob & { businessName: string };
-export type CurrentBuild = JobRow & { eta: Eta };
-export type QueuedBuild = JobRow & { startsAt: Date };
+/** A job the runner has or will have, and whether it stops at three designs instead of building the site. */
+type UnfinishedJob = JobRow & { drawing: boolean };
+export type CurrentBuild = UnfinishedJob & { eta: Eta };
+export type QueuedBuild = UnfinishedJob & QueueStart;
 
 const withName = { job: previewJobs, businessName: businesses.businessName };
 const flatten = (rows: { job: PreviewJob; businessName: string }[]): JobRow[] => rows.map(({ job, businessName }) => ({ ...job, businessName }));
 
+type JobFacts = { job: PreviewJob; previewUrl: string; hasChoice: boolean; redraws: boolean };
+
+/** Whether the job stops at three designs, decided the way a claim decides it (designAndRepairFor in api.ts). */
+function drawsDesigns({ job, previewUrl, hasChoice, redraws }: JobFacts, designBoards: boolean): boolean {
+  if (job.kind !== "preview" || hasChoice) return false;
+  return redraws || (designBoards && !changesBuiltPreview(job.note, previewUrl));
+}
+
 /** Unfinished jobs, without those that wait for an address: no runner takes them, so they have no place in the queue. */
-async function queuedOrActiveJobs(statuses: readonly PreviewJob["status"][]): Promise<JobRow[]> {
+async function unfinishedJobs(): Promise<UnfinishedJob[]> {
+  const { designBoards } = await runnerSettingsOnce();
   const rows = await (await db())
-    .select(withName)
+    .select({ ...withName, previewUrl: businesses.previewUrl, hasChoice: takesChoice, redraws: sql<boolean>`${redrawWaits}` })
     .from(previewJobs)
     .innerJoin(businesses, eq(previewJobs.businessId, businesses.id))
-    .where(and(inArray(previewJobs.status, [...statuses]), sql`not ${jobWaitsForAddress}`))
+    .where(and(inArray(previewJobs.status, ["claimed", "running", "queued"]), sql`not ${jobWaitsForAddress}`))
     .orderBy(...queueOrder)
     .limit(400);
-  return flatten(rows);
+  return rows.map((row) => ({ ...row.job, businessName: row.businessName, drawing: drawsDesigns(row, designBoards) }));
 }
 
 /** Finished builds, newest first. The tie-breaks keep a row on one page while pages are turned. */
@@ -40,15 +53,24 @@ export async function finishedJobs(limit: number, offset = 0, matching?: SQL): P
   return flatten(rows);
 }
 
-/** The usual length of a preview build, from the last 20 that finished and reported one. */
-async function usualMinutes(): Promise<number> {
+/** The middle length of the last 20 finished preview jobs that match. */
+async function medianMinutes(matching: SQL | undefined): Promise<number | null> {
   const rows = await (await db())
     .select({ minutes: previewJobs.minutes })
     .from(previewJobs)
-    .where(and(eq(previewJobs.status, "done"), eq(previewJobs.kind, "preview"), isNotNull(previewJobs.minutes)))
+    .where(and(eq(previewJobs.status, "done"), eq(previewJobs.kind, "preview"), matching))
     .orderBy(desc(previewJobs.finishedAt))
     .limit(20);
-  return Math.round(median(rows.map((row) => row.minutes ?? 0).filter((value) => value > 0)) ?? DEFAULT_BUILD_MINUTES);
+  return median(rows.map((row) => row.minutes ?? 0));
+}
+
+/** What a whole build and a job that draws designs usually take. Repairs are neither. */
+async function usualMinutes(): Promise<UsualMinutes> {
+  const [build, designs] = await Promise.all([
+    medianMinutes(and(ne(previewJobs.step, BOARDS_STEP), eq(previewJobs.repair, false), gte(previewJobs.minutes, SHORTEST_WHOLE_BUILD_MINUTES))),
+    medianMinutes(and(eq(previewJobs.step, BOARDS_STEP), gt(previewJobs.minutes, 0))),
+  ]);
+  return { build: Math.round(build ?? DEFAULT_BUILD_MINUTES), designs: Math.round(designs ?? DEFAULT_DESIGN_MINUTES) };
 }
 
 /** When each runner last finished a job. A runner that finished one after claiming another has abandoned the other. */
@@ -63,8 +85,8 @@ async function lastFinishedByRunner(): Promise<Map<string, Date>> {
 
 /** What the preview runner is doing: the build in progress, the queue with start estimates, abandoned jobs and its last result. */
 async function readStatus() {
-  const [unfinished, [lastFinished], minutes, finished] = await Promise.all([
-    queuedOrActiveJobs(["claimed", "running", "queued"]),
+  const [unfinished, [lastFinished], usual, finished] = await Promise.all([
+    unfinishedJobs(),
     finishedJobs(1),
     usualMinutes(),
     lastFinishedByRunner(),
@@ -73,15 +95,14 @@ async function readStatus() {
   const active = unfinished.filter((job) => job.status !== "queued");
   const now = Date.now();
   const { current, abandoned } = splitActive(active, finished);
-  const building: CurrentBuild[] = current.map((job) => ({ ...job, eta: etaFor(job, minutes, now) }));
-  const lastDone = building.reduce<Date | null>((latest, job) => (!latest || job.eta.doneAt > latest ? job.eta.doneAt : latest), null);
-  const starts = queueStarts(queued.length, lastDone, minutes, now);
+  const building: CurrentBuild[] = current.map((job) => ({ ...job, eta: etaFor(job, usual, now) }));
+  const starts = queueStarts(queued, building, usual, now);
   return {
     current: building,
-    queue: queued.map((job, index): QueuedBuild => ({ ...job, startsAt: starts[index] })),
+    queue: queued.map((job, index): QueuedBuild => ({ ...job, ...starts[index] })),
     abandoned,
     lastFinished,
-    minutes,
+    minutes: usual.build,
     now,
   };
 }

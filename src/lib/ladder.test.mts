@@ -61,17 +61,23 @@ test("designs that wait for a choice come before any build of the same business"
 });
 
 test("a first build draws designs when boards are on, and builds the site when a design is chosen or boards are off", () => {
-  assert.equal(causeOf(lead({ job: job("queued") })), "design_drawing");
+  assert.equal(causeOf(lead({ job: job("queued") })), "design_queued");
   assert.equal(causeOf(lead({ job: job("running") })), "design_drawing");
   assert.equal(causeOf(lead({ job: job("queued"), board: "chosen" })), "build_queued");
   assert.equal(causeOf(lead({ job: job("running"), board: "chosen" })), "building");
   assert.equal(causeOf(lead({ job: job("queued") }), { designBoards: false, autoSend: true }), "build_queued");
-  assert.equal(causeOf(lead({ board: "redraw", job: job("done", { step: BOARDS_STEP }) })), "design_drawing");
+  assert.equal(causeOf(lead({ board: "redraw", job: job("done", { step: BOARDS_STEP }) })), "design_queued");
 });
 
 test("a note about a built preview is built in Build, and a new build of it draws new designs", () => {
   assert.equal(causeOf(built({ job: job("queued", { note: "Make the heading smaller." }) })), "build_queued");
-  assert.equal(causeOf(built({ job: job("queued") })), "design_drawing");
+  assert.equal(causeOf(built({ job: job("queued") })), "design_queued");
+});
+
+test("designs the runner left partway are stuck in Design, not shown as being drawn", () => {
+  const place = placeOf(lead({ job: job("running", { abandoned: true }) }), SETTINGS);
+  assert.deepEqual(place, { step: "design", cause: "build_abandoned" });
+  assert.ok(STEP_CAUSES.design.includes(place.cause));
 });
 
 test("a failed, left or paused build is in Build, and a skipped one is closed", () => {
@@ -153,6 +159,8 @@ test("boards read as waiting, due again, chosen and not built, or nothing", () =
   assert.equal(boardStateOf(false, { chosenLetter: "replaced", builtJobId: null }), "redraw");
   assert.equal(boardStateOf(false, { chosenLetter: "b", builtJobId: null }), "chosen");
   assert.equal(boardStateOf(false, { chosenLetter: "b", builtJobId: "job-1" }), null);
+  assert.equal(boardStateOf(false, { chosenLetter: "b", builtJobId: "job-1" }, "job-1"), "chosen");
+  assert.equal(boardStateOf(false, { chosenLetter: "b", builtJobId: "job-1" }, "job-2"), null);
   assert.equal(boardStateOf(false, { chosenLetter: "cleared", builtJobId: null }), null);
   assert.equal(boardStateOf(false, null), null);
 });

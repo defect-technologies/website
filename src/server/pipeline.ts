@@ -23,6 +23,8 @@ export type PipelineRow = {
   business: Business;
   place: Place;
   job: PipelineJob | null;
+  /** The runner works on this business at this moment. */
+  working: boolean;
   /** The design boards that wait for a choice, when the business is at that cause. */
   boardId: string | null;
   /** What a bot asks about the business, the oldest question first. */
@@ -118,6 +120,7 @@ type Sources = {
   built: Map<string, { repaired: boolean }>;
   flags: Map<string, FlagRow[]>;
   threads: Map<string, ThreadSummary>;
+  working: Set<string>;
   abandoned: Set<string>;
   blockers: Map<string, string[]>;
   checkIns: Map<Bot, Date | null>;
@@ -145,16 +148,18 @@ function jobFacts(job: PipelineJob | null, abandoned: Set<string>): LadderFacts[
   return job ? { status: job.status, step: job.step, kind: job.kind, note: job.note, abandoned: abandoned.has(job.id) } : null;
 }
 
+const boardOf = (boards: BoardFacts | undefined, job: PipelineJob | null) => boardStateOf(Boolean(boards?.waitingId), boards?.decided ?? null, job?.id);
+
 function factsOf(business: Business, sources: Sources): LadderFacts {
-  const boards = sources.boards.get(business.id);
   const built = sources.built.get(business.id);
   const thread = sources.threads.get(business.id);
+  const job = sources.jobs.get(business.id) ?? null;
   const lastMessage = thread?.lastDirection ?? null;
   return {
     ...ownFacts(business),
     followUpDue: sources.followUpsDue.has(business.id),
-    job: jobFacts(sources.jobs.get(business.id) ?? null, sources.abandoned),
-    board: boardStateOf(Boolean(boards?.waitingId), boards?.decided ?? null),
+    job: jobFacts(job, sources.abandoned),
+    board: boardOf(sources.boards.get(business.id), job),
     review: sources.reviews.get(business.id) ?? null,
     builtByRunner: Boolean(built),
     repaired: Boolean(built?.repaired),
@@ -216,6 +221,7 @@ async function readSources(): Promise<Sources & { all: Business[]; settings: Lad
     built,
     flags: grouped(flags, (row) => row.flag.businessId),
     threads: new Map(threads.map((thread) => [thread.business.id, thread])),
+    working: new Set(runner.current.map((job) => job.id)),
     abandoned: new Set(runner.abandoned.map((job) => job.id)),
     blockers: new Map(unsent.map((item) => [item.business.id, item.blockers])),
     checkIns,
@@ -242,6 +248,7 @@ async function readPipeline() {
       business,
       place,
       job,
+      working: Boolean(job && sources.working.has(job.id)),
       boardId: place.cause === "design_choose" ? (boards?.waitingId ?? null) : null,
       flags: sources.flags.get(business.id) ?? [],
       sendBlockers: sources.blockers.get(business.id) ?? [],

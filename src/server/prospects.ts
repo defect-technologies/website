@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, gte, ilike, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db/client";
 import { blockedContacts } from "./leads/businesses";
@@ -298,7 +298,7 @@ export const ProspectRenames = z.object({
  * Corrects audited businesses' names, and the lead made from one at any stage before its first email (so no owner has
  * seen the old name). The lead finder named some businesses after a city or a placeholder ('Los Angeles, CA',
  * 'MySite'); a refreshed audit fixes the name too, but re-auditing would also replace everything else. The new name is
- * the lead finder's guess, so it waits for a build or a founder to confirm it.
+ * the lead finder's guess, so it waits for a build or a founder to confirm it, and never replaces one a person confirmed.
  */
 export async function renameProspects(names: { id: string; businessName: string }[]): Promise<{ prospects: number; leads: number; renamed: { from: string; to: string; businessId: string | null }[] }> {
   const database = await db();
@@ -312,7 +312,7 @@ export async function renameProspects(names: { id: string; businessName: string 
       const changed = await database
         .update(businesses)
         .set({ businessName, nameConfirmedBy: "", updatedAt: new Date() })
-        .where(and(eq(businesses.id, before.businessId), isNull(businesses.firstSentAt), ne(businesses.businessName, businessName)))
+        .where(and(eq(businesses.id, before.businessId), isNull(businesses.firstSentAt), inArray(businesses.nameConfirmedBy, ["", "runner"]), ne(businesses.businessName, businessName)))
         .returning({ id: businesses.id });
       leads += changed.length;
     }

@@ -13,7 +13,6 @@ import { sentToday } from "./outreach/queue";
 import { runnerDay } from "./overview";
 import { businessesWithWaitingDesigns, pipeline, type StepGroup } from "./pipeline";
 import { researchSettings } from "./research";
-import { runnerStatus } from "./runner/status";
 import { outreachSettingsOnce } from "./requestCache";
 
 export type Tone = "quiet" | "warn" | "bad";
@@ -42,31 +41,31 @@ export function botWorker(bot: Bot, checkIns: Map<Bot, Date | null>, now: Date):
   return { name, state: `Its last check-in was ${ago(last, now)}.`, tone: "quiet" };
 }
 
-type RunnerFacts = { day: Awaited<ReturnType<typeof runnerDay>>; waiting: number; building: number; late: Date | null };
+type RunnerFacts = { day: Awaited<ReturnType<typeof runnerDay>>; waiting: number; building: boolean; late: Date | null };
 
 const stoppedWorker = ({ reason }: { reason: string }): Worker => ({ name: "Runner", state: `Stopped. ${reason}`, tone: "bad", problem: "Stopped" });
 
 function designWorker({ day, waiting }: RunnerFacts): Worker {
   if (day.stopped) return stoppedWorker(day.stopped);
   const limit = day.settings.mostDesignsWaiting;
-  if (!day.settings.designBoards) return { name: "Runner", state: "Designs are off. It builds each site without a choice.", tone: "quiet" };
-  if (waiting >= limit) return { name: "Runner", state: `Held: ${waiting} designs wait, and the limit is ${limit}.`, tone: "bad", problem: "Held" };
-  return { name: "Runner", state: `It draws designs until ${limit} wait. ${waiting} wait now.`, tone: "quiet" };
+  if (!day.settings.designBoards) return { name: "Runner", state: "Designs are turned off, so a new business goes straight to its build.", tone: "quiet" };
+  if (waiting >= limit) return { name: "Runner", state: `${waiting} businesses are waiting for you to pick a design. New ones start once that drops below ${limit}.`, tone: "warn", problem: "Paused until you pick designs" };
+  return { name: "Runner", state: `${waiting} of ${limit} businesses are waiting for you to pick a design. New ones pause at ${limit}.`, tone: "quiet" };
 }
 
 function buildWorker({ day, building, late }: RunnerFacts, now: Date): Worker {
   const today = `${day.built} of ${day.settings.dailyCap} built today.`;
-  if (late) return { name: "Runner", state: `Late: its last check-in was ${ago(late, now)}.`, tone: "bad", problem: "Runner is late" };
+  if (late) return { name: "Runner", state: `It last checked in ${ago(late, now)}, so it may be offline.`, tone: "bad", problem: "Runner is late" };
   if (day.stopped) return stoppedWorker(day.stopped);
   if (day.pausedUntil) return { name: "Runner", state: `Paused until ${day.pausedUntil.toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" })}: Claude's usage limit. ${today}`, tone: "warn", problem: "Paused" };
-  return { name: "Runner", state: `${building > 0 ? "It builds now." : "Idle."} ${today}`, tone: "quiet" };
+  return { name: "Runner", state: `${building ? "Building a site now." : "No site is being built."} ${today}`, tone: "quiet" };
 }
 
 async function readWorkers(): Promise<Record<LadderStep, Worker>> {
   const now = new Date();
-  const [research, outreach, sent, day, waiting, status, checkIns] = await Promise.all([researchSettings(), outreachSettingsOnce(), sentToday(), runnerDay(), businessesWithWaitingDesigns(), runnerStatus(), lastCheckIns()]);
+  const [research, outreach, sent, day, waiting, { rows }, checkIns] = await Promise.all([researchSettings(), outreachSettingsOnce(), sentToday(), runnerDay(), businessesWithWaitingDesigns(), pipeline(), lastCheckIns()]);
   const runnerSeen = checkIns.get("runner");
-  const runner: RunnerFacts = { day, waiting, building: status.current.length, late: runnerSeen && isLate("runner", runnerSeen, now) ? runnerSeen : null };
+  const runner: RunnerFacts = { day, waiting, building: rows.some((row) => row.working && row.place.cause === "building"), late: runnerSeen && isLate("runner", runnerSeen, now) ? runnerSeen : null };
   return {
     found: { name: "Nightly search", state: research.enabled ? `On. ${research.searchesPerNight} searches each night.` : "Off. No new business comes in.", tone: research.enabled ? "quiet" : "warn", problem: "Search is off" },
     design: designWorker(runner),
@@ -88,7 +87,7 @@ const countWhere = (groups: StepGroup[], test: (group: StepGroup) => boolean) =>
 /** The found businesses a held runner would start, the builds a paused runner would take, the people a late bot would answer. */
 const WAITS_ON_WORKER: Record<LadderStep, string[]> = {
   found: ["found_waiting"],
-  design: ["design_drawing"],
+  design: ["design_queued"],
   build: ["build_queued", "build_paused"],
   check: [],
   send: ["send_ready"],
@@ -156,7 +155,7 @@ async function readResults(): Promise<Record<LadderStep, { count: number; label:
 
 export const results = cache(readResults);
 
-export type LadderRow = { step: LadderStep; count: number; note: StepNote | null; result: { count: number; label: string } | null };
+export type LadderRow = { step: LadderStep; count: number; working: boolean; note: StepNote | null; result: { count: number; label: string } | null };
 
 /** The ladder as Pipeline draws it: each step's count now and its problem, or with `period` what it produced in 30 days. */
 export async function ladderRows(withResults: boolean): Promise<{ rows: LadderRow[]; closed: number }> {
@@ -164,6 +163,7 @@ export async function ladderRows(withResults: boolean): Promise<{ rows: LadderRo
   const rows = LADDER.map((step) => ({
     step,
     count: countWhere(steps[step], () => true),
+    working: steps[step].some((group) => group.rows.some((row) => row.working)),
     note: stepNote(step, steps[step], all),
     result: produced?.[step] ?? null,
   }));
