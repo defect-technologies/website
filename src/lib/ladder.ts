@@ -48,11 +48,12 @@ export const CAUSE = {
   found_no_email: { label: "No email address", holder: "nobody" },
   found_idle: { label: "Not started again", holder: "nobody" },
   design_choose: { label: "Wait for your choice", holder: "you" },
-  design_drawing: { label: "Wait for the runner to draw designs", holder: "machine" },
+  design_drawing: { label: "Drawing designs now", holder: "machine" },
+  design_queued: { label: "Waiting for the runner to draw designs", holder: "machine" },
   build_failed: { label: "The build failed", holder: "you", stuck: true },
-  build_abandoned: { label: "The runner left the build", holder: "you", stuck: true },
+  build_abandoned: { label: "The runner stopped partway", holder: "you", stuck: true },
   build_paused: { label: "Wait for Claude usage", holder: "machine" },
-  building: { label: "In work now", holder: "machine" },
+  building: { label: "Building now", holder: "machine" },
   build_queued: { label: "In the queue", holder: "machine" },
   check_repair: { label: "Back from a repair", holder: "you" },
   check_held: { label: "Held by the outside reviewer", holder: "you" },
@@ -83,11 +84,11 @@ export type Cause = keyof typeof CAUSE;
 
 export const causeSpec = (cause: Cause): CauseSpec => CAUSE[cause];
 
-/** The groups of each step, in the order the step page lists them: what needs a founder first. */
+/** The groups of each step, in the order the step page lists them: what the runner works on now, then what needs a founder. */
 export const STEP_CAUSES: Record<Step, Cause[]> = {
   found: ["asks_you", "found_idle", "found_no_email", "found_waiting"],
-  design: ["asks_you", "design_choose", "design_drawing"],
-  build: ["asks_you", "build_failed", "build_abandoned", "build_paused", "building", "build_queued"],
+  design: ["design_drawing", "asks_you", "build_abandoned", "design_choose", "design_queued"],
+  build: ["building", "asks_you", "build_failed", "build_abandoned", "build_paused", "build_queued"],
   check: ["asks_you", "check_repair", "check_held", "check_waiting"],
   send: ["asks_you", "send_blocked", "send_manual", "send_ready"],
   emailed: ["asks_you", "emailed_follow_up_due", "emailed_opened", "emailed_followed_up", "emailed_waiting"],
@@ -174,9 +175,11 @@ function drawsDesigns(job: LatestJob, facts: LadderFacts, settings: LadderSettin
 }
 
 function jobPlace(job: LatestJob, facts: LadderFacts, settings: LadderSettings): Place {
-  if (job.kind === "preview" && drawsDesigns(job, facts, settings)) return at("design", "design_drawing");
-  if (job.status === "queued") return at("build", "build_queued");
-  return at("build", job.abandoned ? "build_abandoned" : "building");
+  const draws = job.kind === "preview" && drawsDesigns(job, facts, settings);
+  const step = draws ? "design" : "build";
+  if (job.status === "queued") return at(step, draws ? "design_queued" : "build_queued");
+  if (job.abandoned) return at(step, "build_abandoned");
+  return at(step, draws ? "design_drawing" : "building");
 }
 
 const failedBuild = (facts: LadderFacts) => facts.job?.status === "failed" && facts.job.kind === "preview" && !isSkipped(facts.job);
@@ -186,7 +189,7 @@ function workPlace(facts: LadderFacts, settings: LadderSettings): Place | null {
   if (facts.board === "waiting") return at("design", "design_choose");
   const job = buildInWork(facts);
   if (job) return jobPlace(job, facts, settings);
-  if (facts.board === "redraw") return at("design", "design_drawing");
+  if (facts.board === "redraw") return at("design", "design_queued");
   if (facts.job?.status === "waiting_for_usage") return at("build", "build_paused");
   if (failedBuild(facts)) return at("build", "build_failed");
   return null;

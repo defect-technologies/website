@@ -22,6 +22,8 @@ export type PipelineRow = {
   business: Business;
   place: Place;
   job: PipelineJob | null;
+  /** The runner works on this business at this moment. */
+  working: boolean;
   /** The design boards that wait for a choice, when the business is at that cause. */
   boardId: string | null;
   /** What a bot asks about the business, the oldest question first. */
@@ -117,6 +119,7 @@ type Sources = {
   built: Map<string, { repaired: boolean }>;
   flags: Map<string, FlagRow[]>;
   threads: Map<string, ThreadSummary>;
+  working: Set<string>;
   abandoned: Set<string>;
   blockers: Map<string, string[]>;
   checkIns: Map<Bot, Date | null>;
@@ -217,6 +220,7 @@ async function readSources(): Promise<Sources & { all: Business[]; settings: Lad
     built,
     flags: grouped(flags, (row) => row.flag.businessId),
     threads: new Map(threads.map((thread) => [thread.business.id, thread])),
+    working: new Set(runner.current.map((job) => job.id)),
     abandoned: new Set(runner.abandoned.map((job) => job.id)),
     blockers: new Map(unsent.map((item) => [item.business.id, item.blockers])),
     checkIns,
@@ -243,6 +247,7 @@ async function readPipeline() {
       business,
       place,
       job,
+      working: Boolean(job && sources.working.has(job.id)),
       boardId: place.cause === "design_choose" ? (boards?.waitingId ?? null) : null,
       flags: sources.flags.get(business.id) ?? [],
       sendBlockers: sources.blockers.get(business.id) ?? [],
