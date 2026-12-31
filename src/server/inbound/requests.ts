@@ -1,10 +1,10 @@
 import "server-only";
 import { createHmac } from "node:crypto";
-import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, notInArray, type SQL } from "drizzle-orm";
 import { awaitsReplyAfterAnswer, INBOUND_PRICE_ARM, isAutomaticMail, type InboundKind, type InboundSource, type InboundStatus } from "@/lib/inbound";
 import { attachmentRecords } from "@/lib/attachments";
 import { replySubject } from "@/lib/emailLinks";
-import { isClient, unsentStage } from "@/lib/stages";
+import { isClient, unsentStage, type Stage } from "@/lib/stages";
 import { record } from "../activity";
 import type { Cap } from "../attempts";
 import { db } from "../db/client";
@@ -13,7 +13,7 @@ import { env } from "../env";
 import { emailFounders } from "../flags/notify";
 import { resolveFlag } from "../bots/flags";
 import { htmlFor } from "../bots/reply";
-import { blockedContacts, businessById, updateBusiness } from "../leads/businesses";
+import { blockedContacts, businessById } from "../leads/businesses";
 import { isBlocked, isSharedMailDomain, leadsByDomain } from "../leads/contactKeys";
 import { newLinkCode, uniqueSlug } from "../leads/import";
 import { turnedAway } from "../leads/turnedAway";
@@ -182,23 +182,30 @@ async function createLead(fields: AcceptFields, request: InboundRequest): Promis
 }
 
 /**
- * The preview goes to the person who asked, so their address and name take the place of the contact we found ourselves,
- * and an email saved for that contact is dropped. The activity keeps the old address. A client keeps their own.
+ * A lead we found ourselves becomes a request when they ask before we've emailed them, so they get the request email,
+ * not the cold one. It goes to the person who asked: their address and name take the place of the contact we found, and
+ * an email saved for that contact is dropped. The activity keeps the old address. A client keeps their own contact.
+ * It is one update, and only of a lead still unsent, so an email being sent goes out before it or is stopped by it.
  */
-async function writeToAsker(lead: Business, { email, name }: AcceptFields, by: string) {
-  if (isClient(lead) || lead.email.toLowerCase() === email.toLowerCase()) return;
-  await updateBusiness(lead.id, { email, ownerFirstName: firstNameOf(name), emailDraft: null });
-  await record(by, "changed the email address to the one that asked", { businessId: lead.id, detail: lead.email ? `${lead.email} → ${email}` : email });
-}
-
-/** A lead we found ourselves becomes a request when they ask before we've emailed them, so they get the request email, not the cold one. */
 async function adoptLead(lead: Business, fields: AcceptFields, by: string): Promise<Business> {
   if (lead.firstSentAt) return lead;
   const brief = lead.website || fields.website ? lead.brief : fields.about;
-  await updateBusiness(lead.id, { source: "request", brief, ownerFirstName: lead.ownerFirstName || firstNameOf(fields.name), priceArm: lead.priceArm ?? INBOUND_PRICE_ARM });
-  await writeToAsker(lead, fields, by);
-  return (await businessById(lead.id)) ?? lead;
+  const keepsContact = isClient(lead) || lead.email.toLowerCase() === fields.email.toLowerCase();
+  const contact = keepsContact
+    ? { ownerFirstName: lead.ownerFirstName || firstNameOf(fields.name) }
+    : { email: fields.email, ownerFirstName: firstNameOf(fields.name), emailDraft: null };
+  const [adopted] = await (await db())
+    .update(businesses)
+    .set({ source: "request", brief, priceArm: lead.priceArm ?? INBOUND_PRICE_ARM, ...contact, updatedAt: new Date() })
+    .where(and(eq(businesses.id, lead.id), isNull(businesses.firstSentAt), isClient(lead) ? undefined : notAClient))
+    .returning();
+  if (adopted && !keepsContact) {
+    await record(by, "changed the email address to the one that asked", { businessId: lead.id, detail: lead.email ? `${lead.email} → ${fields.email}` : fields.email });
+  }
+  return adopted ?? (await businessById(lead.id)) ?? lead;
 }
+
+const notAClient = and(isNull(businesses.paidAt), notInArray(businesses.stage, ["paid", "live"]));
 
 async function openRequest(id: string): Promise<InboundRequest> {
   const request = await inboundById(id);
@@ -267,21 +274,25 @@ async function leadToAccept(fields: AcceptFields): Promise<Business | null> {
 }
 
 /**
- * A business that was set aside asks us now, so it leaves Closed. One we emailed before is in a conversation, and gets
- * no cold follow-up. A client who cancelled stays: only a new plan brings them back (clients/returningClient.ts).
+ * A business that was set aside asks us now, so it leaves Closed. One we emailed before, or are emailing now, is in a
+ * conversation, and gets no cold follow-up at the old address. A client who cancelled stays: only a new plan brings
+ * them back (clients/returningClient.ts).
  */
-async function reopen(lead: Business) {
-  const stage = lead.firstSentAt ? "replied" : unsentStage(lead);
-  await (await db())
-    .update(businesses)
-    .set({ stage, updatedAt: new Date() })
-    .where(and(eq(businesses.id, lead.id), eq(businesses.stage, "lost"), isNull(businesses.paidAt)));
+async function moveToAsked(lead: Business) {
+  const database = await db();
+  const move = (stage: Stage, only: SQL | undefined) =>
+    database
+      .update(businesses)
+      .set({ stage, updatedAt: new Date() })
+      .where(and(eq(businesses.id, lead.id), isNull(businesses.paidAt), only));
+  await move("replied", and(isNotNull(businesses.firstSentAt), inArray(businesses.stage, ["preview_built", "sent", "clicked", "lost"])));
+  await move(unsentStage(lead), and(isNull(businesses.firstSentAt), eq(businesses.stage, "lost")));
 }
 
 async function makeLeadWithPreview(request: InboundRequest, fields: AcceptFields, found: Business | null, by: string) {
   const lead = found ? await adoptLead(found, fields, by) : await createLead(fields, request);
   if (!lead.previewUrl) await requestPreview(lead, by);
-  await reopen(lead);
+  await moveToAsked(lead);
   return lead;
 }
 
