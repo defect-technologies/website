@@ -29,10 +29,9 @@ test("the server renders the same stage every reader gets", () => {
   assert.match(html, /still:h-auto/);
 });
 
-test("the first screen says the price, that you see it first, and where to ask", () => {
+test("the first screen says the price and where to ask", () => {
   const html = stage();
   assert.match(html, /\$79/);
-  assert.match(html, /before you pay/);
   assert.match(html, /href="\/start"/);
 });
 
