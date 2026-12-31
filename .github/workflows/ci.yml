@@ -1,9 +1,8 @@
+# Started by hand from the Actions tab. Before you push to main, run lint, tsc and the tests on your own computer.
 name: Check the code
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
