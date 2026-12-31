@@ -4,7 +4,6 @@ import { cache } from "react";
 import { boardStateOf, causeSpec, placeOf, STEP_CAUSES, STEPS, type Cause, type LadderFacts, type LadderSettings, type Place, type Step } from "@/lib/ladder";
 import type { Bot } from "@/lib/bots";
 import { needsFounder } from "@/lib/botWatch";
-import { isMoot } from "@/lib/standing";
 import type { FlagRow } from "./bots/flags";
 import { lastCheckIns } from "./bots/watch";
 import { db } from "./db/client";
@@ -168,7 +167,7 @@ function factsOf(business: Business, sources: Sources): LadderFacts {
     repaired: Boolean(built?.repaired),
     sendBlockers: sources.blockers.get(business.id)?.length ?? 0,
     lastMessage,
-    flagged: (sources.flags.get(business.id) ?? []).some((flag) => !isMoot(flag, business)),
+    flagged: (sources.flags.get(business.id)?.length ?? 0) > 0,
     requestOpen: lastMessage === "in",
     unanswered: needsFounder({ lastDirection: lastMessage, lastAt: thread?.lastAt ?? null, stage: business.stage, founderAnswers: business.founderAnswers }, sources.checkIns, new Date()),
   };

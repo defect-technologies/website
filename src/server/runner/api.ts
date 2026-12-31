@@ -18,7 +18,6 @@ import { launchHostOf } from "../integrations/domain";
 import { saveLaunchedSite } from "../sites/clientSites";
 import { siteSecret } from "../sites/siteKeys";
 import { prepareDomain } from "../sites/domainCare";
-import { BEFORE_SENDING } from "@/lib/flags";
 import { closeFlagsOn, raiseFlag } from "../bots/flags";
 import { BotError } from "../bots/http";
 import { ownedLead } from "../bots/leads";
@@ -351,7 +350,7 @@ const criticWantsRevision = (verdict: string | undefined) => /\brevise\b/i.test(
 
 async function holdForReview(lead: Business, previewUrl: string, verdict: string) {
   await raiseFlag("runner" satisfies Bot, lead.id, {
-    headline: `Check ${lead.businessName}'s ${BEFORE_SENDING}`,
+    headline: `Check ${lead.businessName}'s preview before it's sent`,
     needs: "decision",
     ask: "The design critic wants changes. Is it good enough to send to the owner?",
     options: [READY_TO_SEND, "Rebuild with a note"],

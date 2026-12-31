@@ -121,7 +121,7 @@ export default function Statement({ standing, context, worker }: { standing: Sta
   return <StepStatement card={card} turn={turn} context={context} />;
 }
 
-/** The questions a business has moved past, folded: they can still be answered or dismissed. */
+/** The questions left open about a closed business, folded: they can still be answered or dismissed. */
 export function MootQuestions({ rows }: { rows: Standing["moot"] }) {
   if (rows.length === 0) return null;
   return (

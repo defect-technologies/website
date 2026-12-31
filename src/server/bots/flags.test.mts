@@ -9,7 +9,7 @@ import { after, beforeEach, describe, it, mock } from "node:test";
 import { eq } from "drizzle-orm";
 import { BOT_STAGES, type Bot } from "@/lib/bots";
 import { startEmptyTestDatabase } from "../emptyTestDatabase";
-import { BEFORE_SENDING } from "@/lib/flags";
+import { READY_TO_SEND } from "@/lib/flags";
 import type { NewFlag } from "./flags";
 
 mock.module("server-only", {});
@@ -122,20 +122,21 @@ describe("raising flags", () => {
 
 describe("a question whether a preview may be sent", () => {
   const isOpen = async (id: string) => (await openFlags()).some((row) => row.flag.id === id);
-  const moveTo = (lead: string, stage: "paid" | "sent") => database.update(schema.businesses).set({ stage }).where(eq(schema.businesses.id, lead));
+  const moveOn = (lead: string, reached: { firstSentAt: Date } | { paidAt: Date }) => database.update(schema.businesses).set(reached).where(eq(schema.businesses.id, lead));
 
   it("stops waiting for a founder once the owner was emailed or paid", async () => {
-    for (const stage of ["sent", "paid"] as const) {
+    for (const reached of [{ firstSentAt: new Date() }, { paidAt: new Date() }]) {
       const lead = await insertLead("new");
-      const { flag } = await raiseFlag("runner", lead, flagBody({ topic: "preview-review", headline: `Check Lead's ${BEFORE_SENDING}` }));
+      const { flag } = await raiseFlag("runner", lead, flagBody({ topic: "preview-review", options: [READY_TO_SEND, "Rebuild with a note"] }));
       assert.equal(await isOpen(flag.id), true);
-      await moveTo(lead, stage);
+      await moveOn(lead, reached);
       assert.equal(await isOpen(flag.id), false);
     }
   });
 
   it("leaves a client's other questions and cards about no lead waiting", async () => {
     const lead = await insertLead("paid");
+    await moveOn(lead, { paidAt: new Date() });
     const { flag: newPreview } = await raiseFlag("runner", lead, flagBody({ topic: "preview-review", headline: "Check Lead's new preview before the owner sees it" }));
     const { flag: noLead } = await raiseFlag("overseer", null, flagBody({ headline: "A card about no lead" }));
     assert.equal(await isOpen(newPreview.id), true);
