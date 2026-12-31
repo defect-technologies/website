@@ -28,5 +28,8 @@ test("a corrected name reaches the prospect and its lead at any stage before the
   assert.equal(leads[0].confirmedBy, "");
   const sent = await database.select({ name: businesses.businessName }).from(businesses).where(eq(businesses.slug, `rename-${stamp}-sent`));
   assert.equal(sent[0].name, "Los Angeles, CA");
+  // A name a person wrote outranks the lead finder's next guess.
+  await database.update(businesses).set({ businessName: "Styling Studio LA", nameConfirmedBy: "one@example.com" }).where(eq(businesses.slug, `rename-${stamp}-preview_built`));
+  assert.equal((await renameProspects([{ id: fresh.id, businessName: "Styling" }])).leads, 0);
   await closeDatabase();
 });

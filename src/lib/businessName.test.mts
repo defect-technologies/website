@@ -12,7 +12,7 @@ test("a place is not a name, a business with its state on is", () => {
 });
 
 test("a page or site word, a builder's placeholder and an error page are not names", () => {
-  for (const name of ["website", "Website", "Home", "Order Online", "About Us"]) assert.equal(nameProblem(name, at("https://pekingtavern.example")), "page word", name);
+  for (const name of ["website", "Website", "Home", "Main", "Order Online", "About Us"]) assert.equal(nameProblem(name, at("https://pekingtavern.example")), "page word", name);
   for (const name of ["MySite", "My Site", "Wix.com", "null"]) assert.ok(nameProblem(name, at("https://pekingtavern.example")), name);
   for (const name of ["Just a moment...", "Page not found", "Error 404 - Not Found", "Access Denied", "Sorry, you have been blocked"]) assert.equal(nameProblem(name, at("https://example.com")), "error page", name);
 });
