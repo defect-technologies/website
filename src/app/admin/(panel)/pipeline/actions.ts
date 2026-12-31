@@ -11,6 +11,7 @@ import { eraseBusiness } from "@/server/leads/erase";
 import { removePreview } from "@/server/leads/retention";
 import { syncMail } from "@/server/mail/sync";
 import { releaseUnsent, skipLead, unskipLead } from "@/server/outreach/send";
+import { followBusiness } from "@/server/moved";
 import { pipeline } from "@/server/pipeline";
 import { retryBuild } from "@/server/runner/jobs";
 
@@ -27,9 +28,10 @@ export async function passAction(form: FormData) {
   const business = await businessIn(form);
   if (!business || ["paid", "live", "opted_out", "lost"].includes(business.stage)) return;
   await skipLead(business, founder, "Passed by a founder.");
-  revalidatePath("/admin", "layout");
-  // Passing from a lane of Today stays in the lane, which says who was passed and offers Undo.
+  // Passing from the emails of Today stays there, which says who was passed and offers Undo.
   const at = LaneStep.safeParse(form.get("at"));
+  if (!at.success) await followBusiness(business.id);
+  revalidatePath("/admin", "layout");
   if (at.success) redirect(`/admin/today/emails?at=${at.data}&passed=${business.id}`);
 }
 
@@ -49,6 +51,7 @@ export async function putBackAction(form: FormData) {
   const business = await businessIn(form);
   if (!business || business.stage !== "lost") return;
   await unskipLead(business, founder);
+  await followBusiness(business.id);
   revalidatePath("/admin", "layout");
 }
 
@@ -58,6 +61,7 @@ export async function retryBuildAction(form: FormData) {
   const business = await businessIn(form);
   if (!business) return;
   await retryBuild(business, founder.email);
+  await followBusiness(business.id);
   revalidatePath("/admin", "layout");
 }
 

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ABOUT_LIMIT } from "@/lib/inbound";
 import { requireFounder } from "@/server/auth/session";
+import { followBusiness } from "@/server/moved";
 import { acceptRequest, answerRequest, closeRequest, declineRequest, InboundError, resortRequest } from "@/server/inbound/requests";
 
 export type RequestActionState = {
@@ -53,7 +54,8 @@ export async function acceptRequestAction(_previous: RequestActionState, form: F
   const parsed = AcceptForm.safeParse(values);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the fields and try again.", values };
   const { id, ...fields } = parsed.data;
-  const state = await decide(() => acceptRequest(id, fields, founder.email), "Queued. The preview lands in Outreach once it's built.");
+  const accept = async () => followBusiness((await acceptRequest(id, fields, founder.email)).id);
+  const state = await decide(accept, "Accepted. The business is in Pipeline now.");
   return state.ok ? state : { ...state, values };
 }
 
