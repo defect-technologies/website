@@ -10,7 +10,7 @@ import { useRef, useState } from "react";
 import { recordEarlierPaymentAction, startCheckoutAction } from "@/app/welcome/[code]/actions";
 import { Button } from "../Button";
 import CheckoutForm, { CheckoutFailed, CheckoutLoading } from "./CheckoutForm";
-import SignedUpCard from "./SignedUpCard";
+import SignedUpMessage from "./SignedUpMessage";
 import { CHECKOUT_APPEARANCE, CHECKOUT_FONTS } from "./stripeAppearance";
 
 type Start = { state: "idle" } | { state: "starting" } | { state: "ready"; stripe: Stripe; clientSecret: string } | { state: "paid" } | { state: "failed" };
@@ -56,7 +56,7 @@ export default function PlanCheckout({ code, publishableKey, suggestedEmail, ema
       )}
       {start.state === "starting" && <CheckoutLoading />}
       {start.state === "failed" && <CheckoutFailed />}
-      {start.state === "paid" && <SignedUpCard />}
+      {start.state === "paid" && <SignedUpMessage />}
       {start.state === "ready" && (
         <CheckoutElementsProvider
           stripe={start.stripe}

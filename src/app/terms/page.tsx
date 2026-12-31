@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   ...pageAddress("/terms"),
 };
 
-const EFFECTIVE = "October 11, 2026";
+const EFFECTIVE = "December 30, 2026";
 
 const EMAIL = <a href="mailto:hello@defect.tech">hello@defect.tech</a>;
 
@@ -278,8 +278,11 @@ const SECTIONS: LegalSection[] = [
         title: "Refunds",
         body: (
           <p>
-            Except as provided in Section 13.4 or as required by applicable law, Fees are non-refundable, and no refund or credit is given
-            for any partial billing period.
+            If Client is purchasing a Subscription for the first time, Client may request a refund by email to {EMAIL} within seven (7)
+            days after Client’s first payment. We will refund that payment of Fees in full and cancel the Subscription. Notwithstanding
+            Section 13.2, the Subscription ends on the date we issue the refund. Except as provided in this Section 4.7 or elsewhere in
+            these Terms, or as required by applicable law, Fees are non-refundable, and no refund or credit is given for any partial
+            billing period.
           </p>
         ),
       },

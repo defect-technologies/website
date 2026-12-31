@@ -6,11 +6,11 @@ import { buttonClasses, ButtonLink } from "@/components/Button";
 import PaintedHeadline from "@/components/PaintedHeadline";
 import SiteFooter from "@/components/SiteFooter";
 import OldSiteLosses from "@/components/OldSiteLosses";
-import SellerDetails from "@/components/SellerDetails";
 import SiteNav from "@/components/SiteNav";
 import { Notice } from "@/components/admin/ui";
-import { IncludedList, QuestionList } from "@/components/welcome/PlanDetails";
 import PlanCheckout from "@/components/welcome/PlanCheckout";
+import PlanPanel from "@/components/welcome/PlanPanel";
+import QuestionList from "@/components/welcome/QuestionList";
 import SectionHeading from "@/components/welcome/SectionHeading";
 import SignUpSteps from "@/components/welcome/SignUpSteps";
 import SitePreviewFrame from "@/components/welcome/SitePreviewFrame";
@@ -18,10 +18,10 @@ import WelcomeOpened from "@/components/welcome/WelcomeOpened";
 import PreviewRebuilding from "@/components/welcome/PreviewRebuilding";
 import SignedUpClient from "@/components/welcome/SignedUpClient";
 import WelcomeVideo from "@/components/welcome/WelcomeVideo";
+import WhatYouGet from "@/components/welcome/WhatYouGet";
 import { WELCOME } from "@/content/headlines";
-import { afterSignUp, WELCOME_VIDEO } from "@/content/welcome";
+import { afterSignUp, questionsFor, WELCOME_VIDEO } from "@/content/welcome";
 import { hasRunningPlan } from "@/lib/cancellation";
-import { REGULAR_MONTHLY_PRICE } from "@/lib/emailTemplate";
 import type { Business } from "@/server/db/schema";
 import { env } from "@/server/env";
 import { freeLaunchAddress, launchDomainOf } from "@/server/integrations/domain";
@@ -70,18 +70,6 @@ function Hero({ business, price }: { business: Business; price: number }) {
   );
 }
 
-function PriceSummary({ price }: { price: number }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="flex items-baseline gap-2">
-        <span className="font-display text-ink text-8xl leading-none font-black tabular-nums">${price}</span>
-        <span className="text-ink-soft text-xl">a month</span>
-      </p>
-      {price < REGULAR_MONTHLY_PRICE && <p className="text-ink-soft text-lg text-pretty">The plan is usually ${REGULAR_MONTHLY_PRICE} a month. Your price stays the same for as long as you&rsquo;re with us.</p>}
-    </div>
-  );
-}
-
 function CheckoutArea({ business, code }: { business: Business; code: string }) {
   const publishableKey = env.stripePublishableKey();
   if (!publishableKey) {
@@ -110,6 +98,8 @@ export default async function WelcomePage({ params }: Props) {
   if (hasRunningPlan(business)) return <SignedUpClient business={business} />;
   if (await goneForVisitor(business)) return <PreviewRebuilding businessName={business.businessName} takenDown={!business.previewUrl} />;
   const price = monthlyPriceOf(business);
+  // Anyone who paid before and got this far had a plan that ended, so the first-payment guarantee isn't theirs.
+  const returning = Boolean(business.paidAt);
   const losses = await oldSiteLossesFor(business);
   return (
     <>
@@ -127,31 +117,17 @@ export default async function WelcomePage({ params }: Props) {
           <SectionHeading id="after">After you sign up</SectionHeading>
           <SignUpSteps steps={afterSignUp({ domain: launchDomainOf(business), freeAddress: freeLaunchAddress(business) })} />
         </section>
-        <section className={SECTION} aria-labelledby="plan">
-          <SectionHeading id="plan">Your plan</SectionHeading>
-          <IncludedList />
-        </section>
+        <WhatYouGet price={price} className={COLUMN} />
         <section className={SECTION} aria-labelledby="questions">
           <SectionHeading id="questions">FAQs</SectionHeading>
-          <QuestionList />
+          <QuestionList questions={questionsFor({ returning })} />
         </section>
         <OldSiteLosses sentences={losses} heading={<SectionHeading id="losses">Not on your new website</SectionHeading>} note="Tell us if you need any of these." className={`${COLUMN} gap-6 text-lg`} />
         <section id="checkout" className={`${SECTION} scroll-mt-16 pb-[16vh]`} aria-labelledby="start">
-          <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
-            <div className="flex flex-col gap-8 lg:sticky lg:top-24">
-              <SectionHeading id="start">Start your plan</SectionHeading>
-              <PriceSummary price={price} />
-              <SellerDetails />
-              <p className="text-ink-soft text-lg text-pretty">
-                Have a question first? Reply to our email or write to{" "}
-                <a href="mailto:hello@defect.tech" className="text-ink decoration-ink/30 hover:decoration-ink underline underline-offset-4">
-                  hello@defect.tech
-                </a>
-                .
-              </p>
-            </div>
+          <SectionHeading id="start">Start your plan</SectionHeading>
+          <PlanPanel price={price} returning={returning}>
             <CheckoutArea business={business} code={code} />
-          </div>
+          </PlanPanel>
         </section>
       </main>
       <SiteFooter />
