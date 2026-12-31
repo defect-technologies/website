@@ -326,7 +326,7 @@ function Studio({ item, ...queue }: Props) {
           </div>
           <div className="hidden flex-col gap-2 px-4 pb-4 lg:flex">
             <Verdict count={count} pending={pending} onSubmit={submit} />
-            <p role="status" className={`min-h-5 text-sm ${result?.ok === false ? "text-bad font-medium" : "text-ink-faint"}`}>
+            <p role="status" className={`text-sm empty:-mt-2 ${result?.ok === false ? "text-bad font-medium" : "text-ink-faint"}`}>
               {result?.message ?? ""}
             </p>
           </div>

@@ -165,7 +165,7 @@ export default function AskCard({ state, flow, onProposal, repair, className = "
       {state.status === "ready" && flow.finished && <Finished repairs={state.asks.some((entry) => entry.repair)} />}
       {ask && (
         <>
-          <div className="flex max-h-[35dvh] min-h-0 items-start gap-2.5 overflow-y-auto overscroll-contain">
+          <div className="scroll-fade flex max-h-[35dvh] min-h-0 items-start gap-2.5 overflow-y-auto overscroll-contain">
             <TopicIcon size={22} aria-hidden="true" className="text-ink-soft mt-0.5 shrink-0" />
             <Question ask={ask} />
           </div>

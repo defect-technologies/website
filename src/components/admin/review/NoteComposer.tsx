@@ -77,7 +77,7 @@ export default function NoteComposer({ field, draft, path, bridge, pointing, dic
         }}
         className="bg-surface border-ink/15 placeholder:text-ink-faint focus-visible:border-ink focus-visible:outline-ink/20 field-sizing-content max-h-48 min-h-20 w-full resize-none rounded-control border px-3 py-2 text-base focus-visible:outline-2"
       />
-      <p aria-live="polite" className="text-ink-faint min-h-5 text-sm">
+      <p aria-live="polite" className="text-ink-faint text-sm empty:-mt-3">
         {dictation.error || dictation.interim}
       </p>
       <div className="flex flex-wrap items-center gap-2">

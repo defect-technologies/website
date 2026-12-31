@@ -147,6 +147,31 @@ body {
   @apply text-lg font-semibold;
 }
 
+/* The bottom edge of a scrolling box fades while there is more below. With nothing to scroll, the timeline is off and so is the fade. */
+@property --scroll-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes scroll-fade {
+  from,
+  80% {
+    --scroll-fade: 2.5rem;
+  }
+  to {
+    --scroll-fade: 0px;
+  }
+}
+
+@utility scroll-fade {
+  mask-image: linear-gradient(to top, transparent, black var(--scroll-fade));
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade linear both;
+    animation-timeline: scroll(self);
+  }
+}
+
 @utility cursor-knife {
   cursor: var(--cursor-knife);
 }
