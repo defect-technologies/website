@@ -5,6 +5,7 @@ import { approvePreviewAction, launchSiteAction, requestPreviewAction, runNextAc
 import { buttonClasses } from "@/components/Button";
 import type { OutreachSettings } from "@/lib/emailTemplate";
 import { businessPath, reviewPath } from "@/lib/adminPaths";
+import { planHasEnded } from "@/lib/cancellation";
 import { causeSpec, type Cause } from "@/lib/ladder";
 import { standingOf } from "@/lib/standing";
 import type { Business } from "@/server/db/schema";
@@ -383,7 +384,8 @@ function setupCard(context: StepContext): CardParts {
 }
 
 function cancelledSetupCard(context: StepContext): CardParts {
-  return { say: "They cancelled their plan", sub: "Resume it in Stripe to launch their site.", actions: <PreviewLink context={context} /> };
+  const ended = planHasEnded(context.row.business);
+  return { say: "They cancelled their plan", sub: ended ? "Their site can go live once they start a new plan from Billing in their portal." : "Resume it in Stripe to launch their site.", actions: <PreviewLink context={context} /> };
 }
 
 function buildInWorkLaunch({ detail }: StepContext): CardParts {

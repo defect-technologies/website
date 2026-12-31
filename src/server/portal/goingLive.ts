@@ -1,6 +1,8 @@
 import "server-only";
 import { ACTIVE_JOB_STATUSES, type PreviewJobStatus } from "@/lib/previewJobs";
 import type { LaunchRecord } from "@/lib/launchRecords";
+import { ownedDomainOf } from "@/lib/ownedDomain";
+import { boughtDomain } from "@/lib/ownDomain";
 import { buildAndLaunchState } from "../bots/sites";
 import type { Business } from "../db/schema";
 import { domainFacts, launchDomainOf } from "../integrations/domain";
@@ -18,6 +20,8 @@ export type StepState = "done" | "current" | "waiting";
 export type GoingLive = {
   previewUrl: string;
   domain: string | null;
+  /** The domain shows their old website now. One they chose here since may show nothing. */
+  domainShowsOldSite: boolean;
   dnsHost: string | null;
   makingChanges: boolean;
   liveUrl: string;
@@ -35,6 +39,8 @@ export type GoingLive = {
   /** The DNS provider where the owner can approve the records in one step, or null when they add them by hand. */
   oneClickAt: string | null;
   launchFailed: boolean;
+  /** The website is online, and the launch that sets it up for the domain the owner chose since hasn't finished. */
+  settingUpDomain: "working" | "failed" | null;
   steps: { changes: StepState; live: StepState; domain: StepState };
 };
 
@@ -50,6 +56,15 @@ export function stepsFor(launch: Pick<NonNullable<LaunchState>, "status" | "live
     live: launched ? "done" : launch ? "current" : "waiting",
     domain: !launched ? "waiting" : connected ? "done" : "current",
   };
+}
+
+/** Whether the last launch was for this domain. It wasn't when the owner chose another one since. */
+const isForDomain = (launch: NonNullable<LaunchState>, domain: string) => !launch.records.length || launch.records.some((entry) => entry.host === domain);
+
+/** The launch as it stands for the domain the owner wants now: another domain's settings are no use to them. */
+function launchFor(launch: LaunchState, domain: string | null): { launch: LaunchState; settingUpDomain: GoingLive["settingUpDomain"] } {
+  if (!launch || !domain || isForDomain(launch, domain)) return { launch, settingUpDomain: null };
+  return { launch: { ...launch, records: [], domainConnected: false }, settingUpDomain: launch.status === "failed" ? "failed" : "working" };
 }
 
 type DomainMove = Pick<GoingLive, "emailCheck" | "oldRecords" | "partlyMoved">;
@@ -69,10 +84,11 @@ async function launchOf(site: PortalSite) {
   const lead = site.businessId ? await businessById(site.businessId) : null;
   if (!lead) return null;
   const domain = launchDomainOf(lead);
-  const [{ previewBuild, launch, oldSiteLosses }, facts] = await Promise.all([buildAndLaunchState(lead), domainFacts(lead.website).catch(() => null)]);
+  const [{ previewBuild, launch: latest, oldSiteLosses }, facts] = await Promise.all([buildAndLaunchState(lead), domainFacts(domain ? boughtDomain(domain) : lead.website).catch(() => null)]);
+  const { launch, settingUpDomain } = launchFor(latest, domain);
   const move = await domainMove(lead, domain, launch);
   const oneClick = move.emailCheck === "safe" ? await pendingOneClick(domain, facts?.dnsHost ?? null, launch) : null;
-  return { lead, domain, previewBuild, launch, oldSiteLosses, facts, move, oneClick };
+  return { lead, domain, previewBuild, launch, settingUpDomain, oldSiteLosses, facts, move, oneClick };
 }
 
 /** Where the owner approves their domain's records in one step, if their DNS provider offers it. */
@@ -97,16 +113,18 @@ async function launchProgress(launch: LaunchState, emailCheck: EmailCheck) {
 export async function goingLiveFor(site: PortalSite): Promise<GoingLive | null> {
   const state = await launchOf(site);
   if (!state || cancelledBeforeLaunch(state.lead)) return null;
-  const { lead, domain, previewBuild, launch, oldSiteLosses, facts, move, oneClick } = state;
+  const { lead, domain, previewBuild, launch, settingUpDomain, oldSiteLosses, facts, move, oneClick } = state;
   const steps = stepsFor(launch, domain, lead.launchedAt);
   return {
     previewUrl: lead.previewUrl,
     oldSiteLosses,
     domain,
+    domainShowsOldSite: domain === ownedDomainOf(lead),
     dnsHost: facts?.dnsHost ?? null,
     makingChanges: isActive(previewBuild?.status) || (await preparesOlderVersion(lead)),
     ...(await launchProgress(launch, move.emailCheck)),
     ...move,
+    settingUpDomain,
     oneClickAt: oneClick?.provider ?? null,
     launchFailed: steps.live !== "done" && launch?.status === "failed",
     steps,

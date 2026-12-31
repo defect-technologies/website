@@ -254,8 +254,11 @@ function talkingPlace(facts: LadderFacts): Place {
   return at("talking", facts.lastMessage === "in" ? "talking_ours" : "talking_theirs");
 }
 
+/** A launch the runner has or will take. One that is still queued when the client cancels waits until they come back. */
+const siteLaunches = ({ job, cancelled }: LadderFacts) => isActiveJob(job) && job.kind === "launch" && !(cancelled && job.status === "queued");
+
 function setupPlace(facts: LadderFacts): Place {
-  if (isActiveJob(facts.job) && facts.job.kind === "launch") return at("setting_up", "setup_launching");
+  if (siteLaunches(facts)) return at("setting_up", "setup_launching");
   if (facts.unanswered) return at("setting_up", "yours_to_answer");
   if (facts.cancelled) return at("setting_up", "setup_cancelled");
   return facts.founderAnswers ? founderPlace("setting_up", facts) : at("setting_up", "setup_working");

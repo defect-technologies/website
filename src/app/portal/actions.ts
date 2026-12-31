@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { emailPortalLink, safeNext, setPassword, signInWithLink, signInWithPassword, type PasswordChange } from "@/server/portal/accounts";
 import { currentCallerKey } from "@/server/portal/callerKey";
+import { chooseDomain } from "@/server/portal/chooseDomain";
 import { isOwnerOf, portalSite } from "@/server/portal/context";
 import { oneClickForSite } from "@/server/portal/goingLive";
 import { endPortalSession, requirePortalUser } from "@/server/portal/session";
@@ -72,6 +73,18 @@ export async function approvePreviewAction(form: FormData) {
   if (created && job.kind === "launch") await record(user.email, "approved the preview and started the launch", { businessId: lead.id });
   revalidatePath("/portal");
   redirect(`/portal?site=${encodeURIComponent(slug)}`);
+}
+
+/** "Use this domain": the owner names the domain their website should be on. */
+export async function chooseDomainAction(form: FormData) {
+  const user = await requirePortalUser();
+  const slug = String(form.get("site") ?? "");
+  const site = await portalSite(user, slug);
+  const lead = site?.businessId && isOwnerOf(site) ? await businessById(site.businessId) : null;
+  if (!lead) redirect("/portal");
+  const choice = await chooseDomain(lead, String(form.get("domain") ?? "").slice(0, 300), user.email);
+  revalidatePath("/portal");
+  redirect(`/portal?site=${encodeURIComponent(slug)}&domain=${choice}`);
 }
 
 /** Sends the owner to their DNS provider to approve the launch's records. The site comes back as the callback's state. */

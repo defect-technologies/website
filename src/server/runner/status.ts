@@ -7,12 +7,12 @@ import { db } from "../db/client";
 import { businesses, previewJobs, type PreviewJob } from "../db/schema";
 import { takesChoice } from "../boards/store";
 import { jobWaitsForAddress } from "../leads/reachable";
-import { queueOrder, redrawWaits } from "./jobs";
+import { notCancelledBeforeLaunch, queueOrder, redrawWaits } from "./jobs";
 import { runnerSettingsOnce } from "../requestCache";
 
 export type JobRow = PreviewJob & { businessName: string };
 /** A job the runner has or will have, and whether it stops at three designs instead of building the site. */
-type UnfinishedJob = JobRow & { drawing: boolean };
+type UnfinishedJob = JobRow & { drawing: boolean; clientCancelled: boolean };
 export type CurrentBuild = UnfinishedJob & { eta: Eta };
 export type QueuedBuild = UnfinishedJob & QueueStart;
 
@@ -31,13 +31,13 @@ function drawsDesigns({ job, previewUrl, hasChoice, redraws }: JobFacts, designB
 async function unfinishedJobs(): Promise<UnfinishedJob[]> {
   const { designBoards } = await runnerSettingsOnce();
   const rows = await (await db())
-    .select({ ...withName, previewUrl: businesses.previewUrl, hasChoice: takesChoice, redraws: sql<boolean>`${redrawWaits}` })
+    .select({ ...withName, previewUrl: businesses.previewUrl, hasChoice: takesChoice, redraws: sql<boolean>`${redrawWaits}`, clientCancelled: sql<boolean>`not ${notCancelledBeforeLaunch}` })
     .from(previewJobs)
     .innerJoin(businesses, eq(previewJobs.businessId, businesses.id))
     .where(and(inArray(previewJobs.status, ["claimed", "running", "queued"]), sql`not ${jobWaitsForAddress}`))
     .orderBy(...queueOrder)
     .limit(400);
-  return rows.map((row) => ({ ...row.job, businessName: row.businessName, drawing: drawsDesigns(row, designBoards) }));
+  return rows.map((row) => ({ ...row.job, businessName: row.businessName, clientCancelled: row.clientCancelled, drawing: drawsDesigns(row, designBoards) }));
 }
 
 /** Finished builds, newest first. The tie-breaks keep a row on one page while pages are turned. */
@@ -106,7 +106,8 @@ async function readStatus() {
     usualMinutes(),
     lastFinishedByRunner(),
   ]);
-  const queued = unfinished.filter((job) => job.status === "queued");
+  const untaken = unfinished.filter((job) => job.status === "queued");
+  const queued = untaken.filter((job) => !job.clientCancelled);
   const active = unfinished.filter((job) => job.status !== "queued");
   const now = Date.now();
   const { current, abandoned } = splitActive(active, finished);
@@ -115,6 +116,8 @@ async function readStatus() {
   return {
     current: building,
     queue: queued.map((job, index): QueuedBuild => ({ ...job, ...starts[index] })),
+    /** Launches of clients who cancelled before their site went live. No runner takes one until the client comes back. */
+    onHold: untaken.filter((job) => job.clientCancelled),
     abandoned,
     lastFinished,
     minutes: usual.build,

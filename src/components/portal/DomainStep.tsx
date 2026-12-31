@@ -8,8 +8,10 @@ import OldSiteLosses from "@/components/OldSiteLosses";
 import { dnsGuideFor, type DnsGuide } from "@/content/dnsGuides";
 import { namedHost } from "@/lib/dnsHosts";
 import type { ConnectResult } from "@/lib/domainConnectResult";
+import type { DomainChoice } from "@/lib/ownDomain";
 import type { EmailCheck } from "@/server/integrations/domainRecords";
 import type { GoingLive } from "@/server/portal/goingLive";
+import ChooseDomain from "./ChooseDomain";
 import CopyValue from "./CopyValue";
 
 type Setting = { type: string; name: string; value: string };
@@ -179,7 +181,7 @@ function ConnectDomain({ going, slug }: { going: GoingLive; slug: string }) {
   return (
     <>
       <p className="text-ink-soft text-pretty">
-        <LiveAddress going={going} /> Visitors to {going.domain} still see your old website until you connect the domain. {ask}
+        <LiveAddress going={going} /> {going.domainShowsOldSite ? `Visitors to ${going.domain} still see your old website until you connect the domain.` : `It isn't on ${going.domain} until you connect the domain.`} {ask}
       </p>
       {going.oneClickAt ? <ConnectInOneStep going={going} slug={slug} provider={going.oneClickAt} /> : <ManualSettings going={going} />}
       <p className="text-ink-soft text-sm text-pretty">
@@ -194,7 +196,19 @@ function ConnectDomain({ going, slug }: { going: GoingLive; slug: string }) {
   );
 }
 
+const SETTING_UP: Record<NonNullable<GoingLive["settingUpDomain"]>, (domain: string) => string> = {
+  working: (domain) => `We're getting it ready for ${domain}. This takes a few minutes, and this page updates by itself.`,
+  failed: (domain) => `Something went wrong getting it ready for ${domain}. We've been told, and we'll email you once it's fixed.`,
+};
+
 function MoveDomain({ going, slug, result }: { going: GoingLive; slug: string; result: ConnectResult | null }) {
+  if (going.settingUpDomain) {
+    return (
+      <p className="text-ink-soft text-pretty">
+        <LiveAddress going={going} /> {SETTING_UP[going.settingUpDomain](going.domain!)}
+      </p>
+    );
+  }
   if (going.emailCheck !== "safe") return <HeldBack going={going} check={going.emailCheck} />;
   const notice = result ? RESULT_NOTICES[result] : null;
   return (
@@ -206,11 +220,12 @@ function MoveDomain({ going, slug, result }: { going: GoingLive; slug: string; r
 }
 
 /** The last step: point the owner's domain at the live site, in one approval where their DNS provider allows it. */
-export default function DomainStep(props: { going: GoingLive; slug: string; result: ConnectResult | null }) {
+export default function DomainStep({ choice, ...props }: { going: GoingLive; slug: string; result: ConnectResult | null; choice: DomainChoice | null }) {
   return (
     <>
       <OldSiteLosses sentences={props.going.oldSiteLosses} heading={<h4 className="font-semibold">Not on your new website</h4>} note="Tell us if you need any of these before your domain moves." />
       <MoveDomain {...props} />
+      {props.going.settingUpDomain !== "working" && <ChooseDomain slug={props.slug} domain={props.going.domain} choice={choice} />}
     </>
   );
 }

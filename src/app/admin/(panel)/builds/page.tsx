@@ -79,10 +79,10 @@ function Queue({ jobs, now }: { jobs: QueuedBuild[]; now: number }) {
 }
 
 /** The same launches removeQueuedLaunch takes out. */
-const canRemove = (job: QueuedBuild) => job.kind === "launch" && job.attempts === 0;
+const canRemove = (job: JobRow) => job.kind === "launch" && job.attempts === 0;
 
 /** Asks once, then takes the launch out of the queue. The client can ask for it again in their portal. */
-function RemoveLaunch({ job }: { job: QueuedBuild }) {
+function RemoveLaunch({ job }: { job: JobRow }) {
   return (
     <ConfirmRowButton
       action={removeQueuedLaunchAction}
@@ -91,6 +91,28 @@ function RemoveLaunch({ job }: { job: QueuedBuild }) {
       confirmLabel="Remove launch"
       icon={<X size={18} weight="bold" aria-hidden="true" />}
     />
+  );
+}
+
+/** Launches that start only if the client comes back, which nothing in the queue's times can say. */
+function OnHold({ jobs }: { jobs: JobRow[] }) {
+  if (jobs.length === 0) return null;
+  return (
+    <Section title="On hold" count={jobs.length}>
+      <Card>
+        <ul className="divide-ink/8 divide-y">
+          {jobs.map((job) => (
+            <li key={job.id} className="relative flex items-center gap-3 px-5 py-3">
+              <span className="min-w-0 flex-1">
+                <SiteLink job={job} />
+                <span className="text-ink-soft ml-3 text-sm">They cancelled their plan. The launch starts if they sign up again.</span>
+              </span>
+              {canRemove(job) && <RemoveLaunch job={job} />}
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </Section>
   );
 }
 
@@ -160,6 +182,7 @@ export default async function BuildsPage({ searchParams }: { searchParams: Promi
       </PageHeader>
       <Section title="Now building">{status.current.length > 0 ? status.current.map((job) => <Current key={job.id} job={job} now={status.now} />) : <Idle last={status.lastFinished} />}</Section>
       <Queue jobs={status.queue} now={status.now} />
+      <OnHold jobs={status.onHold} />
       <Abandoned jobs={status.abandoned} />
       <BuildHistory history={history} now={status.now} />
     </div>

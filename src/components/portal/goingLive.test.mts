@@ -12,7 +12,7 @@ import type { GoingLive } from "@/server/portal/goingLive";
 
 mock.module("server-only", { namedExports: {} });
 mock.module("@/components/admin/overview/LiveRefresh", { defaultExport: () => createElement("i", { id: "refreshes" }) });
-mock.module("@/app/portal/actions", { namedExports: { approvePreviewAction: async () => {}, connectDomainAction: async () => {} } });
+mock.module("@/app/portal/actions", { namedExports: { approvePreviewAction: async () => {}, connectDomainAction: async () => {}, chooseDomainAction: async () => {} } });
 (globalThis as { React?: unknown }).React = react;
 
 const { default: GoingLiveSteps } = await import("./GoingLive");
@@ -22,6 +22,8 @@ const going: GoingLive = {
   oldSiteLosses: [],
   previewUrl: "https://acme.vercel.app",
   domain: "acme.com",
+  domainShowsOldSite: true,
+  settingUpDomain: null,
   dnsHost: "GoDaddy",
   makingChanges: false,
   liveUrl: "https://acme.vercel.app",
@@ -48,7 +50,7 @@ test("the settings to add and the old ones to delete are both listed", () => {
 
 test("an email at risk gets no table, button or promise", () => {
   const html = render({ emailCheck: "at-risk", records: [] });
-  assert.doesNotMatch(html, /<table|<button|keeps working/);
+  assert.doesNotMatch(html, /<table|keeps working|Connect at/);
   assert.match(html, /so we&#x27;ll move your email first/);
 });
 
@@ -111,4 +113,16 @@ test("the steps are written for the company that holds the domain", () => {
 test("a company we have no steps for gets general ones, and an unknown one its server's name", () => {
   assert.match(visibleText(render({ dnsHost: "Hover" })), /Sign in\s+at Hover\s+and open the DNS settings/);
   assert.match(visibleText(render({ dnsHost: "ns1.dmmhosts.com" })), /company that manages your domain[\s\S]*ns1\.dmmhosts\.com[\s\S]*76\.76\.21\.21/);
+});
+
+test("a domain the owner chose since shows no settings until the website is ready for it", () => {
+  const html = render({ domain: "other.com", domainShowsOldSite: false, records: [], settingUpDomain: "working" });
+  assert.match(html, /getting it ready for other\.com/);
+  assert.match(html, /refreshes/);
+  assert.doesNotMatch(html, /<table|Use a different domain/);
+  assert.match(render({ records: [], settingUpDomain: "failed" }), /We&#x27;ve been told/);
+});
+
+test("a domain that never showed their old website isn't said to", () => {
+  assert.doesNotMatch(visibleText(render({ domain: "other.com", domainShowsOldSite: false })), /still see your old website/);
 });

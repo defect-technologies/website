@@ -7,12 +7,12 @@ import type { FlagStatus } from "@/lib/bots";
 import { requireFounder } from "@/server/auth/session";
 import { resolveFlag } from "@/server/bots/flags";
 import { db } from "@/server/db/client";
-import { flags, type Flag } from "@/server/db/schema";
+import { flags, type Business, type Flag } from "@/server/db/schema";
 import { handFlagToClaude } from "@/server/flags/claudeQueue";
 import { handBackToClientCare } from "@/server/inbound/requests";
 import { businessById } from "@/server/leads/businesses";
 import { goLive } from "@/server/runner/goLive";
-import { retryBuild } from "@/server/runner/jobs";
+import { launchBlocker, retryBuild } from "@/server/runner/jobs";
 
 const Resolution = z.object({
   id: z.uuid(),
@@ -21,25 +21,28 @@ const Resolution = z.object({
 });
 type Resolution = z.infer<typeof Resolution>;
 
-async function retry(flag: Flag, founder: string): Promise<string | null> {
-  const lead = flag.businessId ? await businessById(flag.businessId) : null;
-  if (!lead) return null;
-  if (flag.topic === "launch") {
-    await goLive(lead, founder);
-    return "Retried the launch.";
-  }
-  await retryBuild(lead, founder);
-  return "Rebuilt the preview.";
+type Resolved = [Exclude<FlagStatus, "open">, string];
+
+async function retryLaunch(lead: Business, founder: string): Promise<Resolved> {
+  const blocker = launchBlocker(lead);
+  if (blocker) return ["closed", `Not launched: ${blocker}`];
+  await goLive(lead, founder);
+  return ["fixed", "Retried the launch."];
 }
 
-const RESOLVE: Record<Resolution["intent"], (flag: Flag, input: Resolution, founder: string) => Promise<[Exclude<FlagStatus, "open">, string] | null>> = {
+async function retry(flag: Flag, founder: string): Promise<Resolved | null> {
+  const lead = flag.businessId ? await businessById(flag.businessId) : null;
+  if (!lead) return null;
+  if (flag.topic === "launch") return retryLaunch(lead, founder);
+  await retryBuild(lead, founder);
+  return ["fixed", "Rebuilt the preview."];
+}
+
+const RESOLVE: Record<Resolution["intent"], (flag: Flag, input: Resolution, founder: string) => Promise<Resolved | null>> = {
   answer: async (_flag, { answer }) => (answer ? ["answered", answer] : null),
   fixed: async () => ["fixed", "Fixed."],
   dismiss: async () => ["closed", "Dismissed: nothing to do."],
-  retry: async (flag, _input, founder) => {
-    const note = await retry(flag, founder);
-    return note ? ["fixed", note] : null;
-  },
+  retry: (flag, _input, founder) => retry(flag, founder),
 };
 
 /** Hands an open flag to Claude: a Claude Code session picks it up within a few minutes (engine/ops/flag_worker.py). */

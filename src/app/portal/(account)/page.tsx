@@ -3,8 +3,10 @@ import type { Metadata } from "next";
 import { buttonClasses } from "@/components/Button";
 import { Notice } from "@/components/admin/ui";
 import { BusiestTimes, InsightCards, RangePicker, RankedList, ButtonTaps, VisitorsCard } from "@/components/portal/Dashboard";
+import PlanStopped from "@/components/portal/PlanStopped";
 import PortalShell from "@/components/portal/PortalShell";
 import { isConnectResult, type ConnectResult } from "@/lib/domainConnectResult";
+import { isDomainChoice, type DomainChoice } from "@/lib/ownDomain";
 import { hasAnyData, insights, parseRange } from "@/lib/siteAnalytics";
 import { siteName } from "@/server/editor/signInLinks";
 import { siteAnalytics } from "@/server/integrations/webAnalytics";
@@ -32,31 +34,40 @@ function SiteHeading({ name, liveAt }: { name: string; liveAt: string | null }) 
   );
 }
 
+/** There is no checklist for an editor, or for an owner who cancelled. */
+function NothingToDo({ site }: { site: PortalSite }) {
+  if (isOwnerOf(site) && site.cancelledAt) return <PlanStopped site={site} />;
+  return (
+    <p className="text-ink-soft flex items-start gap-2 text-pretty">
+      <Clock size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
+      This website isn&apos;t live yet. You can edit it once it is.
+    </p>
+  );
+}
+
 /** Before launch there are no numbers yet: the page is the checklist for getting the website live. */
-function BeforeLaunch({ context, going, name, connect }: { context: Awaited<ReturnType<typeof portalContext>>; going: GoingLive | null; name: string; connect: ConnectResult | null }) {
+function BeforeLaunch({ context, going, name, connect, choice }: { context: Awaited<ReturnType<typeof portalContext>>; going: GoingLive | null; name: string; connect: ConnectResult | null; choice: DomainChoice | null }) {
   return (
     <PortalShell context={context} path="/portal">
       <SiteHeading name={name} liveAt={null} />
       {going ? (
-        <GoingLiveSteps going={going} slug={context.site.slug} name={name} connect={connect} />
+        <GoingLiveSteps going={going} slug={context.site.slug} name={name} connect={connect} choice={choice} />
       ) : (
-        <p className="text-ink-soft flex items-start gap-2 text-pretty">
-          <Clock size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
-          This website isn&apos;t live yet. You can edit it once it is.
-        </p>
+        <NothingToDo site={context.site} />
       )}
     </PortalShell>
   );
 }
 
-export default async function PortalDashboard({ searchParams }: { searchParams: Promise<{ site?: string; days?: string; connect?: string }> }) {
+export default async function PortalDashboard({ searchParams }: { searchParams: Promise<{ site?: string; days?: string; connect?: string; domain?: string }> }) {
   const query = await searchParams;
   const context = await portalContext(query.site);
   const { site } = context;
   const name = siteName(site.businessName, site.url);
   const lookUpGoingLive = async () => (site.businessId ? goingLiveFor(site) : null);
   const connect = isConnectResult(query.connect) ? query.connect : null;
-  if (!isLive(site)) return <BeforeLaunch context={context} going={await lookUpGoingLive()} name={name} connect={connect} />;
+  const choice = isDomainChoice(query.domain) ? query.domain : null;
+  if (!isLive(site)) return <BeforeLaunch context={context} going={await lookUpGoingLive()} name={name} connect={connect} choice={choice} />;
   const days = parseRange(query.days);
   const [going, analytics, liveAt] = await Promise.all([lookUpGoingLive(), siteAnalytics(analyticsProject(site), days), answeringUrl(site)]);
   if (analytics.state !== "ok") console.error(`[portal] Analytics for ${site.slug} unavailable`, analytics);
@@ -68,7 +79,7 @@ export default async function PortalDashboard({ searchParams }: { searchParams: 
         <SiteHeading name={name} liveAt={liveAt} />
         <RangePicker days={days} site={several ? site.slug : undefined} />
       </div>
-      {going && !isFinished(going) && <GoingLiveSteps going={going} slug={site.slug} name={name} connect={connect} />}
+      {going && !isFinished(going) && <GoingLiveSteps going={going} slug={site.slug} name={name} connect={connect} choice={choice} />}
       {analytics.state !== "ok" && <Notice tone="warn">Your numbers can&apos;t be loaded right now. Check back in a little while.</Notice>}
       {analytics.state === "ok" && !hasAnyData(analytics.data) && (
         <p className="text-ink-soft flex items-start gap-2 text-pretty">

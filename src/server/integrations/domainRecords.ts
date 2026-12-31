@@ -1,8 +1,9 @@
 import "server-only";
 import { VERCEL_A, type LaunchRecord } from "@/lib/launchRecords";
+import { nameInSettings } from "@/lib/ownDomain";
 import { lookupRecords, type RecordType } from "./domain";
 
-export type OldRecord = { type: "A" | "AAAA" | "CNAME"; name: "@" | "www"; value: string };
+export type OldRecord = { type: "A" | "AAAA" | "CNAME"; name: string; value: string };
 export type EmailCheck = "safe" | "at-risk" | "unknown";
 
 const apexOf = (host: string) => host.split(".").slice(-2).join(".");
@@ -39,8 +40,15 @@ async function oldWwwRecords(host: string): Promise<OldRecord[]> {
   return [...recordsAt("A", "www", v4?.filter((value) => value !== VERCEL_A) ?? []), ...recordsAt("AAAA", "www", v6)];
 }
 
+/** What a name under a domain points at now. Its own settings go, and the domain's stay. */
+async function oldSubdomainRecords(host: string, name: string): Promise<OldRecord[]> {
+  return (await oldWwwRecords(host)).map((entry) => ({ ...entry, name }));
+}
+
 /** What still sends visitors to the old website, so it has to be replaced or deleted. */
 export async function oldRecords(domain: string): Promise<OldRecord[]> {
+  const name = nameInSettings(domain);
+  if (name !== "@") return oldSubdomainRecords(domain, name);
   const [v4, v6, www] = await Promise.all([lookupRecords(domain, "A"), lookupRecords(domain, "AAAA"), oldWwwRecords(`www.${domain}`)]);
   return [...recordsAt("A", "@", v4?.filter((value) => value !== VERCEL_A) ?? []), ...recordsAt("AAAA", "@", v6), ...www];
 }

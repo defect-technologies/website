@@ -278,7 +278,7 @@ export async function launchesAreFull(): Promise<boolean> {
 }
 
 /** A launch queued before the client cancelled waits until they resume. */
-const notCancelledBeforeLaunch = sql`not (${previewJobs.kind} in ('launch', 'prepare') and exists (select 1 from ${businesses} where ${businesses.id} = ${previewJobs.businessId} and ${businesses.cancelledAt} is not null and ${businesses.launchedAt} is null))`;
+export const notCancelledBeforeLaunch = sql`not (${previewJobs.kind} in ('launch', 'prepare') and exists (select 1 from ${businesses} where ${businesses.id} = ${previewJobs.businessId} and ${businesses.cancelledAt} is not null and ${businesses.launchedAt} is null))`;
 
 /**
  * Claims the first queued job of a kind this runner can do, in one statement. A build that waits for an address is left. SKIP LOCKED means two runners
