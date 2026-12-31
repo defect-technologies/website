@@ -6,6 +6,20 @@ import type { JobKind } from "./previewJobs";
 /** Used for ETAs until a few builds have finished with a recorded duration. */
 export const DEFAULT_BUILD_MINUTES = 60;
 
+/** The same for a job that stops at three designs. */
+export const DEFAULT_DESIGN_MINUTES = 15;
+
+/**
+ * A build that reports less than this was resumed partway and reports only its last stretch, so its length says nothing
+ * about a whole build. Counting them, and jobs that only draw designs, made the usual build five minutes (30 December).
+ */
+export const SHORTEST_WHOLE_BUILD_MINUTES = 15;
+
+/** How long each kind of the runner's jobs usually takes. */
+export type UsualMinutes = { build: number; designs: number };
+
+export const usualMinutesOf = (job: { drawing: boolean }, usual: UsualMinutes) => (job.drawing ? usual.designs : usual.build);
+
 export type StepParts = { done: number; total: number; words: string };
 
 /** "4/6 Designing and building with Claude (this takes a while)" is step 4 of 6, "Designing and building with Claude". */
@@ -60,16 +74,34 @@ export function shareLeft(step: string): number {
  * When the current build should finish: now plus what's usually left from the step it's on. Counting from its
  * start gave a resumed build at its last check an hour more than it had left (Talin Market, 14 October).
  */
-export function etaFor(job: Pick<PreviewJob, "startedAt" | "claimedAt" | "createdAt" | "step">, minutes: number, now: number): Eta {
+export function etaFor(job: Pick<PreviewJob, "startedAt" | "claimedAt" | "createdAt" | "step"> & { drawing: boolean }, usual: UsualMinutes, now: number): Eta {
   const startedAt = startOf(job);
-  const doneAt = new Date(now + shareLeft(job.step ?? "") * minutes * 60_000);
+  const minutes = usualMinutesOf(job, usual);
+  // The step shares are a whole build's. A job that draws designs spends most of its time in one step, so it counts from its start.
+  const doneAt = job.drawing ? new Date(Math.max(now, startedAt.getTime() + minutes * 60_000)) : new Date(now + shareLeft(job.step ?? "") * minutes * 60_000);
   return { startedAt, doneAt, late: now - startedAt.getTime() > minutes * 1.5 * 60_000 };
 }
 
-/** When each queued job should start: after what's left of the current builds, one usual build length apart. */
-export function queueStarts(count: number, currentDoneAt: Date | null, minutes: number, now: number): Date[] {
-  const first = Math.max(now, currentDoneAt?.getTime() ?? now);
-  return Array.from({ length: count }, (_, index) => new Date(first + index * minutes * 60_000));
+export type QueueStart = {
+  startsAt: Date;
+  /** The job right ahead, when the current one runs long: nobody knows when that ends, so a clock time would be wrong. */
+  after: string | null;
+};
+
+type InWork = { businessName: string; eta: Eta };
+
+/** When each queued job should start: after what's left of the current job, then after the usual length of each job ahead of it. */
+export function queueStarts(queued: { businessName: string; drawing: boolean }[], current: InWork[], usual: UsualMinutes, now: number): QueueStart[] {
+  const last = current.reduce<InWork | null>((latest, job) => (!latest || job.eta.doneAt > latest.eta.doneAt ? job : latest), null);
+  const late = Boolean(last?.eta.late);
+  let time = Math.max(now, last?.eta.doneAt.getTime() ?? now);
+  let ahead = last?.businessName ?? null;
+  return queued.map((job) => {
+    const start = { startsAt: new Date(time), after: late ? ahead : null };
+    time += usualMinutesOf(job, usual) * 60_000;
+    ahead = job.businessName;
+    return start;
+  });
 }
 
 /** Who asked for a job, as a sentence's subject; null when the admin queued it by itself. */

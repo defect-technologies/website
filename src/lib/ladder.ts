@@ -103,17 +103,22 @@ export type LatestJob = { status: PreviewJobStatus; step: string; kind: string; 
 
 /**
  * A lead's newest design boards: they wait for a choice, a founder turned them down and new ones are due, or one was
- * chosen and no build has taken the choice yet.
+ * chosen and the choice still waits for its build or is being built now.
  */
 export type BoardState = "waiting" | "redraw" | "chosen" | null;
 
-/** A lead's boards as the ladder reads them: whether one still waits, and what the last decision about them was. */
-export function boardStateOf(waiting: boolean, decided: { chosenLetter: string | null; builtJobId: string | null } | null): BoardState {
+/**
+ * A lead's boards as the ladder reads them: whether one still waits, and what the last decision about them was. A build
+ * stamps the choice it takes, so a choice stamped by the lead's present job is the one that job builds. Reading it as
+ * used up put Sunshine Pool Covers in Design while its site was being built (30 December).
+ */
+export function boardStateOf(waiting: boolean, decided: { chosenLetter: string | null; builtJobId: string | null } | null, jobId: string | null = null): BoardState {
   if (waiting) return "waiting";
   if (!decided) return null;
   if (isRedrawn(decided.chosenLetter) || revisedLetter(decided.chosenLetter)) return "redraw";
   const chosen = (BOARD_LETTERS as readonly string[]).includes(decided.chosenLetter ?? "");
-  return chosen && !decided.builtJobId ? "chosen" : null;
+  const open = !decided.builtJobId || decided.builtJobId === jobId;
+  return chosen && open ? "chosen" : null;
 }
 
 /** Everything the place of one business depends on, read by src/server/pipeline.ts. */

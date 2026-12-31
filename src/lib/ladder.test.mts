@@ -142,6 +142,8 @@ test("boards read as waiting, due again, chosen and not built, or nothing", () =
   assert.equal(boardStateOf(false, { chosenLetter: "replaced", builtJobId: null }), "redraw");
   assert.equal(boardStateOf(false, { chosenLetter: "b", builtJobId: null }), "chosen");
   assert.equal(boardStateOf(false, { chosenLetter: "b", builtJobId: "job-1" }), null);
+  assert.equal(boardStateOf(false, { chosenLetter: "b", builtJobId: "job-1" }, "job-1"), "chosen");
+  assert.equal(boardStateOf(false, { chosenLetter: "b", builtJobId: "job-1" }, "job-2"), null);
   assert.equal(boardStateOf(false, { chosenLetter: "cleared", builtJobId: null }), null);
   assert.equal(boardStateOf(false, null), null);
 });

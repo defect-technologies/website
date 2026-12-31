@@ -9,6 +9,7 @@ import { causeSpec, type Cause } from "@/lib/ladder";
 import type { Business } from "@/server/db/schema";
 import type { QueueItem } from "@/server/outreach/queue";
 import type { PipelineRow } from "@/server/pipeline";
+import type { QueuedBuild } from "@/server/runner/status";
 import type { SiteDetail } from "@/server/sites/siteDetail";
 import BuildProgress, { clockTime } from "../BuildProgress";
 import CopyCommand from "../CopyCommand";
@@ -127,6 +128,12 @@ function foundCard(context: StepContext): CardParts {
   return { say: "It waits for the runner", sub: "The runner starts the most outdated site first. You can start this one now.", actions: startNow(business), more };
 }
 
+/** When a queued job starts: at a time, or after the job ahead of it when the current one runs long. */
+function startWords({ job, position }: { job: QueuedBuild; position: number }, now: number): string {
+  if (!job.after) return `around ${clockTime(job.startsAt, now)}`;
+  return `when it finishes ${job.after}${position === 1 ? ", which is running long" : ""}`;
+}
+
 function buildInWork({ row, detail }: StepContext, drawing: boolean): CardParts {
   const build = detail.build;
   const what = drawing ? "three designs" : "the site";
@@ -135,7 +142,7 @@ function buildInWork({ row, detail }: StepContext, drawing: boolean): CardParts 
     const first = build.position === 1;
     return {
       say: `Number ${build.position} in the queue`,
-      sub: `The runner starts ${what} around ${clockTime(build.job.startsAt, detail.now)}.`,
+      sub: `The runner starts ${what} ${startWords(build, detail.now)}.`,
       actions: first ? undefined : (
         <Action action={runNextAction} id={build.job.id} variant="soft" icon={<ArrowLineUp size={18} weight="bold" aria-hidden="true" />}>
           Move to the front

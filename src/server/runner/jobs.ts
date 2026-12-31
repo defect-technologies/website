@@ -246,7 +246,7 @@ const newestBoardDecided = (decision: ReturnType<typeof sql>) =>
     and not exists (select 1 from ${designBoards} newer where newer.business_id = decided.business_id and newer.created_at > decided.created_at))`;
 
 /** Every way a board is drawn again (src/lib/boards.ts): three new, with or without a selected option, Redraw all, or a revision. */
-const redrawWaits = newestBoardDecided(
+export const redrawWaits = newestBoardDecided(
   sql`(decided.chosen_letter in (${REDRAWN}, ${REPLACED}) or starts_with(decided.chosen_letter, ${REDRAWN_PREFIX}) or starts_with(decided.chosen_letter, ${REVISE_PREFIX}))`,
 );
 

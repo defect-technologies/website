@@ -64,7 +64,7 @@ function Queue({ jobs, now }: { jobs: QueuedBuild[]; now: number }) {
                   {requestSentence(job)}
                 </span>
               </span>
-              <span className="text-ink-soft text-sm tabular-nums">starts ~{clockTime(job.startsAt, now)}</span>
+              <span className="text-ink-soft text-sm tabular-nums">{job.after ? `starts after ${job.after}` : `starts ~${clockTime(job.startsAt, now)}`}</span>
               {index > 0 ? <RunNext job={job} /> : <span aria-hidden="true" className="size-10" />}
             </li>
           ))}

@@ -144,16 +144,18 @@ function jobFacts(job: PipelineJob | null, abandoned: Set<string>): LadderFacts[
   return job ? { status: job.status, step: job.step, kind: job.kind, note: job.note, abandoned: abandoned.has(job.id) } : null;
 }
 
+const boardOf = (boards: BoardFacts | undefined, job: PipelineJob | null) => boardStateOf(Boolean(boards?.waitingId), boards?.decided ?? null, job?.id);
+
 function factsOf(business: Business, sources: Sources): LadderFacts {
-  const boards = sources.boards.get(business.id);
   const built = sources.built.get(business.id);
   const thread = sources.threads.get(business.id);
+  const job = sources.jobs.get(business.id) ?? null;
   const lastMessage = thread?.lastDirection ?? null;
   return {
     ...ownFacts(business),
     followUpDue: sources.followUpsDue.has(business.id),
-    job: jobFacts(sources.jobs.get(business.id) ?? null, sources.abandoned),
-    board: boardStateOf(Boolean(boards?.waitingId), boards?.decided ?? null),
+    job: jobFacts(job, sources.abandoned),
+    board: boardOf(sources.boards.get(business.id), job),
     review: sources.reviews.get(business.id) ?? null,
     builtByRunner: Boolean(built),
     repaired: Boolean(built?.repaired),

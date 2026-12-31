@@ -281,6 +281,12 @@ export type BoardChoice = { letter: BoardLetter; feedback: string; by: string; r
 export const choiceBuildFailed = sql<boolean>`exists (select 1 from ${previewJobs} failed where failed.id = ${designBoards}.built_job_id and failed.status = 'failed'
   and not exists (select 1 from ${previewJobs} later where later.business_id = ${designBoards}.business_id and later.status = 'done' and later.step <> ${BOARDS_STEP} and later.finished_at > failed.finished_at))`;
 
+/** Whether a preview job builds a chosen option: unbuiltDecision and its letter, for a query that reads many jobs. */
+export const takesChoice = sql<boolean>`coalesce((select ${designBoards}.chosen_letter in ${[...BOARD_LETTERS]} from ${designBoards}
+  where ${designBoards}.business_id = ${previewJobs}.business_id and ${designBoards}.chosen_at is not null
+    and (${designBoards}.built_job_id is null or ${designBoards}.built_job_id = ${previewJobs}.id or ${choiceBuildFailed})
+  order by ${designBoards}.chosen_at desc limit 1), false)`;
+
 /** Ends the wait of every choice whose build failed. The job that drew the boards is stamped, since no build ever takes it. */
 async function letGoFailedChoices(businessId: string): Promise<void> {
   await (await db()).update(designBoards).set({ builtJobId: sql`${designBoards.jobId}` }).where(and(eq(designBoards.businessId, businessId), choiceBuildFailed));
