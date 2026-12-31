@@ -28,6 +28,9 @@ export const SKIPPED_STEP = "Skipped: their site is already good";
 /** A queued build of a business that opted out. Stored like a skip, and counted like one. */
 export const CANCELLED_STEP = "Cancelled: they opted out";
 
+/** Whether the build was cancelled because the business wants nothing from us. */
+export const isCancelled = (job: { step?: string | null } | null | undefined): boolean => job?.step === CANCELLED_STEP;
+
 /** The steps of a failed job that never ran a build, so it is neither a failure nor one of the day's builds. */
 export const ERASED_STEP = "Cancelled: a founder is deleting them";
 
@@ -136,9 +139,6 @@ export function changesBuiltPreview(note: string, previewUrl: string): boolean {
 
 /** The name the runner's own requests carry, such as the retry of a failed build. */
 export const RUNNER_ACTOR = "bot:runner";
-
-/** Whether a person asked for the build. The runner, its own picks and the other bots sign with a name, a person with their address. */
-export const isAskedByPerson = (requestedBy: string): boolean => requestedBy.includes("@");
 
 /** What "Build it anyway" sends without a founder's own words. A runner from before `asked` skips a build with no note. */
 export const BUILD_ANYWAY_NOTE = "Build this site even if their current one is good.";

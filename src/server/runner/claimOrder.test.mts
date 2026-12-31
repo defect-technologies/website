@@ -10,6 +10,7 @@ import { after, beforeEach, mock, test } from "node:test";
 import { startEmptyTestDatabase } from "../emptyTestDatabase";
 
 mock.module("server-only", { namedExports: {} });
+process.env.ADMIN_EMAILS = "brendan@g.studio";
 process.env.AUTH_SECRET ??= "test-only-auth-secret-test-only-auth-secret";
 process.env.EDITOR_SECRET = "test-editor-secret-test-editor-secret";
 
@@ -17,11 +18,11 @@ const closeDatabase = await startEmptyTestDatabase();
 after(closeDatabase);
 const { eq } = await import("drizzle-orm");
 const { db } = await import("../db/client");
-const { businesses, designBoards, previewJobs } = await import("../db/schema");
+const { businesses, designBoards, doNotContact, previewJobs } = await import("../db/schema");
 const { builtPreview, buildsToday, failuresInARow, latestJob, launchBlocker, requestPreview, runNext, updateJob } = await import("./jobs");
 const { claimNext } = await import("./api");
 const { updateRunnerSettings } = await import("./settings");
-const { NEW_DESIGN_NOTE } = await import("@/lib/previewJobs");
+const { CANCELLED_STEP, NEW_DESIGN_NOTE } = await import("@/lib/previewJobs");
 const database = await db();
 
 type Claim = { job: { id: string; note: string }; lead: { id: string; slug: string }; asked?: boolean; boards?: boolean; boardsAgain?: unknown; board?: unknown };
@@ -94,6 +95,18 @@ test("only a build a founder asked for is marked as asked, also when the runner 
   await requestPreview(gone, "brendan@g.studio");
   await database.update(businesses).set({ stage: "opted_out" }).where(eq(businesses.id, gone.id));
   assert.equal(await ask(), null);
+});
+
+test("a claim cancels the build of a do-not-contact business and takes the next, and still serves a client on that list", async () => {
+  const blocked = await lead();
+  const client = await lead({ stage: "live", paidAt: new Date(), cancelledAt: new Date() });
+  const domains = [blocked, client].map((row) => row.email.split("@")[1]);
+  await database.insert(doNotContact).values(domains.map((domain) => ({ domain, reason: "asked us to stop" })));
+  await requestPreview(blocked, "brendan@g.studio");
+  await requestPreview(client, "brendan@g.studio", "Change the phone number.");
+  assert.equal((await ask())?.lead.id, client.id);
+  const job = await latestJob(blocked.id, "preview");
+  assert.deepEqual([job?.status, job?.step], ["failed", CANCELLED_STEP]);
 });
 
 test("designs go on past the daily cap, and builds stop at it", async () => {

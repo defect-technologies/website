@@ -13,7 +13,7 @@ import { isReachable } from "./leads/reachable";
 import type { ThreadSummary } from "./mail/threads";
 import { sendsByItself } from "./outreach/autoSend";
 import { flagsOnce, queueOnce, runnerSettingsOnce, threadsOnce } from "./requestCache";
-import { askedByPerson, businessesAsked, newestFirst } from "./runner/jobs";
+import { businessesAsked, newestFirst } from "./runner/jobs";
 import { runnerStatus } from "./runner/status";
 
 /** The build columns the pipeline reads. The log, critic notes and launch result stay in the database. */
@@ -57,7 +57,7 @@ async function latestJobs(): Promise<Map<string, PipelineJob>> {
       claimedAt: previewJobs.claimedAt,
       startedAt: previewJobs.startedAt,
       finishedAt: previewJobs.finishedAt,
-      askedByFounder: sql<boolean>`${askedByPerson(asked.requestedBy)}`,
+      askedByFounder: sql<boolean>`${asked.businessId} is not null`,
     })
     .from(previewJobs)
     .leftJoin(asked, eq(asked.businessId, previewJobs.businessId))

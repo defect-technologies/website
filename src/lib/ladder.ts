@@ -1,5 +1,5 @@
 import { BOARD_LETTERS, isRedrawn, revisedLetter } from "./boards";
-import { changesBuiltPreview, isBoards, isSkipped, type PreviewJobStatus } from "./previewJobs";
+import { changesBuiltPreview, isBoards, isCancelled, isSkipped, type PreviewJobStatus } from "./previewJobs";
 import type { Stage } from "./stages";
 
 /**
@@ -200,8 +200,8 @@ function stoppedBuild(facts: LadderFacts): Place | null {
 /** Work that was asked for and that no runner takes, because we can't write to the business. A build that already runs goes on, and one a founder asked for that failed says so first. */
 function waitsForAddress(facts: LadderFacts): boolean {
   if (facts.reachable || ["claimed", "running"].includes(facts.job?.status ?? "")) return false;
-  const failedByItself = failedBuild(facts) && !facts.job?.askedByFounder;
-  return failedByItself || facts.board === "redraw" || isActiveJob(facts.job);
+  if (stoppedBuild(facts)) return !facts.job?.askedByFounder;
+  return facts.board === "redraw" || isActiveJob(facts.job);
 }
 
 /** A design or a build in progress, which says more about where the business is than its stage does. */
@@ -210,7 +210,8 @@ function workPlace(facts: LadderFacts, settings: LadderSettings): Place | null {
   if (waitsForAddress(facts)) return facts.stage === "new" ? at("found", "found_no_email") : sendPlace(facts, settings);
   const job = buildInWork(facts);
   if (job) return jobPlace(job, facts, settings);
-  if (facts.board === "redraw") return at("design", "design_queued");
+  // New designs that were asked for and failed for good are not on their way any more.
+  if (facts.board === "redraw" && !stoppedBuild(facts)) return at("design", "design_queued");
   if (facts.job?.status === "waiting_for_usage") return at("build", "build_paused");
   return stoppedBuild(facts);
 }
@@ -234,7 +235,8 @@ function sendPlace(facts: LadderFacts, settings: LadderSettings): Place {
 
 /** Stage new: not built, in work, or built and held back for a founder's look. */
 function newPlace(facts: LadderFacts, settings: LadderSettings): Place {
-  if (isSkipped(facts.job) && !skippedAskedBuild(facts)) return at("closed", "closed_passed");
+  const notBuilt = isSkipped(facts.job) || isCancelled(facts.job);
+  if (notBuilt && !facts.job?.askedByFounder) return at("closed", "closed_passed");
   const work = workPlace(facts, settings);
   if (work) return work;
   const built = facts.job?.status === "done" && !isBoards(facts.job) && Boolean(facts.previewUrl);
@@ -286,16 +288,23 @@ function lostPlace(facts: LadderFacts): Place {
   return at("closed", facts.firstSent ? "closed_lost" : "closed_by_you");
 }
 
-/** An owner who is looking waits for the build that stopped, unless they wrote last: then their email comes first. */
-const unlessBuildStopped = (place: (facts: LadderFacts) => Place) => (facts: LadderFacts) =>
-  (facts.lastMessage !== "in" && stoppedBuild(facts)) || place(facts);
+/**
+ * An owner who is looking waits for the build that stopped, unless they wrote last: then their email comes first, but
+ * never before a build a founder asked for. With no preview to look at, a build in work is where the business is.
+ */
+const unlessBuildFirst = (place: (facts: LadderFacts) => Place) => (facts: LadderFacts, settings: LadderSettings) => {
+  const job = facts.previewUrl ? null : buildInWork(facts);
+  if (job && facts.reachable) return jobPlace(job, facts, settings);
+  const stopped = facts.lastMessage !== "in" || facts.job?.askedByFounder ? stoppedBuild(facts) : null;
+  return stopped ?? place(facts);
+};
 
 const BY_STAGE: Record<Stage, (facts: LadderFacts, settings: LadderSettings) => Place> = {
   new: newPlace,
   preview_built: builtPlace,
-  sent: unlessBuildStopped(emailedPlace),
-  clicked: unlessBuildStopped(emailedPlace),
-  replied: unlessBuildStopped(talkingPlace),
+  sent: unlessBuildFirst(emailedPlace),
+  clicked: unlessBuildFirst(emailedPlace),
+  replied: unlessBuildFirst(talkingPlace),
   paid: setupPlace,
   live: livePlace,
   lost: lostPlace,

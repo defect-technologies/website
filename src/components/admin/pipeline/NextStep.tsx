@@ -7,11 +7,13 @@ import type { OutreachSettings } from "@/lib/emailTemplate";
 import { businessPath, reviewPath } from "@/lib/adminPaths";
 import { planHasEnded } from "@/lib/cancellation";
 import { causeSpec, type Cause } from "@/lib/ladder";
+import { isCancelled } from "@/lib/previewJobs";
 import { skipReason } from "@/lib/skipReason";
 import { standingOf } from "@/lib/standing";
 import type { Business } from "@/server/db/schema";
 import type { QueueItem } from "@/server/outreach/queue";
 import type { PipelineRow } from "@/server/pipeline";
+import { failureReason } from "@/server/runner/diagnose";
 import type { QueuedBuild } from "@/server/runner/status";
 import type { SiteDetail } from "@/server/sites/siteDetail";
 import BuildProgress, { clockTime } from "../BuildProgress";
@@ -191,18 +193,30 @@ function BuildAnyway({ business }: { business: Business }) {
   );
 }
 
-function skippedCard({ row, detail }: StepContext): CardParts {
+function PassOn({ business }: { business: Business }) {
+  return (
+    <Action action={passAction} id={business.id} variant="ghost" icon={<XCircle size={18} aria-hidden="true" />}>
+      Pass on this business
+    </Action>
+  );
+}
+
+const cancelledCard = ({ row }: StepContext): CardParts => ({
+  say: "The build was cancelled because they opted out",
+  sub: "Their email, website or Google listing is on the do-not-contact list, so nothing is built for them or sent to them.",
+  actions: row.place.step !== "closed" && <PassOn business={row.business} />,
+});
+
+function skippedCard(context: StepContext): CardParts {
+  const { row, detail } = context;
+  if (isCancelled(detail.jobs[0])) return cancelledCard(context);
   const { because, words } = skipReason(detail.jobs[0]?.criticVerdict ?? "");
   const asked = row.place.cause === "build_skipped";
   return {
     say: asked ? `The runner skipped your build because ${because}` : `Skipped because ${because}`,
     sub: words,
     body: <BuildAnyway business={row.business} />,
-    actions: asked && (
-      <Action action={passAction} id={row.business.id} variant="ghost" icon={<XCircle size={18} aria-hidden="true" />}>
-        Pass on this business
-      </Action>
-    ),
+    actions: asked && <PassOn business={row.business} />,
   };
 }
 
@@ -234,7 +248,8 @@ function buildInWork({ row, detail }: StepContext, drawing: boolean): CardParts 
 function failedCard(context: StepContext): CardParts {
   const { row, detail, command } = context;
   const job = detail.jobs[0];
-  const verdict = job?.criticVerdict || "The runner tried two times and stopped.";
+  if (isCancelled(job)) return cancelledCard(context);
+  const verdict = job?.criticVerdict || failureReason(job?.logTail ?? "") || "The runner stopped and gave no reason.";
   return {
     say: "The build failed",
     sub: (

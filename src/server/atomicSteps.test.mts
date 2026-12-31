@@ -132,6 +132,23 @@ test("a request from a business that opted out builds nothing and stays open for
   assert.deepEqual(await (await db()).select().from(previewJobs).where(eq(previewJobs.businessId, lead.id)), []);
 });
 
+test("a request brings back a business we passed on, and leaves a client who cancelled where they are", async () => {
+  const { acceptRequest } = await import("./inbound/requests");
+  const { db } = await import("./db/client");
+  const { businesses } = await import("./db/schema");
+  const { eq } = await import("drizzle-orm");
+  const stageAfter = async (slug: string, fields: object) => {
+    const email = `owner@${slug}.example`;
+    const request = await newRequest({ email });
+    const [lead] = await (await db()).insert(businesses).values({ businessName: slug, slug, linkCode: slug, stage: "lost", email, ...fields } as never).returning();
+    await acceptRequest(request.id, { name: "", email, businessName: slug, website: "", about: "A bakery" }, "a");
+    const [after] = await (await db()).select().from(businesses).where(eq(businesses.id, lead.id));
+    return after.stage;
+  };
+  assert.equal(await stageAfter("passed-bakery", {}), "new");
+  assert.equal(await stageAfter("cancelled-bakery", { previewUrl: "https://c.vercel.app", paidAt: new Date(), cancelledAt: new Date() }), "lost");
+});
+
 test("two bot replies to one email send one email", async () => {
   const { replyToInbound } = await import("./bots/inbound");
   const request = await newRequest({ source: "email", kind: "bot", subject: "Hours?" });

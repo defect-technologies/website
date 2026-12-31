@@ -1,11 +1,12 @@
 import "server-only";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { planHasEnded } from "@/lib/cancellation";
 import type { LaunchRecord } from "@/lib/launchRecords";
 import { REDRAWN, REDRAWN_PREFIX, REPLACED, REVISE_PREFIX } from "@/lib/boards";
-import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, FAULT_STEP, founderNote, isAskedByPerson, LAUNCHES_AT_ONCE, type JobKind, joinNotes, NOT_BUILT_STEPS, type PreviewJobStatus, RETRY_NOTE, RUNNER_ACTOR } from "@/lib/previewJobs";
+import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, FAULT_STEP, founderNote, LAUNCHES_AT_ONCE, type JobKind, joinNotes, NOT_BUILT_STEPS, type PreviewJobStatus, RETRY_NOTE } from "@/lib/previewJobs";
 import { record } from "../activity";
 import { db, type Db } from "../db/client";
+import { env } from "../env";
 import { businesses, designBoards, previewJobs, type Business, type PreviewJob } from "../db/schema";
 import { launchHostOf } from "../integrations/domain";
 import { businessById, updateBusiness } from "../leads/businesses";
@@ -35,13 +36,15 @@ const carries = (notes: string, note: string) => `\n\n${notes}\n\n`.includes(`\n
 
 const appended = (column: typeof previewJobs.note | typeof previewJobs.nextNote, note: string) => sql`concat_ws(E'\\n\\n', nullif(${column}, ''), ${note}::text)`;
 
+const isByFounder = (requestedBy: string) => env.founderEmails().includes(requestedBy.trim().toLowerCase());
+
 /**
  * A founder asks for a build that the runner already picked by itself: the job is theirs from then on, so it is not
  * skipped. A job with a note keeps its asker, because the note says who the build is for and it is never skipped.
  */
 async function takeOver(existing: PreviewJob, requestedBy: string): Promise<PreviewJob> {
-  const pickedByRunner = existing.kind === "preview" && !isAskedByPerson(existing.requestedBy) && !founderNote(existing.note);
-  if (!pickedByRunner || !isAskedByPerson(requestedBy)) return existing;
+  const pickedByRunner = existing.kind === "preview" && !isByFounder(existing.requestedBy) && !founderNote(existing.note);
+  if (!pickedByRunner || !isByFounder(requestedBy)) return existing;
   const [job] = await (await db()).update(previewJobs).set({ requestedBy }).where(eq(previewJobs.id, existing.id)).returning();
   await record(requestedBy, "asked for the build that was on its way", { businessId: existing.businessId });
   return job ?? existing;
@@ -128,26 +131,22 @@ export const newestFirst = [
   desc(previewJobs.createdAt),
 ];
 
-/** The preview build each business was last asked for. The runner's own retry of a build is not a new request. */
+/** The businesses a founder asked a preview for. It stays their request when a designer then picks the design, or the runner tries again. */
 export function businessesAsked(database: Db) {
   return database
-    .selectDistinctOn([previewJobs.businessId], { businessId: previewJobs.businessId, requestedBy: previewJobs.requestedBy })
+    .selectDistinct({ businessId: previewJobs.businessId })
     .from(previewJobs)
-    .where(and(eq(previewJobs.kind, "preview"), ne(previewJobs.requestedBy, RUNNER_ACTOR)))
-    .orderBy(previewJobs.businessId, ...newestFirst)
+    .where(and(eq(previewJobs.kind, "preview"), inArray(sql`lower(${previewJobs.requestedBy})`, env.founderEmails())))
     .as("asked");
 }
 
-/** `isAskedByPerson` (lib/previewJobs.ts), asked of a column. */
-export const askedByPerson = (requestedBy: SQLWrapper) => sql`coalesce(position('@' in ${requestedBy}) > 0, false)`;
-
-/** Whether a founder asked for the build this job is, or for the one it retries. */
+/** Whether a founder asked for this business's build. */
 export async function askedByFounder(job: PreviewJob): Promise<boolean> {
   if (job.kind !== "preview") return false;
   const database = await db();
   const asked = businessesAsked(database);
-  const [row] = await database.select({ requestedBy: asked.requestedBy }).from(asked).where(eq(asked.businessId, job.businessId));
-  return isAskedByPerson(row?.requestedBy ?? "");
+  const rows = await database.select().from(asked).where(eq(asked.businessId, job.businessId));
+  return rows.length > 0;
 }
 
 export type LaunchResult = { projectId: string; liveUrl: string; records: LaunchRecord[]; approvedPreview?: string };
@@ -345,7 +344,7 @@ export async function claimJob(runnerName: string, jobId: string): Promise<Previ
   const [job] = await (await db())
     .update(previewJobs)
     .set(claimedBy(runnerName))
-    .where(and(eq(previewJobs.id, jobId), eq(previewJobs.status, "queued")))
+    .where(and(eq(previewJobs.id, jobId), eq(previewJobs.status, "queued"), sql`not ${jobOfTurnedAway}`))
     .returning();
   return job ?? null;
 }

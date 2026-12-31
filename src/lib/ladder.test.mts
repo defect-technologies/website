@@ -96,6 +96,10 @@ test("an owner who is looking at a preview waits for the build that failed, unle
   assert.equal(causeOf(lead({ stage: "replied", job: failed, lastMessage: "in" })), "talking_ours");
 });
 
+test("new designs that failed for good show as failed, not as queued", () => {
+  assert.deepEqual(placeOf(lead({ board: "redraw", job: job("failed", { step: "Failed", askedByFounder: true }) }), SETTINGS), { step: "build", cause: "build_failed" });
+});
+
 test("a built site waits in Check until someone approves it", () => {
   assert.equal(causeOf(built()), "check_waiting");
   assert.equal(causeOf(built({ repaired: true })), "check_repair");

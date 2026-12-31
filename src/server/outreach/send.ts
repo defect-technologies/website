@@ -16,6 +16,7 @@ import { htmlFor } from "../bots/reply";
 import { requestThreads } from "../inbound/threads";
 import { STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
 import { outreachSettings } from "../settings";
+import { unsentStage } from "@/lib/stages";
 import { sendRefusal } from "@/lib/previewLiveness";
 import { blockers, composeBody, composeSubject, type EmailKind, type RequestThread, type SendContext } from "./compose";
 import { EMAILED_FOR_ANOTHER, emailedAddresses, emailedForAnother } from "./emailed";
@@ -263,8 +264,7 @@ export async function skipLead(business: Business, founder: Founder, reason: str
 
 /** A skipped lead goes back to the stage that keeps it in the queue it came from. One with no preview yet is new again. */
 export async function unskipLead(business: Business, founder: Founder) {
-  const unsent = business.previewUrl ? "preview_built" : "new";
-  const stage = business.firstSentAt ? (business.clickedAt ? "clicked" : "sent") : unsent;
+  const stage = business.firstSentAt ? (business.clickedAt ? "clicked" : "sent") : unsentStage(business);
   await updateBusiness(business.id, { stage });
   await record(founder.email, "put back in the queue", { businessId: business.id });
 }

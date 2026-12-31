@@ -36,6 +36,7 @@ import { maybePickForSpotCheck } from "../spotChecks";
 import { approvedPreviewOf, askedByFounder, autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, lockReport, orphanedJobs, queuedPreviewJobs, releaseReport, requestPreview, updateJob } from "./jobs";
 import { clearFailureStreak, flagFailure, recordLeadFailure, recordMachineFault } from "./faults";
 import { buildSavedNotes } from "./followUp";
+import { refusedToBuild } from "./refuse";
 import { repairChecks, repairNotesFor, RepairsField } from "./repairs";
 import { finishLaunched, finishPrepared, queueNextPrepare } from "./goLive";
 import { activePause, runnerSettings, updateRunnerSettings } from "./settings";
@@ -216,6 +217,14 @@ async function claimWork(asker: Asker, limits: Limits): Promise<PreviewJob | nul
   return limits.settings.designBoards ? claimDesignWork(asker.runnerName, limits.settings) : claimBuildWork(asker.runnerName, limits);
 }
 
+/** The next job whose business may be built for. Each one that may not is cancelled on the way, so the loop ends. */
+async function claimAllowedWork(asker: Asker, limits: Limits): Promise<PreviewJob | null> {
+  for (;;) {
+    const job = await claimWork(asker, limits);
+    if (!job || !(await refusedToBuild(job))) return job;
+  }
+}
+
 /** A chosen design is always built and turned-down boards are always drawn again; otherwise isRepair decides. */
 const repairing = (job: PreviewJob, built: BuiltPreview, kit: string, decided: { choice: unknown; redraw: unknown }) => !decided.choice && !decided.redraw && isRepair(job, built, kit);
 
@@ -261,7 +270,7 @@ export async function claimNext(key: BotKey, request: Request) {
   const asker: Asker = { runnerName, kit: kitOf(search), search };
   for (const orphan of await orphanedJobs(runnerName)) await recordMachineFault(orphan, await leadForJob(orphan), "The runner was cut off and asked for new work.");
   const limits = await limitsNow();
-  const job = await claimWork(asker, limits);
+  const job = await claimAllowedWork(asker, limits);
   if (!job) return idle(launchesOnly(search) ? "No site is waiting to go live." : await whyIdle(limits), Boolean(limits.settings.stopped));
   try {
     return await claimPayload(job, asker);

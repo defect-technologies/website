@@ -1,9 +1,10 @@
 import "server-only";
 import { createHmac } from "node:crypto";
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { awaitsReplyAfterAnswer, INBOUND_PRICE_ARM, isAutomaticMail, type InboundKind, type InboundSource, type InboundStatus } from "@/lib/inbound";
 import { attachmentRecords } from "@/lib/attachments";
 import { replySubject } from "@/lib/emailLinks";
+import { isClient, unsentStage } from "@/lib/stages";
 import { record } from "../activity";
 import type { Cap } from "../attempts";
 import { db } from "../db/client";
@@ -12,8 +13,8 @@ import { env } from "../env";
 import { emailFounders } from "../flags/notify";
 import { resolveFlag } from "../bots/flags";
 import { htmlFor } from "../bots/reply";
-import { businessById, updateBusiness } from "../leads/businesses";
-import { isSharedMailDomain, leadsByDomain } from "../leads/contactKeys";
+import { blockedContacts, businessById, updateBusiness } from "../leads/businesses";
+import { isBlocked, isSharedMailDomain, leadsByDomain } from "../leads/contactKeys";
 import { newLinkCode, uniqueSlug } from "../leads/import";
 import { turnedAway } from "../leads/turnedAway";
 import { SendOutcomeUnknown, type IncomingEmail } from "../mail/gmail";
@@ -244,16 +245,32 @@ async function resolveClaimedFlag(request: InboundRequest, by: string) {
   await resolveFlag(request.flagId, "closed", flag?.status === "answered" ? `${flag.note}\n\n${done}` : done, by);
 }
 
-/** The lead we already have for this business. No preview is built for one that opted out, so a founder answers them. */
+/** The lead we already have for this business. No preview is built for one that opted out or is on the do-not-contact list, so a founder answers them. */
 async function leadToAccept(fields: AcceptFields): Promise<Business | null> {
   const found = (await leadMatcher())(fields);
-  if (found && turnedAway(found)) throw new InboundError(`${found.businessName} opted out before, so we can't build for them here. Answer them by email.`);
+  if (found && isClient(found)) return found;
+  const blocked = await blockedContacts();
+  const optedOut = found ? turnedAway(found) || isBlocked(blocked, found) : false;
+  if (optedOut || isBlocked(blocked, fields)) throw new InboundError(`${found?.businessName ?? fields.businessName} opted out before, so we can't build for them here. Answer them by email.`);
   return found;
+}
+
+/**
+ * A business that was set aside asks us now, so it leaves Closed. One we emailed before is in a conversation, and gets
+ * no cold follow-up. A client who cancelled stays: only a new plan brings them back (clients/returningClient.ts).
+ */
+async function reopen(lead: Business) {
+  const stage = lead.firstSentAt ? "replied" : unsentStage(lead);
+  await (await db())
+    .update(businesses)
+    .set({ stage, updatedAt: new Date() })
+    .where(and(eq(businesses.id, lead.id), eq(businesses.stage, "lost"), isNull(businesses.paidAt)));
 }
 
 async function makeLeadWithPreview(request: InboundRequest, fields: AcceptFields, found: Business | null, by: string) {
   const lead = found ? await adoptLead(found, fields) : await createLead(fields, request);
   if (!lead.previewUrl) await requestPreview(lead, by);
+  await reopen(lead);
   return lead;
 }
 

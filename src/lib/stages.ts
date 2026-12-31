@@ -21,6 +21,9 @@ export function stagesBefore(stage: Stage): Stage[] {
   return PIPELINE.slice(0, PIPELINE.indexOf(stage));
 }
 
+/** Where a business that was set aside before its first email goes back to. */
+export const unsentStage = ({ previewUrl }: { previewUrl: string }): Stage => (previewUrl ? "preview_built" : "new");
+
 /** A business that pays us, or has: it gets client email, not sales email. */
 export const isClient = ({ stage, paidAt }: { stage: Stage; paidAt: Date | null }) => stage === "paid" || stage === "live" || Boolean(paidAt);
 
