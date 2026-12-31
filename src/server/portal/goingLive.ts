@@ -7,7 +7,7 @@ import { domainFacts, launchDomainOf } from "../integrations/domain";
 import { oldRecords, partlyMoved, type EmailCheck, type OldRecord } from "../integrations/domainRecords";
 import { pendingOneClick, type OneClick } from "../integrations/oneClickDns";
 import { businessById } from "../leads/businesses";
-import { runningJobExists } from "../runner/jobs";
+import { launchesAreFull } from "../runner/jobs";
 import type { PortalSite } from "../sites/clientSites";
 import { mailCheck } from "../sites/domainCare";
 
@@ -29,7 +29,7 @@ export type GoingLive = {
   partlyMoved: boolean;
   /** What the old website does that the new one doesn't yet, as sentences. */
   oldSiteLosses: string[];
-  /** The launch waits for the job the runner is on. */
+  /** The launch waits for another site that is going live. */
   launchQueuedBehind: boolean;
   /** The DNS provider where the owner can approve the records in one step, or null when they add them by hand. */
   oneClickAt: string | null;
@@ -88,7 +88,7 @@ async function launchProgress(launch: LaunchState, emailCheck: EmailCheck) {
   return {
     liveUrl: launch.liveUrl,
     records: emailCheck === "safe" ? launch.records : [],
-    launchQueuedBehind: launch.status === "queued" && (await runningJobExists()),
+    launchQueuedBehind: launch.status === "queued" && (await launchesAreFull()),
   };
 }
 

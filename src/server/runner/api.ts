@@ -81,6 +81,9 @@ async function limitsNow(): Promise<Limits> {
 /** A launch uses no Claude: it goes ahead through a pause or the daily cap, for a runner that says it can do one. */
 const WITHOUT_CLAUDE: JobKind[] = ["launch"];
 
+/** One lane of the runner only launches (only=launch), so a client who has paid never waits for a build. */
+const launchesOnly = (search: URLSearchParams) => search.get("only") === "launch";
+
 /** The kinds of work this runner may take now. A runner from before a kind existed doesn't send its can=, so it's never handed one. */
 function kindsAllowed(search: URLSearchParams, noBuilds: string | null): JobKind[] {
   const can = search.getAll("can");
@@ -195,6 +198,7 @@ async function claimAsked(asker: Asker, limits: Limits): Promise<PreviewJob | nu
 
 /** The next job: work a founder or client is waiting on first, then new designs a founder asked for, then the runner's own. */
 async function claimWork(asker: Asker, limits: Limits): Promise<PreviewJob | null> {
+  if (launchesOnly(asker.search)) return claimNextJob(asker.runnerName, ["launch"]);
   const asked = await claimAsked(asker, limits);
   if (asked || limits.paused) return asked;
   // New designs a founder asked for build nothing, so they go ahead past the daily cap, and before any the runner draws itself.
@@ -249,7 +253,7 @@ export async function claimNext(key: BotKey, request: Request) {
   for (const orphan of await orphanedJobs(runnerName)) await recordMachineFault(orphan, await leadForJob(orphan), "The runner was cut off and asked for new work.");
   const limits = await limitsNow();
   const job = await claimWork(asker, limits);
-  if (!job) return idle(await whyIdle(limits), Boolean(limits.settings.stopped));
+  if (!job) return idle(launchesOnly(search) ? "No site is waiting to go live." : await whyIdle(limits), Boolean(limits.settings.stopped));
   try {
     return await claimPayload(job, asker);
   } catch (error) {

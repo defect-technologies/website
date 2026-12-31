@@ -32,11 +32,18 @@ const [lead] = await database
 await openPortal(lead, "owner@bakery.example", "test");
 const checklist = async () => goingLiveFor((await portalSitesFor("owner@bakery.example"))[0]);
 
-test("a queued launch says when it waits behind a running job", async () => {
+test("a queued launch waits for other launches, and never for a build", async () => {
   await requestPreview(lead, "test", "", "launch");
   assert.equal((await checklist())?.launchQueuedBehind, false);
-  const [other] = await database.insert(businesses).values({ businessName: "Garage", slug: "garage", linkCode: "garage" } as never).returning();
-  await database.insert(previewJobs).values({ businessId: other.id, requestedBy: "test", status: "running" });
+  const running = async (slug: string, kind: "preview" | "launch") => {
+    const [other] = await database.insert(businesses).values({ businessName: slug, slug, linkCode: slug } as never).returning();
+    await database.insert(previewJobs).values({ businessId: other.id, requestedBy: "test", status: "running", kind });
+  };
+  await running("garage", "preview");
+  await running("florist", "preview");
+  await running("dentist", "launch");
+  assert.equal((await checklist())?.launchQueuedBehind, false);
+  await running("tailor", "launch");
   assert.equal((await checklist())?.launchQueuedBehind, true);
 });
 

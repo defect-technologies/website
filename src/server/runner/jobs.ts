@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, notInArray, or, s
 import { planHasEnded } from "@/lib/cancellation";
 import type { LaunchRecord } from "@/lib/launchRecords";
 import { REDRAWN, REDRAWN_PREFIX, REPLACED, REVISE_PREFIX } from "@/lib/boards";
-import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, FAULT_STEP, founderNote, type JobKind, joinNotes, NOT_BUILT_STEPS, type PreviewJobStatus, RETRY_NOTE } from "@/lib/previewJobs";
+import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, FAULT_STEP, founderNote, LAUNCHES_AT_ONCE, type JobKind, joinNotes, NOT_BUILT_STEPS, type PreviewJobStatus, RETRY_NOTE } from "@/lib/previewJobs";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, designBoards, previewJobs, type Business, type PreviewJob } from "../db/schema";
@@ -259,10 +259,14 @@ const queuedWorkIs = (work: QueuedWork) => (work === "redraw" ? redrawWaits : sq
 /** The order queued work is taken in: a launch is for a client who has paid, so it goes before every preview. */
 export const queueOrder = [sql`${previewJobs.kind} = 'launch' desc`, asc(previewJobs.createdAt)];
 
-/** Whether a runner is working on a job now, which a newly queued one waits behind. */
-export async function runningJobExists(): Promise<boolean> {
-  const [job] = await (await db()).select({ id: previewJobs.id }).from(previewJobs).where(inArray(previewJobs.status, ["claimed", "running"])).limit(1);
-  return Boolean(job);
+/** Whether as many sites are going live now as the runner launches at once, so a newly queued launch waits for one of them. */
+export async function launchesAreFull(): Promise<boolean> {
+  const running = await (await db())
+    .select({ id: previewJobs.id })
+    .from(previewJobs)
+    .where(and(eq(previewJobs.kind, "launch"), inArray(previewJobs.status, ["claimed", "running"])))
+    .limit(LAUNCHES_AT_ONCE);
+  return running.length === LAUNCHES_AT_ONCE;
 }
 
 /** A launch queued before the client cancelled waits until they resume. */
@@ -320,7 +324,7 @@ export async function releaseReport(id: string): Promise<void> {
 }
 
 /**
- * A runner builds one job at a time, so when it asks for the next one, any job still claimed or running under its
+ * Each lane of a runner has its own name and does one job at a time, so when it asks for the next one, any job still claimed or running under its
  * name was cut off (the runner was killed before it could report). Talin Market's build sat "running" for a day after
  * one (13 October).
  */

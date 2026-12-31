@@ -64,7 +64,7 @@ function LiveStep({ going }: { going: GoingLive }) {
   return (
     <p className="text-ink-soft flex items-center gap-2">
       <CircleNotch size={18} className="shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-      {going.launchQueuedBehind ? "Your website is next in line. It can take an hour or two, and you can close this page." : "Your website is going live. This takes about ten minutes."}
+      {going.launchQueuedBehind ? "Your website is next in line. It should be live within half an hour, and you can close this page." : "Your website is going live. This should take less than ten minutes."}
     </p>
   );
 }

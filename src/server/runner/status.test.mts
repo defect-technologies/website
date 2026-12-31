@@ -96,3 +96,18 @@ test("a job that draws designs isn't late by a whole build's steps", async () =>
   assert.equal(current[0].drawing, true);
   assert.equal(minutesBetween(new Date(now), current[0].eta.doneAt), 6);
 });
+
+test("a launch and a build don't wait for each other, and a launch has its own length", async () => {
+  await pastJobs();
+  const past = await lead({ businessName: "Launched" });
+  for (const minutes of [6, 7, 9]) await addJob(past.id, { status: "done", kind: "launch", startedAt: ago(600 + minutes), finishedAt: ago(600) });
+  await chosen("Pool", running(50), true);
+  const live = async (name: string, fields: JobFields) => addJob((await lead({ businessName: name })).id, { kind: "launch", ...fields });
+  await live("Bakery", { ...running(3), runnerName: "laptop-launch-1", step: "3/6 Checking the site on the current kit" });
+  await live("Florist", { createdAt: ago(1) });
+  await chosen("Heron", { createdAt: ago(60) }, false);
+  const { current, queue, abandoned, now } = await runnerStatus();
+  assert.deepEqual([current.length, abandoned.length], [2, 0]);
+  assert.equal(minutesBetween(new Date(now), current.find((job) => job.businessName === "Bakery")!.eta.doneAt), 4);
+  assert.deepEqual(queue.map((job) => [job.businessName, minutesBetween(new Date(now), job.startsAt)]), [["Florist", 0], ["Heron", 11]]);
+});
