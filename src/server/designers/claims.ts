@@ -8,11 +8,12 @@ export type ClaimResult = "claimed" | "yours" | "taken" | "gone";
 
 /**
  * A designer takes the business behind a waiting board. The claim is one row per business, so of two designers
- * claiming at once only the first gets it, and the business is theirs from then on.
+ * claiming at once only the first gets it, and the business is theirs from then on. A test is for founders to try, so it
+ * is never in the pool and can't be claimed.
  */
 export async function claimBoard(boardId: string, designerId: string): Promise<{ result: ClaimResult; board: BoardWithLead | null }> {
   const board = await boardById(boardId);
-  if (!board || board.chosenAt) return { result: "gone", board };
+  if (!board || board.isTest || board.chosenAt) return { result: "gone", board };
   const [row] = await (await db()).insert(designerClaims).values({ businessId: board.businessId, designerId }).onConflictDoNothing().returning();
   if (row) return { result: "claimed", board };
   return { result: (await ownerOf(board.businessId)) === designerId ? "yours" : "taken", board };

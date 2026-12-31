@@ -53,7 +53,7 @@ async function takeOver(existing: PreviewJob, requestedBy: string): Promise<Prev
 
 /**
  * Adds a note to the lead's active job. A preview build that no runner has taken yet is built with it. Any other job
- * keeps it apart, and it is built right after (followUp.ts).
+ * keeps it apart, and it is built right after (followUp.ts). A founder's request stays theirs when someone else adds to it.
  */
 async function keepNote(existing: PreviewJob, lead: Business, requestedBy: string, note: string, kind: JobKind): Promise<RequestResult> {
   if (kind === "preview" && !note) return { job: await takeOver(existing, requestedBy), created: false, noted: false };
@@ -61,11 +61,12 @@ async function keepNote(existing: PreviewJob, lead: Business, requestedBy: strin
   if (kind !== "preview") return { ...unchanged, noted: false };
   if (carries(existing.note, note) || carries(existing.nextNote, note)) return { ...unchanged, noted: true };
   const untaken = sql`(${previewJobs.status} = 'queued' and ${previewJobs.attempts} = 0 and ${previewJobs.kind} = 'preview')`;
+  const staysTheirs = isByFounder(requestedBy) ? sql`false` : inArray(sql`lower(${previewJobs.requestedBy})`, env.founderEmails());
   const [job] = await (await db())
     .update(previewJobs)
     .set({
       note: sql`case when ${untaken} then ${appended(previewJobs.note, note)} else ${previewJobs.note} end`,
-      requestedBy: sql`case when ${untaken} then ${requestedBy} else ${previewJobs.requestedBy} end`,
+      requestedBy: sql`case when ${untaken} and not (${staysTheirs}) then ${requestedBy} else ${previewJobs.requestedBy} end`,
       nextNote: sql`case when ${untaken} then ${previewJobs.nextNote} else ${appended(previewJobs.nextNote, note)} end`,
       nextNoteBy: sql`case when ${untaken} then ${previewJobs.nextNoteBy} else ${requestedBy} end`,
     })

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { siteOnlineUntil } from "@/lib/cancellation";
 import { BOT_LABEL, canMove, ownerOfStage, type Bot } from "@/lib/bots";
 import { STAGES, type Stage } from "@/lib/stages";
+import { isTest } from "@/lib/testBusiness";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { activity, businesses, messages, type Business, type BotKey } from "../db/schema";
@@ -118,10 +119,10 @@ export async function listLeads(key: BotKey, query: z.infer<typeof LeadQuery>) {
   return { leads: rows.map((row) => leadView(row)), ownedByOtherBots: elsewhere };
 }
 
-/** The lead, if it exists and sits in one of this bot's stages. */
+/** The lead, if it exists and sits in one of this bot's stages. A test is no lead to a bot, as in its lists. */
 export async function ownedLead(key: BotKey, id: string): Promise<Business> {
   const lead = await businessById(id);
-  if (!lead) throw new BotError(404, "No lead has that ID.");
+  if (!lead || isTest(lead)) throw new BotError(404, "No lead has that ID.");
   if (!key.stages.includes(lead.stage)) throw new BotError(403, `This lead is at stage ${lead.stage}, which belongs to another bot. Leave it alone.`);
   return lead;
 }

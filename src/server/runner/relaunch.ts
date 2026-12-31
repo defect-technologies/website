@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { businesses, clientSites, previewJobs, type Business } from "../db/schema";
+import { notTest } from "../leads/testMark";
 import { activeJobFor, lastLaunch, launchBlocker, requestPreview } from "./jobs";
 
 export type Skipped = { name: string; why: string };
@@ -50,7 +51,7 @@ async function sitesWithoutLead(): Promise<Skipped[]> {
  * left alone. A launch ships the version that is live now, never a newer preview.
  */
 export async function relaunchLiveSites(by: string): Promise<Relaunch> {
-  const launched = await (await db()).select().from(businesses).where(isNotNull(businesses.launchedAt)).orderBy(asc(businesses.businessName));
+  const launched = await (await db()).select().from(businesses).where(and(isNotNull(businesses.launchedAt), notTest)).orderBy(asc(businesses.businessName));
   const result: Relaunch = { queued: [], skipped: [] };
   for (const lead of launched) {
     const name = lead.businessName || lead.slug;

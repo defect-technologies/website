@@ -61,7 +61,7 @@ async function launchedTestRefusal(business: Business): Promise<string | null> {
   const site = await productionSite(business.vercelProjectId).catch(() => "unknown" as const);
   if (site === null) return null;
   if (site === "unknown") return "Vercel didn't say whether this test's site is still live. Try again in a minute.";
-  return `This test's site is still live. Delete the project "${site.name}" in Vercel first, then delete the business here.`;
+  return "This test's site is still live. Take it down first, then delete the business.";
 }
 
 /** Why they can't be deleted, or null once nothing of theirs can start building. */

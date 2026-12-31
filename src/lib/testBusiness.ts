@@ -1,4 +1,4 @@
-/** A made-up business that a founder created to try the whole flow. Its `source` says so, and that is set only when its row is made. */
+/** A made-up business that a founder created to try the whole flow. Its `source` says so. Only a new row gets that mark, and no test loses it. */
 export const TEST_SOURCE = "test";
 
 const NAME_LABEL = "Test: ";

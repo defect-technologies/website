@@ -8,7 +8,7 @@ import { after, beforeEach, test } from "node:test";
 import { claim, closeDatabase, fail, jobsOf, lead, leadNow, openFlags, resetQueue, succeed } from "./queueTestSetup.mjs";
 
 after(closeDatabase);
-const { requestPreview, retryBuild } = await import("./jobs");
+const { CLAUDE_ACTOR, requestPreview, retryBuild } = await import("./jobs");
 const { RETRY_NOTE } = await import("@/lib/previewJobs");
 
 beforeEach(resetQueue);
@@ -37,6 +37,16 @@ test("a note for a build no runner has taken is built with it, once", async () =
   await requestPreview(business, "two@example.com", LATE);
   const [job] = await jobsOf(business.id);
   assert.deepEqual([job.note, job.nextNote, job.requestedBy], [`${FIRST}\n\n${LATE}`, "", "two@example.com"]);
+});
+
+test("Claude's note on a founder's queued build is kept, and the build stays the founder's", async () => {
+  const founder = "boris@defect.tech";
+  process.env.ADMIN_EMAILS = founder;
+  const business = await builtLead();
+  await requestPreview(business, founder, FIRST);
+  await requestPreview(business, CLAUDE_ACTOR, LATE);
+  const [job] = await jobsOf(business.id);
+  assert.deepEqual([job.note, job.requestedBy], [`${FIRST}\n\n${LATE}`, founder]);
 });
 
 test("a note during a build becomes the next job", async () => {

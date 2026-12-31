@@ -7,7 +7,7 @@ import { db } from "../db/client";
 import { businesses, doNotContact, type Business, type Stage } from "../db/schema";
 import { contactKeys, isSharedDomainKey, type Contact } from "./contactKeys";
 import { notTest } from "./testMark";
-import { cancelQueuedBuilds } from "./turnedAway";
+import { cancelQueuedBuilds, cancelQueuedBuildsOfTest } from "./turnedAway";
 
 export async function businessById(id: string): Promise<Business | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
@@ -40,9 +40,12 @@ const REAL_ONLY = ["email", "ownerEmail", "paidAt", "stripeCustomerId", "stripeS
 
 const isRealOnly = (fields: Partial<Business>) => REAL_ONLY.some((field) => fields[field]) || (fields.stage !== undefined && !TEST_STAGES.includes(fields.stage));
 
-/** Changes a business. Its source is set when it is made, so it isn't among the fields, and a test never gets an address, a payment or a client's stage. */
+/**
+ * Changes a business, but never its source, so nothing here can make a test real or a real business a test. A test never
+ * gets an address, a payment or a client's stage.
+ */
 export async function updateBusiness(id: string, fields: Partial<Omit<Business, "source">>) {
-  if ("source" in fields) throw new Error("The source of a business is set when it is made and never changes.");
+  if ("source" in fields) throw new Error("updateBusiness can't change the source of a business.");
   await (await db())
     .update(businesses)
     .set({ ...fields, updatedAt: new Date() })
@@ -73,7 +76,7 @@ export type OptOutTarget = Pick<Business, "id" | "email" | "website" | "placeId"
 export async function optOut(business: OptOutTarget, reason: string, alsoFrom: Contact[] = []) {
   if (isTest(business)) {
     await updateBusiness(business.id, { stage: "lost" });
-    await cancelQueuedBuilds(business.id);
+    await cancelQueuedBuildsOfTest(business.id);
     return;
   }
   const keys = new Set([business, ...alsoFrom].flatMap(contactKeys));

@@ -1,6 +1,6 @@
 /**
  * What must never happen around a test business: a real one launching without a payment, an email going out for a test,
- * or a test counting as a client.
+ * a test counting as a client, or a takedown deleting any project but the test's own. Vercel is faked.
  *
  *   npm test
  */
@@ -23,6 +23,7 @@ mock.module(new URL("../mail/outbox.ts", import.meta.url).href, {
 const { eq } = await import("drizzle-orm");
 const { businesses, clientSites } = await import("../db/schema");
 const { createTestBusiness } = await import("./testBusinesses");
+const { takeDownTest } = await import("./takeDownTest");
 const { stageCounts, updateBusiness } = await import("./businesses");
 const { reportDone } = await import("../runner/api");
 const { pipeline } = await import("../pipeline");
@@ -86,4 +87,30 @@ test("a launched test is live at our free address and counts as no lead, client 
   const { rows, tests } = await pipeline();
   assert.equal(rows.some((row) => row.business.id === made.id), false);
   assert.equal(tests.find((row) => row.business.id === made.id)?.place.cause, "live_test");
+});
+
+test("a takedown deletes only the test's own project", async (t) => {
+  Object.assign(process.env, { VERCEL_TOKEN: "test-token", VERCEL_TEAM_ID: "team" });
+  const made = await makeTest();
+  await succeed((await claim()).job.id);
+  const names: Record<string, string> = { prj_own: `site-${made.slug}`, prj_other: "site-a-client" };
+  const deleted: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    const id = new URL(url).pathname.split("/").at(-1)!;
+    if (init?.method === "DELETE") deleted.push(id);
+    return init?.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({ name: names[id] });
+  });
+  const live = (vercelProjectId: string) => ({ vercelProjectId, siteUrl: "https://live.defect.tech", launchedAt: new Date() });
+
+  const real = await lead(live("prj_other"));
+  assert.equal((await takeDownTest(real, FOUNDER.email)).ok, false);
+  await updateBusiness(made.id, live("prj_other"));
+  assert.equal((await takeDownTest(await leadNow(made.id), FOUNDER.email)).ok, false);
+  assert.deepEqual(deleted, []);
+
+  await updateBusiness(made.id, live("prj_own"));
+  assert.deepEqual(await takeDownTest(await leadNow(made.id), FOUNDER.email), { ok: true });
+  assert.deepEqual(deleted, ["prj_own"]);
+  const now = await leadNow(made.id);
+  assert.deepEqual([now.vercelProjectId, now.siteUrl, now.launchedAt], ["", "", null]);
 });
