@@ -99,7 +99,7 @@ export default async function SitePage({ params, searchParams }: Props) {
 
   return (
     <>
-      <PathBar always crumbs={[{ label: "Pipeline", href: pipelinePath() }, { label: "Live", href: site.businessId ? businessPath(site.businessId) : pipelinePath("live") }]} />
+      <PathBar always crumbs={[{ label: "Pipeline", href: pipelinePath() }, site.businessId ? { label: site.businessName ?? "Client", href: businessPath(site.businessId) } : { label: "Live", href: pipelinePath("live") }]} />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="heading-page break-words">{new URL(site.url).host}</h1>
         <OpenEditorButton slug={site.slug} label="Open editor" variant="solid" disabled={!editorReady()} />

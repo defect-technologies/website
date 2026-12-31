@@ -15,7 +15,7 @@ import AdminLink from "@/components/admin/shell/AdminLink";
 const STATUS_LABEL: Record<string, string> = { answered: "Answered", approved: "Approved", reversed: "Reversed", fixed: "Fixed", closed: "Closed" };
 
 /** Flags from before the rebuild have no headline; their first sentence stands in. */
-const headlineOf = (flag: Flag) => flag.headline || flag.whatHappened.split(/(?<=\.)\s|\n/)[0];
+export const headlineOf = (flag: Flag) => flag.headline || flag.whatHappened.split(/(?<=\.)\s|\n/)[0];
 
 const summaryClass = "text-ink-soft hover:text-ink inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-sm font-medium [&::-webkit-details-marker]:hidden";
 
@@ -180,16 +180,11 @@ function CardMeta({ row }: { row: FlagRow }) {
   );
 }
 
-/** A bot or the runner needs a founder: one headline, the ask, and the buttons that answer it. */
-export default function FlagCard({ row }: { row: FlagRow }) {
-  const { flag } = row;
+/** What a flag asks and every way to answer it, for a place that shows its headline itself. */
+export function FlagAnswer({ flag }: { flag: Flag }) {
   return (
-    <Card id={`flag-${flag.id}`} className="flex scroll-mt-6 flex-col gap-4 p-5">
-      <CardMeta row={row} />
-      <div className="flex flex-col gap-1.5">
-        <h3 className="text-xl leading-snug font-semibold text-pretty">{headlineOf(flag)}</h3>
-        {flag.ask && <p className="text-ink-soft max-w-prose text-pretty">{flag.ask}</p>}
-      </div>
+    <div className="flex flex-col gap-4">
+      {flag.ask && <p className="text-ink-soft max-w-prose text-pretty">{flag.ask}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {flag.needs === "decision" ? <DecisionActions flag={flag} /> : <FixActions flag={flag} />}
         <Intent flag={flag} intent="dismiss" variant="ghost">
@@ -197,6 +192,18 @@ export default function FlagCard({ row }: { row: FlagRow }) {
         </Intent>
       </div>
       <Details flag={flag} />
+    </div>
+  );
+}
+
+/** A bot or the runner needs a founder: one headline, the ask, and the buttons that answer it. */
+export default function FlagCard({ row }: { row: FlagRow }) {
+  const { flag } = row;
+  return (
+    <Card id={`flag-${flag.id}`} className="flex scroll-mt-6 flex-col gap-4 p-5">
+      <CardMeta row={row} />
+      <h3 className="text-xl leading-snug font-semibold text-pretty">{headlineOf(flag)}</h3>
+      <FlagAnswer flag={flag} />
     </Card>
   );
 }

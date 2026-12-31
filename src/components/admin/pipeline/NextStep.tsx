@@ -6,6 +6,7 @@ import { buttonClasses } from "@/components/Button";
 import type { OutreachSettings } from "@/lib/emailTemplate";
 import { businessPath, reviewPath } from "@/lib/adminPaths";
 import { causeSpec, type Cause } from "@/lib/ladder";
+import { standingOf } from "@/lib/standing";
 import type { Business } from "@/server/db/schema";
 import type { QueueItem } from "@/server/outreach/queue";
 import type { PipelineRow } from "@/server/pipeline";
@@ -39,9 +40,13 @@ export type StepContext = {
   launchDomain: string | null;
   /** Their phone number from the nightly search, looked up only for a business with no email address. */
   phone: string;
+  /** The page shows their site as a picture that opens it, so no button has to. */
+  pictured?: boolean;
+  /** The bot that should do the step's work doesn't run, so the card doesn't promise it. */
+  botIsOff?: boolean;
 };
 
-type CardParts = { say: string; warn?: string; sub?: ReactNode; actions?: ReactNode; body?: ReactNode; more?: ReactNode; moreTitle?: string };
+export type CardParts = { say: string; warn?: string; sub?: ReactNode; actions?: ReactNode; body?: ReactNode; more?: ReactNode; moreTitle?: string };
 
 function Shell({ stuck, say, warn, sub, actions, body, more, moreTitle = "More actions" }: CardParts & { stuck: boolean }) {
   return (
@@ -73,10 +78,11 @@ function Action({ action, id, children, icon, variant = "solid", fields = {} }: 
   );
 }
 
-function PreviewLink({ business, variant = "soft" }: { business: Business; variant?: "solid" | "soft" }) {
-  if (!business.previewUrl) return null;
+function PreviewLink({ context: { row, pictured } }: { context: StepContext }) {
+  const { previewUrl } = row.business;
+  if (!previewUrl || pictured) return null;
   return (
-    <a href={business.previewUrl} target="_blank" rel="noreferrer" className={buttonClasses(variant)}>
+    <a href={previewUrl} target="_blank" rel="noreferrer" className={buttonClasses("soft")}>
       <Eye size={18} aria-hidden="true" />
       Open preview
       <span className="sr-only"> (opens in a new tab)</span>
@@ -242,7 +248,7 @@ function abandonedCard({ detail }: StepContext): CardParts {
   };
 }
 
-const CHECK_SAY: Partial<Record<Cause, string>> = { check_repair: "Back from a repair. It waits for your check", check_held: "The outside reviewer wants changes", check_waiting: "Built. It waits for your check" };
+const CHECK_SAY: Partial<Record<Cause, string>> = { check_repair: "The repair is done and waits for your check", check_held: "The outside reviewer wants changes", check_waiting: "The site is built and waits for your check" };
 
 function checkCard(context: StepContext): CardParts {
   const { row } = context;
@@ -257,7 +263,7 @@ function checkCard(context: StepContext): CardParts {
           Check the site
           <ArrowRight size={18} aria-hidden="true" />
         </AdminLink>
-        <PreviewLink business={business} />
+        <PreviewLink context={context} />
       </>
     ),
     more: (
@@ -283,7 +289,7 @@ function BlockerList({ blockers }: { blockers: string[] }) {
   );
 }
 
-const SEND_SAY: Partial<Record<Cause, string>> = { send_blocked: "The email cannot go out", send_manual: "It waits for you to send", send_ready: "Approved. It goes out in work hours" };
+const SEND_SAY: Partial<Record<Cause, string>> = { send_blocked: "The email cannot go out", send_manual: "It waits for you to send", send_ready: "The email goes out in work hours" };
 
 function sendCard({ row, queueItem, limitReached, outreach }: StepContext): CardParts {
   const cause = row.place.cause;
@@ -300,7 +306,7 @@ function sendCard({ row, queueItem, limitReached, outreach }: StepContext): Card
 
 function emailedSay(business: Business, cause: Cause): string {
   if (cause === "emailed_opened") return business.clickCount === 1 ? "They opened the preview one time" : `They opened the preview ${business.clickCount} times`;
-  return cause === "emailed_followed_up" ? "They got the follow-up" : "Emailed. It waits for their reply";
+  return cause === "emailed_followed_up" ? "They got the follow-up" : "We emailed them and wait for a reply";
 }
 
 function emailedCard(context: StepContext): CardParts {
@@ -310,7 +316,7 @@ function emailedCard(context: StepContext): CardParts {
   return {
     say: emailedSay(business, row.place.cause),
     sub: followUp,
-    actions: <PreviewLink business={business} />,
+    actions: <PreviewLink context={context} />,
     more: queueItem ? <QueueCard {...queueItem} limitReached={limitReached} plain /> : <NoteBuild context={context} label="Rebuild with this note" />,
   };
 }
@@ -330,14 +336,14 @@ function talkingCard(context: StepContext): CardParts {
   const { row } = context;
   const ours = row.place.cause === "talking_ours";
   return {
-    say: ours ? "They wrote to us" : "We answered. It waits for them",
-    sub: "The Outreach bot answers their emails and sends an interested owner the checkout link.",
+    say: ours ? "They wrote to us" : "We answered and wait for them",
+    sub: context.botIsOff ? "Answer them, and send the checkout link if they are interested." : "The Outreach bot answers their emails and sends an interested owner the checkout link.",
     actions: (
       <>
         <a href={`#write-${row.business.id}`} className={buttonClasses(ours ? "solid" : "soft")}>
           Answer myself
         </a>
-        <PreviewLink business={row.business} />
+        <PreviewLink context={context} />
       </>
     ),
     more: <NoteBuild context={context} label="Rebuild with this note" />,
@@ -364,20 +370,20 @@ function setupCard(context: StepContext): CardParts {
   const { business } = row;
   if (row.place.cause === "setup_launching") return buildInWorkLaunch(context);
   return {
-    say: "Paid. The Onboarding bot sets them up",
-    sub: business.plan ? `Their plan is ${business.plan}. The bot collects what the site needs and launches it.` : "The bot collects what the site needs and launches it.",
+    say: "They paid and we set up their site",
+    sub: context.botIsOff ? "Get what the site needs from the owner, then launch it." : "The bot collects what the site needs and launches it.",
     actions: (
       <>
         {canLaunch && !detail.build && <LaunchButton business={business} domain={launchDomain} />}
-        <PreviewLink business={business} />
+        <PreviewLink context={context} />
       </>
     ),
     more: <NoteBuild context={context} label="Rebuild with this note" />,
   };
 }
 
-function cancelledSetupCard({ row }: StepContext): CardParts {
-  return { say: "They cancelled their plan", sub: "Resume it in Stripe to launch their site.", actions: <PreviewLink business={row.business} /> };
+function cancelledSetupCard(context: StepContext): CardParts {
+  return { say: "They cancelled their plan", sub: "Resume it in Stripe to launch their site.", actions: <PreviewLink context={context} /> };
 }
 
 function buildInWorkLaunch({ detail }: StepContext): CardParts {
@@ -386,18 +392,23 @@ function buildInWorkLaunch({ detail }: StepContext): CardParts {
   return { say: "The launch is in the queue", sub: "The runner launches the site on its next turn." };
 }
 
-const LIVE_SAY: Partial<Record<Cause, string>> = { live_cancelled: "They cancelled their plan", live_request: "Their email waits for an answer", live_ok: "Live" };
+const LIVE_SAY: Partial<Record<Cause, string>> = { live_cancelled: "They cancelled their plan", live_request: "Their email waits for an answer", live_ok: "Their site is live" };
+
+function liveWords({ row, botIsOff }: StepContext): string | undefined {
+  if (row.place.cause !== "live_request") return undefined;
+  return botIsOff ? "Answer them, and make the changes that they ask for." : "The Client care bot answers their emails and makes the changes that they ask for.";
+}
 
 function liveCard(context: StepContext): CardParts {
   const { row, detail, canLaunch, launchDomain } = context;
   const { business } = row;
   return {
-    say: LIVE_SAY[row.place.cause] ?? "Live",
-    sub: row.place.cause === "live_request" ? "The Client care bot answers their emails and makes the changes that they ask for." : undefined,
+    say: LIVE_SAY[row.place.cause] ?? LIVE_SAY.live_ok!,
+    sub: liveWords(context),
     actions: (
       <>
         {detail.site && <OpenEditorButton slug={detail.site.slug} label="Open the editor" variant="solid" />}
-        {business.siteUrl && (
+        {business.siteUrl && !context.pictured && (
           <a href={business.siteUrl} target="_blank" rel="noreferrer" className={buttonClasses("soft")}>
             <Globe size={18} aria-hidden="true" />
             Open live site
@@ -441,7 +452,8 @@ function closedCard(context: StepContext): CardParts {
   };
 }
 
-function founderCard({ row }: StepContext): CardParts {
+function founderCard(context: StepContext): CardParts {
+  const { row } = context;
   const waits = row.place.cause === "yours_to_answer";
   return {
     say: waits ? "Their email waits for your answer" : "A founder answers them",
@@ -453,13 +465,14 @@ function founderCard({ row }: StepContext): CardParts {
             Write the answer
           </a>
         )}
-        <PreviewLink business={row.business} />
+        <PreviewLink context={context} />
       </>
     ),
   };
 }
 
-const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardParts> = {
+const CARDS: Record<Cause, (context: StepContext) => CardParts> = {
+  asks_you: () => ({ say: "A bot asks you" }),
   yours_to_answer: founderCard,
   founder_handles: founderCard,
   setup_cancelled: cancelledSetupCard,
@@ -508,20 +521,25 @@ const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardPa
   closed_opted_out: closedCard,
 };
 
+/** What the step itself has to say and do, whatever a bot asks beside it. */
+export function stepCard(context: StepContext): CardParts {
+  const row = { ...context.row, place: context.row.beneath };
+  return CARDS[row.place.cause]({ ...context, row });
+}
+
 /**
  * What a business waits for, with the one button that moves it on. A bot's question is its own card with its own
- * answers, so it stands in place of the step's card.
+ * answers, so it stands in place of the step's card, unless the business has moved past it: then it comes second.
  */
 export default function NextStep({ context }: { context: StepContext }) {
-  const { row } = context;
-  if (row.place.cause === "asks_you") {
-    return (
-      <div className="flex flex-col gap-3">
-        {row.flags.map((flag) => (
-          <FlagCard key={flag.flag.id} row={flag} />
-        ))}
-      </div>
-    );
-  }
-  return <Shell stuck={Boolean(causeSpec(row.place.cause).stuck)} {...CARDS[row.place.cause](context)} />;
+  const { cause, asked, moot } = standingOf(context.row);
+  const questions = [...asked, ...moot];
+  return (
+    <div className="flex flex-col gap-3">
+      {asked.length === 0 && <Shell stuck={Boolean(causeSpec(cause).stuck)} {...stepCard(context)} />}
+      {questions.map((flag) => (
+        <FlagCard key={flag.flag.id} row={flag} />
+      ))}
+    </div>
+  );
 }

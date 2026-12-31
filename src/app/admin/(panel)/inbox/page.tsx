@@ -142,7 +142,7 @@ async function Conversation({ id }: { id: string }) {
         <Link href={businessPath(row.business.id)} className="text-ink-soft hover:text-ink focus-visible:outline-ink inline-flex w-fit items-center gap-1.5 rounded-control focus-visible:outline-2">
           {number ? `Step ${number} of 9: ${STEP_LABEL[row.place.step]}` : "Closed"}
           <ArrowRight size={14} weight="bold" aria-hidden="true" />
-          <span className="sr-only">Open in Pipeline</span>
+          <span className="sr-only">Open the business</span>
         </Link>
       </Heading>
       <BusinessPanel row={row} emailsOpen />

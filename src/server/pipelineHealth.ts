@@ -4,14 +4,15 @@ import { cache } from "react";
 import { isLate } from "@/lib/botWatch";
 import { BOARD_LETTERS } from "@/lib/boards";
 import { BOT_LABEL, type Bot } from "@/lib/bots";
-import { causeSpec, LADDER, type LadderStep } from "@/lib/ladder";
+import { causeSpec, LADDER, type LadderStep, type Step } from "@/lib/ladder";
+import { standingOf, type Standing } from "@/lib/standing";
 import { BOARDS_STEP, SKIPPED_STEP } from "@/lib/previewJobs";
 import { lastCheckIns } from "./bots/watch";
 import { db } from "./db/client";
 import { businesses, designBoards, messages, previewJobs, previewReviews } from "./db/schema";
 import { sentToday } from "./outreach/queue";
 import { runnerDay } from "./overview";
-import { businessesWithWaitingDesigns, pipeline, type StepGroup } from "./pipeline";
+import { businessesWithWaitingDesigns, pipeline, type PipelineRow, type StepGroup } from "./pipeline";
 import { researchSettings } from "./research";
 import { outreachSettingsOnce } from "./requestCache";
 
@@ -98,8 +99,18 @@ const WAITS_ON_WORKER: Record<LadderStep, string[]> = {
 };
 
 /** The worker whose trouble holds a step's businesses. A found business is started by the runner, so held designs hold it too. */
-function holdingWorker(step: LadderStep, all: Record<LadderStep, Worker>): Worker {
+export function holdingWorker(step: LadderStep, all: Record<LadderStep, Worker>): Worker {
   return step === "found" ? all.design : all[step];
+}
+
+/** The steps where a bot answers people. A founder does its work while it is off; the runner's work waits for the runner. */
+const BOT_STEPS: Step[] = ["talking", "setting_up", "live"];
+
+/** How a business stands at this moment, with whether the bot that has its work runs. */
+export async function standingNow(row: PipelineRow): Promise<Standing> {
+  const { step } = row.place;
+  if (step === "closed" || row.working || !BOT_STEPS.includes(step)) return standingOf(row);
+  return standingOf(row, holdingWorker(step, await workers()).tone !== "quiet");
 }
 
 /** What is wrong at a step, the worst first: stuck businesses, then work that waits for a founder, then a worker that doesn't work, then businesses we can't write to. */
