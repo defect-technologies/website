@@ -37,12 +37,13 @@ massage nail nails hair barber barbers barbershop beauty tattoo tattoos piercing
 yoga law lawyer lawyers attorney attorneys firm immigration injury accounting tax taxes bookkeeping insurance realty
 realtor photography photographer florist flowers appliance appliances transmission transmissions windows doors glass
 locksmith smoke vape wholesale distributor distributors store stores market markets boutique gifts jewelry center
-supply supplies parts motors installation replacement emergency residential commercial
+supply supplies parts motors installation replacement emergency residential commercial cpa cpas company fire rated
+class wedding vendor directory maintenance
 `.split(/\s+/).filter(Boolean));
 const FILLER_WORDS = new Set(`
-the and of in near at for a an to by best top rated toprated local professional professionals affordable quality expert
-experts trusted premium your our number one family owned nyc style authentic fresh modern new official online order
-same day hour hours open now
+the and of in near at for a an to by best top rated toprated local locally operated professional professionals
+affordable quality expert experts trusted premium your our number one family owned nyc style authentic fresh modern
+new official online order same day hour hours open now
 `.split(/\s+/).filter(Boolean));
 /** Page titles and the words for a site itself. site_name.py's list, plus the site words a lead was emailed under. */
 const GENERIC_PARTS = new Set([
@@ -51,18 +52,20 @@ const GENERIC_PARTS = new Set([
   "book now", "book online", "gallery", "locations", "our story", "faq",
   "book appointments", "book appointment", "book an appointment", "appointments", "schedule now",
   "website", "web site", "site", "webpage", "web page", "page", "main page", "landing page", "new website", "test",
+  "locally operated", "department",
 ]);
 const PLACEHOLDERS = new Set([
-  "my site", "my website", "site title", "my blog", "new site", "untitled", "null", "undefined", "none", "logo",
-  "wix", "squarespace", "wordpress", "godaddy", "shopify", "weebly", "webflow", "lovable", "image", "brand logo",
-  "just another wordpress site", "your business name", "business name", "company name", "wix.com", "squarespace.com",
-  "godaddy.com", "shopify.com", "weebly.com", "wordpress.com",
+  "my site", "my website", "site title", "my blog", "new site", "untitled", "null", "undefined", "none", "logo", "logos",
+  "wix", "squarespace", "wordpress", "godaddy", "shopify", "weebly", "webflow", "lovable", "image", "picture", "photo",
+  "brand logo", "just another wordpress site", "your business name", "business name", "company name", "wix.com",
+  "squarespace.com", "godaddy.com", "shopify.com", "weebly.com", "wordpress.com", "namecheap", "yelp", "bbb",
+  "better business bureau", "state bar of california", "music_artist", "california wedding vendor directory",
   "instagram", "facebook", "meta", "google", "sign in", "log in", "login", "nginx", "welcome to nginx", "apache", "it works",
 ]);
 const ERROR_PAGE = new RegExp(
   "^(?:just a moment|attention required|access denied|checking your (?:request|browser)|sorry, something went wrong|page not found|not found|site not found|project not found|" +
     "403 forbidden|forbidden|error(?:\\s*\\d{3}\\b.*|\\s+page.*)?$|\\d{3}(?:\\s+(?:error|not found|forbidden).*)?$|under construction|coming soon|account suspended|index of\\b|" +
-    "this site can.t be reached|website expired|domain (?:is )?for sale|invalid ssl|ssl handshake|cloudflare|" +
+    "this site can.t be reached|the website is currently down|website is currently down|site is currently down|currently down|website expired|domain (?:is )?(?:for sale|parked)|invalid ssl|ssl handshake|cloudflare|" +
     "connectyourdomain|hugedomains|parked|web hosting|sorry, you have been blocked|you have been blocked)",
   "i",
 );
