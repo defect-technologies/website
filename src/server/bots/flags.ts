@@ -1,8 +1,8 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, like, ne, not, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { actorLabel, type Bot, type FlagStatus } from "@/lib/bots";
-import { FIXERS, FLAG_NEEDS, FLAG_TOPICS, headlineProblem, type FlagTopic } from "@/lib/flags";
+import { BEFORE_SENDING, FIXERS, FLAG_NEEDS, FLAG_TOPICS, headlineProblem, type FlagTopic } from "@/lib/flags";
 import type { Stage } from "@/lib/stages";
 import { record } from "../activity";
 import { db } from "../db/client";
@@ -284,13 +284,22 @@ export async function activitySince(key: BotKey, since: Date) {
 
 export type FlagRow = { flag: Flag; businessName: string | null };
 
+/** The stages of a lead whose owner has not been sent the preview. */
+const NOT_SENT: Stage[] = ["new", "preview_built"];
+
+/**
+ * A question whether a preview may be sent, about a business that is already past that. It kept a paying client at
+ * "Waits for you" while the Onboarding bot set them up (Sunshine Pool Covers, 30 December).
+ */
+const askedTooLate = and(eq(flags.topic, "preview-review"), like(flags.headline, `%${BEFORE_SENDING}`), notInArray(businesses.stage, NOT_SENT))!;
+
 /** Open cards that need a founder: urgent first, then oldest first. FYIs wait for the digest. */
 export async function openFlags(): Promise<FlagRow[]> {
   return (await db())
     .select({ flag: flags, businessName: businesses.businessName })
     .from(flags)
     .leftJoin(businesses, eq(flags.businessId, businesses.id))
-    .where(and(eq(flags.status, "open"), ne(flags.needs, "nothing")))
+    .where(and(eq(flags.status, "open"), ne(flags.needs, "nothing"), not(askedTooLate)))
     .orderBy(sql`${flags.priority} = 'urgent' desc`, flags.at);
 }
 

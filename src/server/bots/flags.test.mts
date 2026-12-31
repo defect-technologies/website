@@ -9,6 +9,7 @@ import { after, beforeEach, describe, it, mock } from "node:test";
 import { eq } from "drizzle-orm";
 import { BOT_STAGES, type Bot } from "@/lib/bots";
 import { startEmptyTestDatabase } from "../emptyTestDatabase";
+import { BEFORE_SENDING } from "@/lib/flags";
 import type { NewFlag } from "./flags";
 
 mock.module("server-only", {});
@@ -26,7 +27,7 @@ process.env.AUTH_SECRET ??= "test-only-auth-secret-test-only-auth-secret";
 const closeDatabase = await startEmptyTestDatabase();
 const { db } = await import("../db/client");
 const schema = await import("../db/schema");
-const { closeFlagForBot, createFlag, flagForBot, listFlags, raiseFlag } = await import("./flags");
+const { closeFlagForBot, createFlag, flagForBot, listFlags, openFlags, raiseFlag } = await import("./flags");
 const { inboundForBot, sortInbound } = await import("./inbound");
 const { resolveFlagAction } = await import("@/app/admin/(panel)/review/actions");
 const { closeRequest } = await import("../inbound/requests");
@@ -116,6 +117,29 @@ describe("raising flags", () => {
     const first = await about("https://a.example");
     assert.equal((await about("https://a.example")).flag.id, first.flag.id);
     assert.notEqual((await about("https://b.example")).flag.id, first.flag.id);
+  });
+});
+
+describe("a question whether a preview may be sent", () => {
+  const isOpen = async (id: string) => (await openFlags()).some((row) => row.flag.id === id);
+  const moveTo = (lead: string, stage: "paid" | "sent") => database.update(schema.businesses).set({ stage }).where(eq(schema.businesses.id, lead));
+
+  it("stops waiting for a founder once the owner was emailed or paid", async () => {
+    for (const stage of ["sent", "paid"] as const) {
+      const lead = await insertLead("new");
+      const { flag } = await raiseFlag("runner", lead, flagBody({ topic: "preview-review", headline: `Check Lead's ${BEFORE_SENDING}` }));
+      assert.equal(await isOpen(flag.id), true);
+      await moveTo(lead, stage);
+      assert.equal(await isOpen(flag.id), false);
+    }
+  });
+
+  it("leaves a client's other questions and cards about no lead waiting", async () => {
+    const lead = await insertLead("paid");
+    const { flag: newPreview } = await raiseFlag("runner", lead, flagBody({ topic: "preview-review", headline: "Check Lead's new preview before the owner sees it" }));
+    const { flag: noLead } = await raiseFlag("overseer", null, flagBody({ headline: "A card about no lead" }));
+    assert.equal(await isOpen(newPreview.id), true);
+    assert.equal(await isOpen(noLead.id), true);
   });
 });
 

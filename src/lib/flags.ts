@@ -17,6 +17,9 @@ export type FlagTopic = (typeof FLAG_TOPICS)[number];
 /** Someone waits for a founder to read their email. A bot's own reply settles only client-waiting. */
 export const FOUNDER_READS: readonly FlagTopic[] = ["client-waiting", "stop-request"];
 
+/** How the runner's question about a held preview ends. Once the owner has been emailed or has paid, it asks about nothing. */
+export const BEFORE_SENDING = "preview before it's sent";
+
 export const HEADLINE_LIMIT = 80;
 
 const JARGON: [RegExp, string][] = [
