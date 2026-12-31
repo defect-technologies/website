@@ -13,6 +13,9 @@ export function pipelinePath(step?: Step | null, query: { b?: string | null; per
   return withQuery(step ? `/admin/pipeline/${stepSlug(step)}` : "/admin/pipeline", query);
 }
 
+/** The test businesses, with the form that makes one. */
+export const TESTS_PATH = "/admin/pipeline/tests";
+
 /** A business's own page, whatever step it is on. */
 export const businessPath = (id: string) => `/admin/business/${id}`;
 

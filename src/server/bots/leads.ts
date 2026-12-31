@@ -17,6 +17,7 @@ import { actorOf, BotError } from "./http";
 import { buildAndLaunchState } from "./sites";
 import { editorEmailsOfBusiness } from "../sites/siteEditors";
 import { mailCheck } from "../sites/domainCare";
+import { notTest } from "../leads/testMark";
 
 const NOTE_ACTIONS = ["note", "handoff note"];
 
@@ -95,7 +96,7 @@ async function ownedElsewhere(key: BotKey, query: z.infer<typeof LeadQuery>) {
   const rows = await (await db())
     .select({ stage: businesses.stage })
     .from(businesses)
-    .where(and(notInArray(businesses.stage, key.stages), searchClause(query)))
+    .where(and(notInArray(businesses.stage, key.stages), searchClause(query), notTest))
     .limit(20);
   return rows.map(({ stage }) => {
     const owner = ownerOfStage(stage);
@@ -109,7 +110,7 @@ export async function listLeads(key: BotKey, query: z.infer<typeof LeadQuery>) {
     (await db())
       .select()
       .from(businesses)
-      .where(and(inArray(businesses.stage, visibleStages(key, query.stage)), searchClause(query), query.waiting ? latestByAPersonIsTheirs : undefined))
+      .where(and(inArray(businesses.stage, visibleStages(key, query.stage)), searchClause(query), notTest, query.waiting ? latestByAPersonIsTheirs : undefined))
       .orderBy(desc(businesses.updatedAt))
       .limit(100),
     ownedElsewhere(key, query),

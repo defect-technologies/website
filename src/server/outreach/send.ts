@@ -18,11 +18,13 @@ import { STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
 import { outreachSettings } from "../settings";
 import { unsentStage } from "@/lib/stages";
 import { sendRefusal } from "@/lib/previewLiveness";
+import { isTest } from "@/lib/testBusiness";
 import { blockers, composeBody, composeSubject, firstKindFor, type EmailKind, type RequestThread, type SendContext } from "./compose";
 import { EMAILED_FOR_ANOTHER, emailedAddresses, emailedForAnother } from "./emailed";
 import { undeliverableReason } from "./mailCheck";
 import { PACIFIC_MIDNIGHT } from "./pacificDay";
 import { sentToday } from "./queue";
+import { TEST_MAIL_REFUSAL } from "../leads/testMark";
 
 export type SendResult = { ok: true; to: string } | { ok: false; error: string };
 
@@ -48,7 +50,7 @@ type Claim = "claimed" | "taken" | "capped";
 /** Cold emails sent today, plus those claimed today whose message is not saved yet, so a send in flight counts. */
 const coldEmailsToday = sql`(
   (select count(*) from messages where direction = 'out' and kind in ('first', 'follow_up') and at >= ${PACIFIC_MIDNIGHT})
-  + (select count(*) from businesses b where b.source <> 'request' and (
+  + (select count(*) from businesses b where b.source not in ('request', 'test') and (
       (b.first_sent_at >= ${PACIFIC_MIDNIGHT} and not exists (select 1 from messages m where m.business_id = b.id and m.kind = 'first'))
       or (b.follow_up_sent_at >= ${PACIFIC_MIDNIGHT} and not exists (select 1 from messages m where m.business_id = b.id and m.kind = 'follow_up'))))
 )`;
@@ -102,6 +104,7 @@ const dailyLimitReached = (limit: number) => `You've sent today's ${limit}. Rais
 
 /** Why this kind of email can't go to the lead as it is now, or null. */
 function refusedKind(kind: EmailKind, lead: Business, sent: number, limit: number): string | null {
+  if (isTest(lead)) return TEST_MAIL_REFUSAL;
   if (isCold(kind) && sent >= limit) return dailyLimitReached(limit);
   if (kind === "follow_up" || kind === firstKindFor(lead)) return null;
   return "Nothing was sent. They asked us for a website since this email was written. Open it again to see who it goes to now.";

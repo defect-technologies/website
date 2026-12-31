@@ -1,8 +1,10 @@
 import "server-only";
+import { TEST_SOURCE } from "@/lib/testBusiness";
 import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { db, type Db } from "../db/client";
 import { businesses, clientSiteEditors, clientSites, type Business, type ClientSite } from "../db/schema";
 import { normalizeEmail } from "./siteEditors";
+import { notTest } from "../leads/testMark";
 
 export type ClientSiteRow = ClientSite & { businessName: string | null; launchedAt: Date | null; cancelledAt: Date | null; planEndsAt: Date | null };
 
@@ -96,7 +98,7 @@ export async function sitesWithProjects(): Promise<SiteWithProject[]> {
     })
     .from(clientSites)
     .leftJoin(businesses, eq(clientSites.businessId, businesses.id))
-    .where(or(isNull(clientSites.businessId), isNotNull(businesses.launchedAt)))
+    .where(or(isNull(clientSites.businessId), and(isNotNull(businesses.launchedAt), notTest)))
     .orderBy(asc(clientSites.slug));
 }
 
@@ -106,8 +108,16 @@ export async function openPortal(business: Business, ownerEmail: string, created
   return addClientSite({ slug: business.slug, ownerEmail, url: business.previewUrl, businessId: business.id, createdBy });
 }
 
+/** A client's account, its sign-in and its monthly report all start from their row here, so a test never gets one. */
+async function refuseTest(businessId: string | null) {
+  if (!businessId) return;
+  const [test] = await (await db()).select({ id: businesses.id }).from(businesses).where(and(eq(businesses.id, businessId), eq(businesses.source, TEST_SOURCE)));
+  if (test) throw new Error("A test business can't have a client account.");
+}
+
 /** Returns null when the slug is already taken. */
 export async function addClientSite(input: { slug: string; ownerEmail: string; url: string; businessId: string | null; createdBy: string }) {
+  await refuseTest(input.businessId);
   const [row] = await (await db())
     .insert(clientSites)
     .values({ ...input, ownerEmail: normalizeEmail(input.ownerEmail), url: input.url.replace(/\/$/, "") })
@@ -118,6 +128,7 @@ export async function addClientSite(input: { slug: string; ownerEmail: string; u
 
 /** A launch records where the site now lives, replacing the address it had before it went live. The owner stays as is. */
 export async function saveLaunchedSite(input: { slug: string; ownerEmail: string; url: string; businessId: string; createdBy: string }) {
+  await refuseTest(input.businessId);
   const url = input.url.replace(/\/$/, "");
   await (await db())
     .insert(clientSites)

@@ -4,6 +4,7 @@ import { cache } from "react";
 import { boardStateOf, causeSpec, placeOf, STEP_CAUSES, STEPS, type Cause, type LadderFacts, type LadderSettings, type Place, type Step } from "@/lib/ladder";
 import type { Bot } from "@/lib/bots";
 import { needsFounder } from "@/lib/botWatch";
+import { isTest } from "@/lib/testBusiness";
 import type { FlagRow } from "./bots/flags";
 import { lastCheckIns } from "./bots/watch";
 import { db } from "./db/client";
@@ -139,7 +140,7 @@ type Sources = {
 function ownFacts(business: Business) {
   return {
     stage: business.stage,
-    hasWebsite: Boolean(business.website) || business.source === "request",
+    hasWebsite: Boolean(business.website) || business.source === "request" || isTest(business),
     reachable: isReachable(business),
     previewUrl: business.previewUrl,
     previewRequested: Boolean(business.previewRequestedAt),
@@ -149,6 +150,7 @@ function ownFacts(business: Business) {
     paid: Boolean(business.paidAt),
     cancelled: Boolean(business.cancelledAt),
     founderAnswers: business.founderAnswers,
+    test: isTest(business) ? { launched: Boolean(business.launchedAt) } : undefined,
   };
 }
 
@@ -192,7 +194,7 @@ const SINCE: Record<Step, SinceReader> = {
   send: (business) => business.previewBuiltAt ?? business.updatedAt,
   emailed: (business) => business.followUpSentAt ?? business.firstSentAt,
   talking: (business) => business.lastContactAt ?? business.repliedAt,
-  setting_up: (business) => business.paidAt,
+  setting_up: (business) => business.paidAt ?? business.previewBuiltAt,
   live: (business) => business.launchedAt,
   closed: (business) => business.updatedAt,
 };
@@ -248,7 +250,7 @@ function inOrder(cause: Cause, rows: PipelineRow[]): PipelineRow[] {
 
 async function readPipeline() {
   const { all, settings, ...sources } = await readSources();
-  const rows: PipelineRow[] = all.map((business) => {
+  const everyRow: PipelineRow[] = all.map((business) => {
     const job = sources.jobs.get(business.id) ?? null;
     const boards = sources.boards.get(business.id);
     const facts = factsOf(business, sources);
@@ -266,9 +268,11 @@ async function readPipeline() {
       since: SINCE[place.step](business, job, boards),
     };
   });
+  const rows = everyRow.filter((row) => !isTest(row.business));
+  const tests = everyRow.filter((row) => isTest(row.business));
   const bySteps = grouped(rows, (row) => row.place.step);
   const steps = Object.fromEntries(STEPS.map((step) => [step, groupsOf(step, bySteps.get(step) ?? [])])) as Record<Step, StepGroup[]>;
-  return { rows, steps, readAt: Date.now() };
+  return { rows, tests, steps, readAt: Date.now() };
 }
 
 function groupsOf(step: Step, rows: PipelineRow[]): StepGroup[] {
@@ -276,7 +280,10 @@ function groupsOf(step: Step, rows: PipelineRow[]): StepGroup[] {
   return STEP_CAUSES[step].flatMap((cause) => (byCause.has(cause) ? [{ cause, rows: inOrder(cause, byCause.get(cause)!) }] : []));
 }
 
-/** Every business on its step, in groups by cause. Read once per request: the layout's badges and the pages share it. */
+/**
+ * Every business on its step, in groups by cause. Test businesses are apart, in `tests`, so that no step, count or list
+ * of real businesses holds one. Read once per request: the layout's badges and the pages share it.
+ */
 export const pipeline = cache(readPipeline);
 
 export type Pipeline = Awaited<ReturnType<typeof pipeline>>;
@@ -287,13 +294,16 @@ const WAITS_FOR_A_CHECK: Cause[] = ["check_repair", "check_held", "check_waiting
 
 /**
  * The businesses whose built site waits for a founder's check. One that also has new designs waiting is not among
- * them: its site is about to be replaced, so the founder is asked about the designs alone.
+ * them: its site is about to be replaced, so the founder is asked about the designs alone. A test is among them only
+ * when its own review is open.
  */
-export async function sitesToCheck(): Promise<string[]> {
-  return (await pipeline()).rows.filter((row) => WAITS_FOR_A_CHECK.includes(row.place.cause)).map((row) => row.business.id);
+export async function sitesToCheck(openTest?: string): Promise<string[]> {
+  const { rows, tests } = await pipeline();
+  return [...rows, ...tests.filter((row) => row.business.id === openTest)].filter((row) => WAITS_FOR_A_CHECK.includes(row.place.cause)).map((row) => row.business.id);
 }
 
-/** One business with its place, or null when it's gone. */
+/** One business, real or a test, with its place, or null when it's gone. */
 export async function pipelineRow(businessId: string): Promise<PipelineRow | null> {
-  return (await pipeline()).rows.find((row) => row.business.id === businessId) ?? null;
+  const { rows, tests } = await pipeline();
+  return [...rows, ...tests].find((row) => row.business.id === businessId) ?? null;
 }

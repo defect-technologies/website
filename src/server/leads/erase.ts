@@ -4,6 +4,7 @@ import { del, list } from "@vercel/blob";
 import { and, eq, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { websiteKey } from "@/lib/ownedDomain";
 import { ERASED_STEP } from "@/lib/previewJobs";
+import { isTest } from "@/lib/testBusiness";
 import { record } from "../activity";
 import { raiseFlag } from "../bots/flags";
 import { boardFolder, repairFolder } from "../boards/pictures";
@@ -30,6 +31,7 @@ import {
   type Business,
 } from "../db/schema";
 import { env } from "../env";
+import { productionSite } from "../integrations/vercel";
 import { domainOf } from "../mail/mime";
 import { contactKeys } from "./contactKeys";
 import { isClientLead, previewAddresses, removePreview, type Removal } from "./retention";
@@ -53,9 +55,21 @@ async function cancelWaitingBuilds(businessId: string) {
     .where(and(eq(previewJobs.businessId, businessId), eq(previewJobs.status, "queued")));
 }
 
+/** A launched test's site is a project of its own in Vercel. The business is the only record of it, so the site goes first. */
+async function launchedTestRefusal(business: Business): Promise<string | null> {
+  if (!isTest(business) || !business.vercelProjectId) return null;
+  const site = await productionSite(business.vercelProjectId).catch(() => "unknown" as const);
+  if (site === null) return null;
+  if (site === "unknown") return "Vercel didn't say whether this test's site is still live. Try again in a minute.";
+  return `This test's site is still live. Delete the project "${site.name}" in Vercel first, then delete the business here.`;
+}
+
 /** Why they can't be deleted, or null once nothing of theirs can start building. */
-async function refusal(businessId: string): Promise<string | null> {
+async function refusal(business: Business): Promise<string | null> {
+  const businessId = business.id;
   if (await isClientLead(businessId)) return CLIENT_REFUSAL;
+  const live = await launchedTestRefusal(business);
+  if (live) return live;
   await cancelWaitingBuilds(businessId);
   return (await buildIsRunning(businessId)) ? BUILDING_REFUSAL : null;
 }
@@ -141,7 +155,9 @@ function inboundOf(businessId: string, ownAddresses: string[]) {
 
 type InboundOfTheirs = ReturnType<typeof inboundOf>;
 
+/** A test's website may be a real business's, which asked for nothing and can still be found and emailed. */
 function blockedKeys(business: Business, addresses: string[]) {
+  if (isTest(business)) return [];
   const { website, placeId } = business;
   const contacts = [{ email: business.email, website, placeId }, ...addresses.map((email) => ({ email }))];
   return [...new Set(contacts.flatMap(contactKeys))].map((domain) => ({ domain, reason: "asked to be deleted" }));
@@ -208,7 +224,7 @@ async function eraseRows(business: Business, addresses: string[], ownAddresses: 
     await eraseUnfiledActivity(transaction, ownAddresses);
     await unlink(transaction, business.id);
     for (const table of ROWS_OF_A_BUSINESS) await transaction.delete(table).where(eq(table.businessId, business.id));
-    await eraseProspects(transaction, business);
+    if (!isTest(business)) await eraseProspects(transaction, business);
     await transaction.delete(previewJobs).where(eq(previewJobs.businessId, business.id));
     await transaction.delete(businesses).where(eq(businesses.id, business.id));
   });
@@ -234,7 +250,7 @@ async function askForBuildComputerCleanup(slug: string) {
  * do-not-contact keys stay, so a later search does not collect the business again.
  */
 export async function eraseBusiness(business: Business, founder: string): Promise<Removal> {
-  const refused = await refusal(business.id);
+  const refused = await refusal(business);
   if (refused) return { ok: false, error: refused };
   const previews = await deletePreviewsOf(business, founder);
   if (!previews.ok) return previews;

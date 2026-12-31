@@ -2,6 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { Bot } from "@/lib/bots";
+import { withoutTestLabel } from "@/lib/testBusiness";
 import { READY_TO_SEND } from "@/lib/flags";
 import { record } from "../activity";
 import { type BuiltPreview, changesBuiltPreview, founderNote, isRepair, joinNotes, LOG_TAIL_LIMIT, MAX_FAILED_BUILDS, type JobKind, type RunnerSettings, RETRY_NOTE, RUNNER_ACTOR, RUNNER_ASK_AGAIN_SECONDS, SKIPPED_STEP } from "@/lib/previewJobs";
@@ -118,6 +119,7 @@ const OWNER_HAS_SEEN: Business["stage"][] = ["sent", "clicked", "replied", "paid
  * built, so its job is never a repair.
  */
 function jobPayload(job: PreviewJob, lead: PricedLead, checkoutUrl: string, files: { brand: BrandFile[]; inspo: Inspo[] }, boards: { on: boolean; choice: BoardChoice | null; redraw: BoardRedraw | null }, repair: { on: boolean; notes: RepairNotes | null }, asked: boolean) {
+  const named = withoutTestLabel(lead);
   return {
     // To the runner, getting a site ready is a launch: only the admin knows that nobody has been told yet.
     job: { id: job.id, attempt: job.attempts, note: job.note, kind: job.kind === "prepare" ? "launch" : job.kind },
@@ -131,10 +133,10 @@ function jobPayload(job: PreviewJob, lead: PricedLead, checkoutUrl: string, file
     lead: {
       id: lead.id,
       slug: lead.slug,
-      businessName: lead.businessName,
-      confirmedName: nameFromPerson(lead),
+      businessName: named.businessName,
+      confirmedName: nameFromPerson(named),
       website: lead.website,
-      brief: buildBrief(lead),
+      brief: buildBrief(named),
       priceArm: lead.priceArm,
       // The preview the owner has been shown, once one was sent: their notes are changes to it, not a new design.
       ownerPreviewUrl: OWNER_HAS_SEEN.includes(lead.stage) ? lead.previewUrl : "",

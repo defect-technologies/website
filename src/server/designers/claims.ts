@@ -48,7 +48,7 @@ export async function claimNames(businessIds: string[]): Promise<Map<string, str
 export async function pool(): Promise<BoardWithLead[]> {
   const waiting = await boardsWaiting();
   const claimed = await claimNames(waiting.map((board) => board.businessId));
-  return waiting.filter((board) => !claimed.has(board.businessId));
+  return waiting.filter((board) => !board.isTest && !claimed.has(board.businessId));
 }
 
 /** Of these businesses, the ones this designer has claimed. */

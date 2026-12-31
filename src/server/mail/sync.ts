@@ -18,6 +18,7 @@ import { mailSince, MailboxNeedsReconnect, type IncomingEmail } from "./gmail";
 import { domainOf } from "./mime";
 import { connectedMailboxes } from "./outbox";
 import { automaticOf, noteAutomatic, noteReply, type Lead } from "./received";
+import { notTest } from "../leads/testMark";
 
 const FIRST_SYNC_WINDOW = 14 * 24 * 60 * 60 * 1000;
 /** Gmail can file a message a little late, so each read starts this long before where the last one ended. */
@@ -236,7 +237,7 @@ export async function syncMail(): Promise<MailSyncResult> {
   const all = await connectedMailboxes();
   const database = await db();
   const [leads, threads] = await Promise.all([
-    database.select(leadColumns).from(businesses),
+    database.select(leadColumns).from(businesses).where(notTest),
     database.selectDistinct({ threadId: messages.threadId, businessId: messages.businessId }).from(messages),
   ]);
   const index = indexBusinesses(leads, threads);

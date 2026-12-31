@@ -23,6 +23,7 @@ import { ownedLead } from "./leads";
 import { accountOwnerOf } from "./ownerApproval";
 import { checkCaps, checkDuplicate, checkPrices, oneReplyAtATime } from "./replyLimits";
 import { checkLinks } from "./replyLinks";
+import { refuseTestMail } from "../leads/testMark";
 
 export const ReplyBody = z.object({ body: z.string().trim().min(1).max(10_000) });
 
@@ -166,6 +167,7 @@ export async function replyToLead(key: BotKey, id: string, input: z.infer<typeof
   const addressTo = ADDRESSERS[key.bot];
   if (!addressTo) throw new BotError(403, "Only Outreach, Onboarding and Client care send email.");
   const lead = await ownedLead(key, id);
+  refuseTestMail(lead);
   if (lead.founderAnswers) throw new BotError(409, "A founder answers this business themselves, so send it nothing. Leave a note on the lead if you have something for them.");
   await refuseIfTheyMayWantUsToStop(lead);
   const { text, unwrapped } = unwrapLinks(withoutSubjectLine(input.body));

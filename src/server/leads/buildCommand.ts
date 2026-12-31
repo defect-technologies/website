@@ -1,4 +1,5 @@
 import "server-only";
+import { withoutTestLabel } from "@/lib/testBusiness";
 import type { Business } from "../db/schema";
 import { welcomeLink } from "../outreach/compose";
 
@@ -9,7 +10,7 @@ function shellQuote(value: string) {
 
 /** For a business with no website, what the builder works from instead of a crawl: build_preview.sh --brief. */
 export function buildBrief(business: Business): string {
-  return business.website ? "" : JSON.stringify({ businessName: business.businessName, about: business.brief });
+  return business.website ? "" : JSON.stringify({ businessName: withoutTestLabel(business).businessName, about: business.brief });
 }
 
 /**
