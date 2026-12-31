@@ -40,7 +40,7 @@ async function raiseStopFlag(log: string) {
   await raiseFlag("runner" satisfies Bot, null, {
     headline: STOP_HEADLINE,
     needs: "fix",
-    ask: "Fix the cause below, then press Resume on the Builds page.",
+    ask: "Fix the cause below, then press Resume in Settings > Automation.",
     fixer: "either",
     topic: "other",
     urgent: true,

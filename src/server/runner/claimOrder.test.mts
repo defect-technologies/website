@@ -24,7 +24,7 @@ const { updateRunnerSettings } = await import("./settings");
 const { NEW_DESIGN_NOTE } = await import("@/lib/previewJobs");
 const database = await db();
 
-type Claim = { job: { id: string; note: string }; lead: { id: string; slug: string }; boards?: boolean; boardsAgain?: unknown; board?: unknown };
+type Claim = { job: { id: string; note: string }; lead: { id: string; slug: string }; asked?: boolean; boards?: boolean; boardsAgain?: unknown; board?: unknown };
 
 let made = 0;
 async function lead(fields: Record<string, unknown> = {}) {
@@ -76,6 +76,24 @@ test("a founder's note goes before new designs", async () => {
   const noted = await builtLead();
   await requestPreview(noted, "brendan@g.studio", "The phone number is wrong.");
   assert.equal((await ask())?.lead.id, noted.id);
+});
+
+test("only a build a founder asked for is marked as asked, also when the runner retries it, and never one that opted out", async () => {
+  const automatic = await lead();
+  await requestPreview(automatic, "auto-queue");
+  assert.equal((await ask())?.asked, undefined);
+
+  const wanted = await lead();
+  await requestPreview(wanted, "auto-queue");
+  await requestPreview(wanted, "brendan@g.studio");
+  assert.equal((await ask())?.asked, true, "a founder who asks takes over the runner's own pick");
+  await requestPreview(wanted, "bot:runner", "The last build failed.");
+  assert.equal((await ask())?.asked, true, "the runner's retry is still the founder's build");
+
+  const gone = await lead();
+  await requestPreview(gone, "brendan@g.studio");
+  await database.update(businesses).set({ stage: "opted_out" }).where(eq(businesses.id, gone.id));
+  assert.equal(await ask(), null);
 });
 
 test("designs go on past the daily cap, and builds stop at it", async () => {

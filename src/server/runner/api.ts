@@ -33,7 +33,7 @@ import { turnedAway } from "../leads/turnedAway";
 import { BuildName, nameFromPerson, withBuildName } from "./naming";
 import { requireOurAddresses } from "./reportedAddresses";
 import { maybePickForSpotCheck } from "../spotChecks";
-import { approvedPreviewOf, autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, lockReport, orphanedJobs, queuedPreviewJobs, releaseReport, requestPreview, updateJob } from "./jobs";
+import { approvedPreviewOf, askedByFounder, autoQueueNext, builtPreviewOf, buildsToday, claimJob, claimNextJob, failuresInARow, isActive, jobById, leadForJob, lockReport, orphanedJobs, queuedPreviewJobs, releaseReport, requestPreview, updateJob } from "./jobs";
 import { clearFailureStreak, flagFailure, recordLeadFailure, recordMachineFault } from "./faults";
 import { buildSavedNotes } from "./followUp";
 import { repairChecks, repairNotesFor, RepairsField } from "./repairs";
@@ -43,7 +43,7 @@ import { tellFounders } from "./tellFounders";
 
 const ACTOR = RUNNER_ACTOR;
 const PAUSE_WITHOUT_RESUME_MS = 60 * 60 * 1000;
-const STOPPED_REASON = "Builds stopped after repeated failures. Press Resume on the Builds page.";
+const STOPPED_REASON = "Builds stopped after repeated failures. Press Resume in Settings > Automation.";
 
 /**
  * Neon sleeps when nothing asks it and bills every minute awake, so on Neon the runner keeps to its two wake minutes
@@ -116,13 +116,15 @@ const OWNER_HAS_SEEN: Business["stage"][] = ["sent", "clicked", "replied", "paid
  * site as it is, and `repairNotes` are the founder's notes it pictures before and after. A founder's choice is always
  * built, so its job is never a repair.
  */
-function jobPayload(job: PreviewJob, lead: PricedLead, checkoutUrl: string, files: { brand: BrandFile[]; inspo: Inspo[] }, boards: { on: boolean; choice: BoardChoice | null; redraw: BoardRedraw | null }, repair: { on: boolean; notes: RepairNotes | null }) {
+function jobPayload(job: PreviewJob, lead: PricedLead, checkoutUrl: string, files: { brand: BrandFile[]; inspo: Inspo[] }, boards: { on: boolean; choice: BoardChoice | null; redraw: BoardRedraw | null }, repair: { on: boolean; notes: RepairNotes | null }, asked: boolean) {
   return {
     // To the runner, getting a site ready is a launch: only the admin knows that nobody has been told yet.
     job: { id: job.id, attempt: job.attempts, note: job.note, kind: job.kind === "prepare" ? "launch" : job.kind },
     ...(job.kind === "preview" && boards.on ? { boards: true } : {}),
     ...(boards.choice ? { board: boards.choice } : {}),
     ...(boards.redraw ? { boardsAgain: boards.redraw } : {}),
+    // The check of their current site then only warns: a build a founder asked for is never skipped.
+    ...(asked ? { asked: true } : {}),
     ...(repair.on ? { repair: true } : {}),
     ...(repair.on && repair.notes ? { repairNotes: repair.notes } : {}),
     lead: {
@@ -249,7 +251,7 @@ async function claimPayload(job: PreviewJob, { runnerName, kit }: Asker) {
   const { boards, repair } = await designAndRepairFor(job, lead, kit);
   // A client who has paid already has their plan, so their previews carry no "Make it live" button.
   const files = { brand: await brandFilesFor(lead.id), inspo: await inspoForRunner(lead.id) };
-  return jobPayload(job, lead, lead.paidAt ? "" : welcomeLink(lead), files, boards, repair);
+  return jobPayload(job, lead, lead.paidAt ? "" : welcomeLink(lead), files, boards, repair, await askedByFounder(job));
 }
 
 /** GET /api/runner/next: claims one queued build, or 204 with why there's nothing to do. */

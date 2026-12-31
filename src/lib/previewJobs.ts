@@ -137,6 +137,12 @@ export function changesBuiltPreview(note: string, previewUrl: string): boolean {
 /** The name the runner's own requests carry, such as the retry of a failed build. */
 export const RUNNER_ACTOR = "bot:runner";
 
+/** Whether a person asked for the build. The runner, its own picks and the other bots sign with a name, a person with their address. */
+export const isAskedByPerson = (requestedBy: string): boolean => requestedBy.includes("@");
+
+/** What "Build it anyway" sends without a founder's own words. A runner from before `asked` skips a build with no note. */
+export const BUILD_ANYWAY_NOTE = "Build this site even if their current one is good.";
+
 /** The lead's present preview as the runner built it: its address and the site-kit version it was built on. */
 export type BuiltPreview = { previewUrl: string; kitVersion: string };
 

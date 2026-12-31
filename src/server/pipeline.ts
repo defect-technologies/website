@@ -13,11 +13,11 @@ import { isReachable } from "./leads/reachable";
 import type { ThreadSummary } from "./mail/threads";
 import { sendsByItself } from "./outreach/autoSend";
 import { flagsOnce, queueOnce, runnerSettingsOnce, threadsOnce } from "./requestCache";
-import { newestFirst } from "./runner/jobs";
+import { askedByPerson, businessesAsked, newestFirst } from "./runner/jobs";
 import { runnerStatus } from "./runner/status";
 
 /** The build columns the pipeline reads. The log, critic notes and launch result stay in the database. */
-export type PipelineJob = Pick<PreviewJob, "id" | "businessId" | "kind" | "status" | "step" | "note" | "requestedBy" | "runnerName" | "criticVerdict" | "createdAt" | "claimedAt" | "startedAt" | "finishedAt">;
+export type PipelineJob = Pick<PreviewJob, "id" | "businessId" | "kind" | "status" | "step" | "note" | "requestedBy" | "runnerName" | "criticVerdict" | "createdAt" | "claimedAt" | "startedAt" | "finishedAt"> & { /** A founder asked for this build, or for the one it retries. */ askedByFounder: boolean };
 
 export type PipelineRow = {
   business: Business;
@@ -40,7 +40,9 @@ export type PipelineRow = {
 export type StepGroup = { cause: Cause; rows: PipelineRow[] };
 
 async function latestJobs(): Promise<Map<string, PipelineJob>> {
-  const rows = await (await db())
+  const database = await db();
+  const asked = businessesAsked(database);
+  const rows = await database
     .selectDistinctOn([previewJobs.businessId], {
       id: previewJobs.id,
       businessId: previewJobs.businessId,
@@ -55,8 +57,10 @@ async function latestJobs(): Promise<Map<string, PipelineJob>> {
       claimedAt: previewJobs.claimedAt,
       startedAt: previewJobs.startedAt,
       finishedAt: previewJobs.finishedAt,
+      askedByFounder: sql<boolean>`${askedByPerson(asked.requestedBy)}`,
     })
     .from(previewJobs)
+    .leftJoin(asked, eq(asked.businessId, previewJobs.businessId))
     .orderBy(previewJobs.businessId, ...newestFirst);
   return new Map(rows.map((job) => [job.businessId, job]));
 }
@@ -86,7 +90,7 @@ async function readBoardFacts(): Promise<Map<string, BoardFacts>> {
   return facts;
 }
 
-const boardFacts = cache(readBoardFacts);
+export const boardFacts = cache(readBoardFacts);
 
 /** How many businesses have designs that wait for a choice, from the boards a page has read already. */
 export async function businessesWithWaitingDesigns(): Promise<number> {
@@ -94,7 +98,7 @@ export async function businessesWithWaitingDesigns(): Promise<number> {
 }
 
 /** The newest verdict on the preview each business has now. */
-async function presentReviews(): Promise<Map<string, "approved" | "changes">> {
+async function readPresentReviews(): Promise<Map<string, "approved" | "changes">> {
   const rows = await (await db())
     .select({ businessId: previewReviews.businessId, verdict: previewReviews.verdict })
     .from(previewReviews)
@@ -102,6 +106,8 @@ async function presentReviews(): Promise<Map<string, "approved" | "changes">> {
     .orderBy(asc(previewReviews.reviewedAt));
   return new Map(rows.map((row) => [row.businessId, row.verdict]));
 }
+
+export const presentReviews = cache(readPresentReviews);
 
 /** Leads whose present preview the runner built, and whether a repair of a founder's notes made it. */
 async function runnerPreviews(): Promise<Map<string, { repaired: boolean }>> {
@@ -147,7 +153,7 @@ function ownFacts(business: Business) {
 }
 
 function jobFacts(job: PipelineJob | null, abandoned: Set<string>): LadderFacts["job"] {
-  return job ? { status: job.status, step: job.step, kind: job.kind, note: job.note, abandoned: abandoned.has(job.id) } : null;
+  return job ? { status: job.status, step: job.step, kind: job.kind, note: job.note, abandoned: abandoned.has(job.id), askedByFounder: job.askedByFounder } : null;
 }
 
 const boardOf = (boards: BoardFacts | undefined, job: PipelineJob | null) => boardStateOf(Boolean(boards?.waitingId), boards?.decided ?? null, job?.id);

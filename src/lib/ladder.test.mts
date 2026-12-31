@@ -31,7 +31,7 @@ const lead = (facts: Partial<LadderFacts> = {}): LadderFacts => ({
   ...facts,
 });
 
-const job = (status: NonNullable<LadderFacts["job"]>["status"], fields: Partial<NonNullable<LadderFacts["job"]>> = {}) => ({ status, step: "", kind: "preview", note: "", abandoned: false, ...fields });
+const job = (status: NonNullable<LadderFacts["job"]>["status"], fields: Partial<NonNullable<LadderFacts["job"]>> = {}) => ({ status, step: "", kind: "preview", note: "", abandoned: false, askedByFounder: false, ...fields });
 
 const built = (facts: Partial<LadderFacts> = {}) => lead({ stage: "preview_built", previewUrl: "https://a.vercel.app", builtByRunner: true, job: job("done", { step: "Deployed" }), ...facts });
 
@@ -85,6 +85,9 @@ test("a failed, left or paused build is in Build, and a skipped one is closed", 
   assert.equal(causeOf(lead({ job: job("running", { abandoned: true }), board: "chosen" })), "build_abandoned");
   assert.equal(causeOf(lead({ job: job("waiting_for_usage") })), "build_paused");
   assert.deepEqual(placeOf(lead({ job: job("failed", { step: SKIPPED_STEP }) }), SETTINGS), { step: "closed", cause: "closed_passed" });
+  const asked = job("failed", { step: SKIPPED_STEP, askedByFounder: true });
+  assert.deepEqual(placeOf(lead({ job: asked }), SETTINGS), { step: "build", cause: "build_skipped" });
+  assert.equal(causeOf(lead({ stage: "opted_out", job: asked })), "closed_opted_out");
 });
 
 test("an owner who is looking at a preview waits for the build that failed, unless they wrote last", () => {
