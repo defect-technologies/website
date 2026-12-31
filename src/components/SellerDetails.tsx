@@ -11,7 +11,7 @@ export default function SellerDetails() {
         {address && <span className="block">{address}</span>}
       </p>
       <p>
-        Cancel anytime from your portal. Fees already paid aren&rsquo;t refunded, except where{" "}
+        Cancel anytime from your portal. If it&rsquo;s your first subscription, you can ask for your first payment back within 7 days of paying. Other payments aren&rsquo;t refunded unless{" "}
         <Link href="/terms" className="decoration-ink/30 hover:decoration-ink underline underline-offset-4">
           our Terms
         </Link>{" "}

@@ -56,7 +56,7 @@ export const env = {
   stripeKey: () => optional("STRIPE_API_KEY"),
   /** Public by design: the welcome page loads Stripe's checkout form with it. */
   stripePublishableKey: () => optional("STRIPE_PUBLISHABLE_KEY"),
-  /** Shown with the seller's name at checkout and in the Terms once set. */
+  /** Shown with the seller's name in the Terms once set. */
   businessStreetAddress: () => optional("BUSINESS_STREET_ADDRESS"),
   vercel: () => ({
     token: optional("VERCEL_TOKEN"),
