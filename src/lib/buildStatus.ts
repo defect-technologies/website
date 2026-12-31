@@ -15,6 +15,21 @@ export function stepParts(step: string): StepParts {
   return { done: Number(match?.[1] ?? 0), total: Number(match?.[2] ?? 6), words: words || "Starting up" };
 }
 
+/** A job that draws designs stops in step 3 of a build's 6. */
+const DESIGN_STEPS = 3;
+
+/**
+ * The steps of a job that draws designs. The runner reports no step of its own for the drawing (engine/preview/pipeline.py):
+ * its last one stays "3/6 Creating site-…" while the designs are drawn, which takes most of the job.
+ */
+export function designParts(step: string): StepParts {
+  const parts = stepParts(step);
+  const drawing = parts.done >= DESIGN_STEPS;
+  return { done: Math.min(parts.done, DESIGN_STEPS), total: DESIGN_STEPS, words: drawing ? "Drawing the designs" : parts.words };
+}
+
+export const partsOf = (step: string, drawing: boolean): StepParts => (drawing ? designParts(step) : stepParts(step));
+
 export function median(values: number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);

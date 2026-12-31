@@ -130,7 +130,7 @@ function foundCard(context: StepContext): CardParts {
 function buildInWork({ row, detail }: StepContext, drawing: boolean): CardParts {
   const build = detail.build;
   const what = drawing ? "three designs" : "the site";
-  if (build?.kind === "current") return { say: drawing ? "The runner draws three designs now" : "The runner builds the site now", body: <BuildProgress step={build.job.step} eta={build.job.eta} now={detail.now} /> };
+  if (build?.kind === "current") return { say: drawing ? "The runner draws three designs now" : "The runner builds the site now", body: <BuildProgress step={build.job.step} eta={build.job.eta} now={detail.now} drawing={drawing} /> };
   if (build?.kind === "queued") {
     const first = build.position === 1;
     return {
@@ -430,6 +430,7 @@ const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardPa
     ),
   }),
   design_drawing: (context) => buildInWork(context, true),
+  design_queued: (context) => buildInWork(context, true),
   build_failed: failedCard,
   build_abandoned: abandonedCard,
   build_paused: () => ({ say: "It waits for Claude usage", sub: "The runner reached Claude's usage limit. It continues this build when the pause ends." }),

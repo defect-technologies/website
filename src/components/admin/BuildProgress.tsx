@@ -1,4 +1,4 @@
-import { stepParts } from "@/lib/buildStatus";
+import { partsOf } from "@/lib/buildStatus";
 import type { Eta } from "@/lib/buildStatus";
 
 const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
@@ -17,8 +17,8 @@ export function minutesText(minutes: number) {
 }
 
 /** The builder's steps as segments: done ones filled, the current one pulsing. */
-export function StepBar({ step, size = "md" }: { step: string; size?: "sm" | "md" }) {
-  const { done, total } = stepParts(step);
+export function StepBar({ step, size = "md", drawing = false }: { step: string; size?: "sm" | "md"; drawing?: boolean }) {
+  const { done, total } = partsOf(step, drawing);
   const height = size === "sm" ? "h-1.5" : "h-2.5";
   return (
     <div className="flex gap-1" role="img" aria-label={`Step ${done || 1} of ${total}`}>
@@ -30,13 +30,21 @@ export function StepBar({ step, size = "md" }: { step: string; size?: "sm" | "md
   );
 }
 
-/** Where a build is and when it should finish. */
-export default function BuildProgress({ step, eta, now }: { step: string; eta: Eta; now: number }) {
-  const { done, total, words } = stepParts(step);
+function Finish({ eta, now }: { eta: Eta; now: number }) {
+  if (eta.late) return <span className="text-warn font-medium">running long</span>;
+  return <span className="text-ink font-medium">done around {clockTime(eta.doneAt, now)}</span>;
+}
+
+/**
+ * Where a build is and when it should finish. A job that draws designs shows only how long it has run: the estimate
+ * comes from whole builds, and it called designs late after nine minutes (30 December).
+ */
+export default function BuildProgress({ step, eta, now, drawing = false }: { step: string; eta: Eta; now: number; drawing?: boolean }) {
+  const { done, total, words } = partsOf(step, drawing);
   const elapsed = (now - eta.startedAt.getTime()) / 60_000;
   return (
     <div className="flex flex-col gap-2">
-      <StepBar step={step} />
+      <StepBar step={step} drawing={drawing} />
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
         <span>
           <span className="font-semibold tabular-nums">
@@ -45,8 +53,12 @@ export default function BuildProgress({ step, eta, now }: { step: string; eta: E
           {words}
         </span>
         <span className="text-ink-soft tabular-nums">
-          {minutesText(elapsed)} in,{" "}
-          {eta.late ? <span className="text-warn font-medium">running long</span> : <span className="text-ink font-medium">done around {clockTime(eta.doneAt, now)}</span>}
+          {minutesText(elapsed)} in
+          {!drawing && (
+            <>
+              , <Finish eta={eta} now={now} />
+            </>
+          )}
         </span>
       </div>
     </div>
