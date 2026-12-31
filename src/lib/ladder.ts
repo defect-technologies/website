@@ -37,7 +37,8 @@ export function stepFromSlug(slug: string): Step | null {
 /** Who moves the business on from here: a founder, the runner or a bot, the owner, or nobody. */
 export type Holder = "you" | "machine" | "them" | "nobody";
 
-type CauseSpec = { label: string; holder: Holder; stuck?: boolean };
+/** `warn`: nothing goes on until a person finds something out, though no work is stuck. */
+type CauseSpec = { label: string; holder: Holder; stuck?: boolean; warn?: boolean };
 
 /** Why a business is where it is. The businesses of a step are listed in groups by cause. */
 export const CAUSE = {
@@ -45,7 +46,8 @@ export const CAUSE = {
   yours_to_answer: { label: "Wait for your answer", holder: "you" },
   founder_handles: { label: "A founder answers them", holder: "nobody" },
   found_waiting: { label: "Wait for the runner", holder: "machine" },
-  found_no_email: { label: "No email address", holder: "nobody" },
+  found_no_email: { label: "No way to email them", holder: "nobody", warn: true },
+  found_no_website: { label: "No website", holder: "nobody" },
   found_idle: { label: "Not started again", holder: "nobody" },
   design_choose: { label: "Wait for your choice", holder: "you" },
   design_drawing: { label: "Wait for the runner to draw designs", holder: "machine" },
@@ -85,7 +87,7 @@ export const causeSpec = (cause: Cause): CauseSpec => CAUSE[cause];
 
 /** The groups of each step, in the order the step page lists them: what needs a founder first. */
 export const STEP_CAUSES: Record<Step, Cause[]> = {
-  found: ["asks_you", "found_idle", "found_no_email", "found_waiting"],
+  found: ["asks_you", "found_no_email", "found_no_website", "found_idle", "found_waiting"],
   design: ["asks_you", "design_choose", "design_drawing"],
   build: ["asks_you", "build_failed", "build_abandoned", "build_paused", "building", "build_queued"],
   check: ["asks_you", "check_repair", "check_held", "check_waiting"],
@@ -120,7 +122,8 @@ export function boardStateOf(waiting: boolean, decided: { chosenLetter: string |
 export type LadderFacts = {
   stage: Stage;
   hasWebsite: boolean;
-  hasEmail: boolean;
+  /** We have an address to write to. Without one, nothing is designed or built (server/leads/reachable.ts). */
+  reachable: boolean;
   previewUrl: string;
   /** A build was asked for at some time, so the runner doesn't start this business by itself again. */
   previewRequested: boolean;
@@ -176,9 +179,16 @@ function jobPlace(job: LatestJob, facts: LadderFacts, settings: LadderSettings):
 
 const failedBuild = (facts: LadderFacts) => facts.job?.status === "failed" && facts.job.kind === "preview" && !isSkipped(facts.job);
 
+/** Work that was asked for and that no runner takes, because we can't write to the business. A build that already runs goes on. */
+function waitsForAddress(facts: LadderFacts): boolean {
+  if (facts.reachable || ["claimed", "running"].includes(facts.job?.status ?? "")) return false;
+  return isActiveJob(facts.job) || facts.board === "redraw" || failedBuild(facts);
+}
+
 /** A design or a build in progress, which says more about where the business is than its stage does. */
 function workPlace(facts: LadderFacts, settings: LadderSettings): Place | null {
   if (facts.board === "waiting") return at("design", "design_choose");
+  if (waitsForAddress(facts)) return facts.stage === "new" ? at("found", "found_no_email") : sendPlace(facts, settings);
   const job = buildInWork(facts);
   if (job) return jobPlace(job, facts, settings);
   if (facts.board === "redraw") return at("design", "design_drawing");
@@ -188,7 +198,8 @@ function workPlace(facts: LadderFacts, settings: LadderSettings): Place | null {
 }
 
 function foundPlace(facts: LadderFacts): Place {
-  if (!facts.hasEmail || !facts.hasWebsite) return at("found", "found_no_email");
+  if (!facts.reachable) return at("found", "found_no_email");
+  if (!facts.hasWebsite) return at("found", "found_no_website");
   return at("found", facts.previewRequested ? "found_idle" : "found_waiting");
 }
 

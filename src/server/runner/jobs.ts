@@ -8,6 +8,7 @@ import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, designBoards, previewJobs, type Business, type PreviewJob } from "../db/schema";
 import { businessById, updateBusiness } from "../leads/businesses";
+import { jobWaitsForAddress, reachable } from "../leads/reachable";
 import { jobOfTurnedAway } from "../leads/turnedAway";
 import { PACIFIC_MIDNIGHT as LA_MIDNIGHT } from "../outreach/pacificDay";
 
@@ -56,7 +57,10 @@ async function keepNote(existing: PreviewJob, lead: Business, requestedBy: strin
   return { job, created: false, noted: true };
 }
 
-/** Queues a build (or a launch) for the lead, or adds the note to the job already queued or running. */
+/**
+ * Queues a build (or a launch) for the lead, or adds the note to the job already queued or running. The build of a lead
+ * with no address stays in the queue, and no runner takes it until someone adds one (leads/reachable.ts).
+ */
 export async function requestPreview(lead: Business, requestedBy: string, note = "", kind: JobKind = "preview"): Promise<RequestResult> {
   const existing = await activeJobFor(lead.id);
   if (existing) return keepNote(existing, lead, requestedBy, note, kind);
@@ -187,7 +191,7 @@ export async function leadsWaitingToBuild(): Promise<number> {
   const [row] = await (await db())
     .select({ count: sql<number>`count(*)::int` })
     .from(businesses)
-    .where(and(eq(businesses.stage, "new"), ne(businesses.website, ""), ne(businesses.email, ""), eq(businesses.previewUrl, ""), isNull(businesses.previewRequestedAt)));
+    .where(and(eq(businesses.stage, "new"), ne(businesses.website, ""), ne(businesses.email, ""), reachable, eq(businesses.previewUrl, ""), isNull(businesses.previewRequestedAt)));
   return row?.count ?? 0;
 }
 
@@ -195,7 +199,7 @@ export async function nextLeadToBuild(): Promise<Business | null> {
   const [lead] = await (await db())
     .select()
     .from(businesses)
-    .where(and(eq(businesses.stage, "new"), ne(businesses.website, ""), ne(businesses.email, ""), eq(businesses.previewUrl, ""), isNull(businesses.previewRequestedAt)))
+    .where(and(eq(businesses.stage, "new"), ne(businesses.website, ""), ne(businesses.email, ""), reachable, eq(businesses.previewUrl, ""), isNull(businesses.previewRequestedAt)))
     .orderBy(desc(businesses.outdatedScore), asc(businesses.createdAt))
     .limit(1);
   return lead ?? null;
@@ -265,12 +269,12 @@ export async function runningJobExists(): Promise<boolean> {
 const notCancelledBeforeLaunch = sql`not (${previewJobs.kind} = 'launch' and exists (select 1 from ${businesses} where ${businesses.id} = ${previewJobs.businessId} and ${businesses.cancelledAt} is not null and ${businesses.launchedAt} is null))`;
 
 /**
- * Claims the first queued job of a kind this runner can do, in one statement. SKIP LOCKED means two runners
+ * Claims the first queued job of a kind this runner can do, in one statement. A build that waits for an address is left. SKIP LOCKED means two runners
  * polling at once can never both get the same job.
  */
 export async function claimNextJob(runnerName: string, kinds: JobKind[] = ["preview"], work: QueuedWork = "asked"): Promise<PreviewJob | null> {
   const kindList = sql.join(kinds.map((kind) => sql`${kind}`), sql`, `);
-  const firstQueued = sql`(select ${previewJobs.id} from ${previewJobs} where ${previewJobs.status} = 'queued' and ${previewJobs.kind} in (${kindList}) and ${queuedWorkIs(work)} and ${notCancelledBeforeLaunch} and not ${jobOfTurnedAway} order by ${sql.join(queueOrder, sql`, `)} limit 1 for update skip locked)`;
+  const firstQueued = sql`(select ${previewJobs.id} from ${previewJobs} where ${previewJobs.status} = 'queued' and ${previewJobs.kind} in (${kindList}) and ${queuedWorkIs(work)} and ${notCancelledBeforeLaunch} and not ${jobOfTurnedAway} and not ${jobWaitsForAddress} order by ${sql.join(queueOrder, sql`, `)} limit 1 for update skip locked)`;
   const [job] = await (await db())
     .update(previewJobs)
     .set(claimedBy(runnerName))
@@ -284,7 +288,7 @@ export async function queuedPreviewJobs(limit = 50): Promise<PreviewJob[]> {
   return (await db())
     .select()
     .from(previewJobs)
-    .where(and(eq(previewJobs.status, "queued"), eq(previewJobs.kind, "preview"), sql`not ${jobOfTurnedAway}`))
+    .where(and(eq(previewJobs.status, "queued"), eq(previewJobs.kind, "preview"), sql`not ${jobOfTurnedAway}`, sql`not ${jobWaitsForAddress}`))
     .orderBy(asc(previewJobs.createdAt))
     .limit(limit);
 }

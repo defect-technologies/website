@@ -333,3 +333,9 @@ export async function suppressProspect(id: string): Promise<Prospect | null> {
   await database.delete(prospects).where(eq(prospects.id, id));
   return prospect;
 }
+
+/** The phone number the search found for a lead, or empty. */
+export async function phoneOf(businessId: string): Promise<string> {
+  const [row] = await (await db()).select({ phone: prospects.phone }).from(prospects).where(and(eq(prospects.businessId, businessId), ne(prospects.phone, ""))).limit(1);
+  return row?.phone ?? "";
+}

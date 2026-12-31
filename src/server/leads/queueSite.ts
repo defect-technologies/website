@@ -6,10 +6,14 @@ import { websiteKey } from "@/lib/ownedDomain";
 import { domainOf } from "../mail/mime";
 import { requestPreview } from "../runner/jobs";
 import { newLinkCode, uniqueSlug } from "./import";
+import { updateBusiness } from "./businesses";
+import { isReachable } from "./reachable";
 import { ensurePriceArm } from "./priceArm";
 
 export interface QueueSiteInput {
   website: string;
+  /** Where to write to the business. Without one, the build waits until someone adds it. */
+  email?: string;
   businessName?: string;
   note?: string;
   requestedBy: string;
@@ -20,6 +24,8 @@ export interface QueueSiteResult {
   job: PreviewJob;
   createdLead: boolean;
   createdJob: boolean;
+  /** We have no address for the business, so no runner takes the job yet. */
+  waitsForAddress: boolean;
 }
 
 /** "nikkeinexus.org" → "Nikkeinexus": a placeholder name until the builder reads the real one off the site. */
@@ -48,6 +54,7 @@ export async function queueSite(input: QueueSiteInput): Promise<QueueSiteResult>
         linkCode: newLinkCode(),
         businessName,
         website: input.website,
+        email: input.email ?? "",
         source: "queued",
         foundDate: new Date().toISOString().slice(0, 10),
         note: `Queued by ${input.requestedBy}.`,
@@ -55,7 +62,11 @@ export async function queueSite(input: QueueSiteInput): Promise<QueueSiteResult>
       .returning();
     await record(input.requestedBy, "added a lead", { businessId: lead.id, detail: input.website });
   }
+  if (input.email && !lead.email) {
+    await updateBusiness(lead.id, { email: input.email });
+    lead = { ...lead, email: input.email };
+  }
   lead = await ensurePriceArm(lead);
   const { job, created } = await requestPreview(lead, input.requestedBy, input.note ?? "");
-  return { lead, job, createdLead, createdJob: created };
+  return { lead, job, createdLead, createdJob: created, waitsForAddress: !isReachable(lead) };
 }

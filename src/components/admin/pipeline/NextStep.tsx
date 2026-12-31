@@ -19,6 +19,7 @@ import OpenEditorButton from "../OpenEditorButton";
 import QueueCard from "../QueueCard";
 import SubmitButton from "../SubmitButton";
 import { StatusMark, When } from "../ui";
+import AddEmail from "./AddEmail";
 import SendNow from "./SendNow";
 import AdminLink from "@/components/admin/shell/AdminLink";
 import { Card } from "../ui";
@@ -35,14 +36,17 @@ export type StepContext = {
   command: string | null;
   canLaunch: boolean;
   launchDomain: string | null;
+  /** Their phone number from the nightly search, looked up only for a business with no email address. */
+  phone: string;
 };
 
-type CardParts = { say: string; sub?: ReactNode; actions?: ReactNode; body?: ReactNode; more?: ReactNode; moreTitle?: string };
+type CardParts = { say: string; warn?: string; sub?: ReactNode; actions?: ReactNode; body?: ReactNode; more?: ReactNode; moreTitle?: string };
 
-function Shell({ stuck, say, sub, actions, body, more, moreTitle = "More actions" }: CardParts & { stuck: boolean }) {
+function Shell({ stuck, say, warn, sub, actions, body, more, moreTitle = "More actions" }: CardParts & { stuck: boolean }) {
   return (
     <Card as="section" className="flex flex-col gap-3 p-5">
       {stuck && <StatusMark icon={WarningCircle} tone="bad" label="Stuck" detail="Nothing moves this business until a founder acts." />}
+      {warn && <StatusMark icon={WarningCircle} tone="warn" label={warn} />}
       <h4 className="text-2xl leading-tight font-semibold text-balance">{say}</h4>
       {sub && <div className="text-ink-soft max-w-prose text-pretty">{sub}</div>}
       {body}
@@ -111,6 +115,44 @@ const startNow = (business: Business, label = "Start now") => (
   </Action>
 );
 
+/** Where a founder can look for an address: their site, their Google listing, their Instagram, their phone and a web search. */
+function placesToLook({ row: { business }, phone }: StepContext): [string, string][] {
+  const search = [`"${business.businessName}"`, business.area, "email"].filter(Boolean).join(" ");
+  const places: [string, string][] = [
+    ["Their website", business.website],
+    ["Google Maps", business.placeId ? `https://www.google.com/maps/place/?q=place_id:${business.placeId}` : ""],
+    ["Instagram", business.instagram ? `https://instagram.com/${business.instagram}` : ""],
+    [`Call ${phone}`, phone ? `tel:${phone.replace(/[^+\d]/g, "")}` : ""],
+    ["Search the web", `https://www.google.com/search?q=${encodeURIComponent(search)}`],
+  ];
+  return places.filter(([, href]) => href);
+}
+
+function noEmailCard(context: StepContext): CardParts {
+  const { business } = context.row;
+  const bounced = business.bouncedEmail && business.email.toLowerCase() === business.bouncedEmail;
+  const asked = context.detail.jobs[0]?.status === "queued";
+  return {
+    warn: "On hold",
+    say: bounced ? "Their email address bounced" : "We don't know how to email them",
+    sub: asked ? "The work you asked for is saved. It starts once they have an address." : "Nothing is designed or built for them until they have an address.",
+    body: (
+      <>
+        <AddEmail businessId={business.id} />
+        <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          {placesToLook(context).map(([label, href]) => (
+            <li key={label}>
+              <a href={href} target="_blank" rel="noreferrer" className="decoration-ink/30 hover:decoration-ink underline underline-offset-4">
+                {label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </>
+    ),
+  };
+}
+
 function foundCard(context: StepContext): CardParts {
   const { row, command } = context;
   const { business } = row;
@@ -120,9 +162,7 @@ function foundCard(context: StepContext): CardParts {
       <OwnComputer command={command} />
     </>
   );
-  if (row.place.cause === "found_no_email") {
-    return { say: "It has no email address", sub: "The runner starts only a business that it can email. Add an address in Details, or pass on this business.", more: <>{startNow(business, "Start it without an address")}</> };
-  }
+  if (row.place.cause === "found_no_website") return { say: "It has no website", sub: "The runner starts only a business with a website to work from. Add a note that says what the site needs, or pass on this business.", more };
   if (row.place.cause === "found_idle") return { say: "It was not started again", sub: "A build was asked for before, so the runner does not start this business by itself.", actions: startNow(business), more };
   return { say: "It waits for the runner", sub: "The runner starts the most outdated site first. You can start this one now.", actions: startNow(business), more };
 }
@@ -417,7 +457,8 @@ const CARDS: Record<Exclude<Cause, "asks_you">, (context: StepContext) => CardPa
   founder_handles: founderCard,
   setup_cancelled: cancelledSetupCard,
   found_waiting: foundCard,
-  found_no_email: foundCard,
+  found_no_email: noEmailCard,
+  found_no_website: foundCard,
   found_idle: foundCard,
   design_choose: ({ row }) => ({
     say: "Three designs wait for you",

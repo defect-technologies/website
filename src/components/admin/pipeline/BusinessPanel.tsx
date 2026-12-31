@@ -8,6 +8,7 @@ import { devShortcutsEnabled, env } from "@/server/env";
 import { launchDomainOf } from "@/server/integrations/domain";
 import { buildCommand } from "@/server/leads/buildCommand";
 import { oldSiteLossesFor } from "@/server/leads/oldSiteLosses";
+import { phoneOf } from "@/server/prospects";
 import { isClientLead } from "@/server/leads/retention";
 import { domainOf } from "@/server/mail/mime";
 import { connectedMailboxes } from "@/server/mail/outbox";
@@ -154,7 +155,7 @@ function queueItemFor(queue: Awaited<ReturnType<typeof outreachQueue>>, business
 }
 
 async function contextFor(row: PipelineRow): Promise<StepContext> {
-  const [detail, queue] = await Promise.all([siteDetail(row.business), queueOnce()]);
+  const [detail, queue, phone] = await Promise.all([siteDetail(row.business), queueOnce(), row.place.cause === "found_no_email" ? phoneOf(row.business.id) : ""]);
   return {
     row,
     detail,
@@ -164,6 +165,7 @@ async function contextFor(row: PipelineRow): Promise<StepContext> {
     command: buildCommand(row.business),
     canLaunch: !launchBlocker(row.business),
     launchDomain: launchDomainOf(row.business),
+    phone,
   };
 }
 

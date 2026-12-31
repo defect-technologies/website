@@ -1,4 +1,4 @@
-import { ArrowCounterClockwise, ArrowRight, CaretRight, Minus, Plus } from "@phosphor-icons/react/dist/ssr";
+import { ArrowCounterClockwise, ArrowRight, CaretRight, Minus, Plus, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import type { ReactNode } from "react";
 import { retryFailedBuildsAction } from "@/app/admin/(panel)/pipeline/actions";
 import { buttonClasses } from "@/components/Button";
@@ -33,7 +33,7 @@ function phraseOf(row: PipelineRow, now: number): string {
   if (cause === "asks_you") return row.flags[0]?.flag.headline ?? "";
   if (cause === "send_blocked") return row.sendBlockers[0] ?? "";
   if (cause === "building") return stepParts(row.job?.step ?? "").words;
-  if (cause === "found_waiting" || cause === "found_no_email") return [row.business.niche, row.business.area].filter(Boolean).join(", ");
+  if (["found_waiting", "found_no_email", "found_no_website"].includes(cause)) return [row.business.niche, row.business.area].filter(Boolean).join(", ");
   return row.since ? timeAgo(row.since, now) : "";
 }
 
@@ -161,11 +161,13 @@ function Paging({ group, count, shared }: { group: StepGroup; count: number; sha
 function Group({ group, shared }: { group: StepGroup; shared: Shared }) {
   const count = shared.more?.cause === group.cause ? shownCount(shared.more.count, ROWS_SHOWN) : ROWS_SHOWN;
   const rows = visibleRows(group.rows, count, shared.opened?.id ?? null, (row) => row.business.id);
+  const warn = causeSpec(group.cause).warn;
   const holdsOpen = group.rows.some((row) => row.business.id === shared.opened?.id);
   return (
     <section aria-label={causeSpec(group.cause).label} className={`flex flex-col gap-1 ${shared.opened && !holdsOpen ? "max-lg:hidden" : ""}`}>
       <div className={`flex min-h-9 flex-wrap items-center justify-between gap-3 ${shared.opened ? "max-lg:hidden" : ""}`}>
-        <h3 className="text-ink-soft flex items-baseline gap-2 text-sm font-medium">
+        <h3 className={`flex items-center gap-2 text-sm font-medium ${warn ? "text-warn" : "text-ink-soft"}`}>
+          {warn && <WarningCircle size={16} weight="fill" aria-hidden="true" />}
           {causeSpec(group.cause).label}
           <span className="text-ink-faint font-normal tabular-nums">{group.rows.length}</span>
         </h3>

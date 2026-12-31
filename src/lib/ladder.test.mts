@@ -8,7 +8,7 @@ const SETTINGS = { designBoards: true, autoSend: true };
 const lead = (facts: Partial<LadderFacts> = {}): LadderFacts => ({
   stage: "new",
   hasWebsite: true,
-  hasEmail: true,
+  reachable: true,
   previewUrl: "",
   previewRequested: false,
   firstSent: false,
@@ -39,8 +39,19 @@ const causeOf = (facts: LadderFacts, settings = SETTINGS) => placeOf(facts, sett
 
 test("a found business waits for the runner unless it can't be emailed or was started before", () => {
   assert.deepEqual(placeOf(lead(), SETTINGS), { step: "found", cause: "found_waiting" });
-  assert.equal(causeOf(lead({ hasEmail: false })), "found_no_email");
+  assert.equal(causeOf(lead({ reachable: false })), "found_no_email");
+  assert.equal(causeOf(lead({ hasWebsite: false })), "found_no_website");
   assert.equal(causeOf(lead({ previewRequested: true, job: job("done", { step: BOARDS_STEP }) })), "found_idle");
+});
+
+test("work asked for a business that we can't write to waits in Found, or in Send once its site is built", () => {
+  const unreachable = { reachable: false };
+  assert.equal(causeOf(lead({ ...unreachable, job: job("queued") })), "found_no_email");
+  assert.equal(causeOf(lead({ ...unreachable, job: job("queued"), board: "chosen" })), "found_no_email");
+  assert.equal(causeOf(lead({ ...unreachable, job: job("done", { step: BOARDS_STEP }), board: "redraw" })), "found_no_email");
+  assert.equal(causeOf(lead({ ...unreachable, job: job("failed", { step: "Failed" }) })), "found_no_email");
+  assert.equal(causeOf(lead({ ...unreachable, job: job("running"), board: "chosen" })), "building");
+  assert.equal(causeOf(built({ ...unreachable, sendBlockers: 1, job: job("queued", { note: "Make the heading smaller." }) })), "send_blocked");
 });
 
 test("designs that wait for a choice come before any build of the same business", () => {

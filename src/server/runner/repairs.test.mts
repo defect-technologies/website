@@ -38,7 +38,7 @@ const NOTES: ReviewNote[] = [
 let made = 0;
 async function reviewedLead(name: string) {
   made += 1;
-  const [lead] = await database.insert(businesses).values({ businessName: name, slug: `repair-${made}`, linkCode: `repair-${made}`, website: `https://repair-${made}.example`, previewUrl: OLD, stage: "preview_built" } as never).returning();
+  const [lead] = await database.insert(businesses).values({ businessName: name, slug: `repair-${made}`, linkCode: `repair-${made}`, email: `owner@repair-${made}.example`, website: `https://repair-${made}.example`, previewUrl: OLD, stage: "preview_built" } as never).returning();
   await database.insert(previewJobs).values({ businessId: lead.id, requestedBy: "auto-queue", status: "done", previewUrl: OLD, kitVersion: "0.17.7", finishedAt: new Date() });
   const { job } = await requestPreview(lead, "one@example.com", "1. On / at phone width: Too much text.");
   await database.insert(previewReviews).values({ businessId: lead.id, previewUrl: OLD, verdict: "changes", notes: NOTES, jobId: job.id, reviewedBy: "one@example.com" });

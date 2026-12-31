@@ -5,6 +5,7 @@ import { DEFAULT_BUILD_MINUTES, etaFor, median, queueStarts, splitActive, type E
 import { FINISHED_JOB_STATUSES } from "@/lib/previewJobs";
 import { db } from "../db/client";
 import { businesses, previewJobs, type PreviewJob } from "../db/schema";
+import { jobWaitsForAddress } from "../leads/reachable";
 import { queueOrder } from "./jobs";
 
 export type JobRow = PreviewJob & { businessName: string };
@@ -14,12 +15,13 @@ export type QueuedBuild = JobRow & { startsAt: Date };
 const withName = { job: previewJobs, businessName: businesses.businessName };
 const flatten = (rows: { job: PreviewJob; businessName: string }[]): JobRow[] => rows.map(({ job, businessName }) => ({ ...job, businessName }));
 
+/** Unfinished jobs, without those that wait for an address: no runner takes them, so they have no place in the queue. */
 async function queuedOrActiveJobs(statuses: readonly PreviewJob["status"][]): Promise<JobRow[]> {
   const rows = await (await db())
     .select(withName)
     .from(previewJobs)
     .innerJoin(businesses, eq(previewJobs.businessId, businesses.id))
-    .where(inArray(previewJobs.status, [...statuses]))
+    .where(and(inArray(previewJobs.status, [...statuses]), sql`not ${jobWaitsForAddress}`))
     .orderBy(...queueOrder)
     .limit(400);
   return flatten(rows);

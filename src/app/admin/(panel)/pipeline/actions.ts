@@ -6,6 +6,7 @@ import { z } from "zod";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
 import { businessById, updateBusiness } from "@/server/leads/businesses";
+import { addAddress } from "@/server/leads/addAddress";
 import { eraseBusiness } from "@/server/leads/erase";
 import { removePreview } from "@/server/leads/retention";
 import { syncMail } from "@/server/mail/sync";
@@ -69,6 +70,8 @@ export async function retryFailedBuildsAction() {
   revalidatePath("/admin", "layout");
 }
 
+export type EmailState = { error?: string; typed?: string };
+
 export type NoteState = { ok: boolean; error?: string; savedAt?: number };
 
 const Note = z.string().trim().min(1, "Write the note first.").max(MAX_NOTE, `Keep a note to ${MAX_NOTE} characters.`);
@@ -83,6 +86,17 @@ export async function addNoteAction(businessId: string, _previous: NoteState, fo
   await record(founder.email, "note", { businessId, detail: parsed.data });
   revalidatePath("/admin", "layout");
   return { ok: true, savedAt: Date.now() };
+}
+
+/** A founder found a business's email address. Work that waited for one can start. */
+export async function addEmailAction(businessId: string, _previous: EmailState, form: FormData): Promise<EmailState> {
+  const founder = await requireFounder();
+  const business = await businessById(businessId);
+  if (!business) return { error: "That business no longer exists." };
+  const problem = await addAddress(business, String(form.get("email") ?? ""), founder.email);
+  if (problem) return { error: problem, typed: String(form.get("email") ?? "") };
+  revalidatePath("/admin", "layout");
+  return {};
 }
 
 /** A founder takes over the emails of one business, or gives them back to its bot. */

@@ -32,7 +32,7 @@ const database = await db();
 let made = 0;
 async function leadWithRunningJob(name: string) {
   made += 1;
-  const [lead] = await database.insert(businesses).values({ businessName: name, slug: `boards-${made}`, linkCode: `boards-${made}`, website: `https://boards-${made}.example` } as never).returning();
+  const [lead] = await database.insert(businesses).values({ businessName: name, slug: `boards-${made}`, linkCode: `boards-${made}`, email: `owner@boards-${made}.example`, website: `https://boards-${made}.example` } as never).returning();
   await requestPreview(lead, "auto-queue");
   const job = (await claimNextJob("runner-1"))!;
   return { lead, job };
@@ -148,7 +148,7 @@ async function finish(jobId: string) {
 
 test("a founder's note about a built preview gets no boards, so the build keeps the design the note is about", async () => {
   made += 1;
-  const [lead] = await database.insert(businesses).values({ businessName: "Noted Roofing", slug: `boards-${made}`, linkCode: `boards-${made}`, website: `https://boards-${made}.example` } as never).returning();
+  const [lead] = await database.insert(businesses).values({ businessName: "Noted Roofing", slug: `boards-${made}`, linkCode: `boards-${made}`, email: `owner@boards-${made}.example`, website: `https://boards-${made}.example` } as never).returning();
   const first = await claimed(lead, "Their site is good, build it anyway.");
   assert.equal(first.boards, true, "no preview yet: the first build makes boards, note or not");
   assert.equal(first.repair, undefined, "and there is nothing built to repair");
@@ -173,7 +173,7 @@ test("a founder's note about a built preview gets no boards, so the build keeps 
 
 test("the job that builds a founder's choice carries the note of the job that made the boards", async () => {
   made += 1;
-  const [lead] = await database.insert(businesses).values({ businessName: "Carried Electric", slug: `boards-${made}`, linkCode: `boards-${made}`, website: `https://boards-${made}.example`, previewUrl: "https://carried-1.vercel.app" } as never).returning();
+  const [lead] = await database.insert(businesses).values({ businessName: "Carried Electric", slug: `boards-${made}`, linkCode: `boards-${made}`, email: `owner@boards-${made}.example`, website: `https://boards-${made}.example`, previewUrl: "https://carried-1.vercel.app" } as never).returning();
   const { RETRY_NOTE } = await import("@/lib/previewJobs");
   await requestPreview(lead, "brendan@g.studio", `Start a new design.\nUse their red.\n\n${RETRY_NOTE}`);
   const boardsJob = (await claimNextJob("runner-1"))!;
@@ -207,7 +207,7 @@ async function boardFromNotedPreview(lead: { id: string }) {
 
 test("a founder who wants none of the three gets three new designs, with their words and the option they had selected, and nothing is built from them", async () => {
   made += 1;
-  const [lead] = await database.insert(businesses).values({ businessName: "Redrawn Bakery", slug: `boards-${made}`, linkCode: `boards-${made}`, website: `https://boards-${made}.example`, previewUrl: "https://redrawn-1.vercel.app" } as never).returning();
+  const [lead] = await database.insert(businesses).values({ businessName: "Redrawn Bakery", slug: `boards-${made}`, linkCode: `boards-${made}`, email: `owner@boards-${made}.example`, website: `https://boards-${made}.example`, previewUrl: "https://redrawn-1.vercel.app" } as never).returning();
   await requestPreview(lead, "brendan@g.studio", "Start a new design.");
   const boardsJob = (await claimNextJob("runner-1"))!;
   await reportBoards(boardsJob.id, BoardsBody.parse({ options: threeOptions(lead.id) }));
@@ -240,7 +240,7 @@ test("a founder who wants none of the three gets three new designs, with their w
 
 test("boards are drawn again when a founder asks, also for a lead whose note would otherwise be a repair or with boards switched off", async () => {
   made += 1;
-  const [lead] = await database.insert(businesses).values({ businessName: "Switched Florist", slug: `boards-${made}`, linkCode: `boards-${made}`, website: `https://boards-${made}.example`, previewUrl: "https://switched-1.vercel.app" } as never).returning();
+  const [lead] = await database.insert(businesses).values({ businessName: "Switched Florist", slug: `boards-${made}`, linkCode: `boards-${made}`, email: `owner@boards-${made}.example`, website: `https://boards-${made}.example`, previewUrl: "https://switched-1.vercel.app" } as never).returning();
   await requestPreview(lead, "brendan@g.studio", "On / at phone width, the <h1>: too large.");
   const boardsJob = (await claimNextJob("runner-1"))!;
   await reportBoards(boardsJob.id, BoardsBody.parse({ options: threeOptions(lead.id) }));
@@ -271,7 +271,7 @@ test("an option may carry its board for a phone, and one from somewhere else is 
 
 test("a founder can have one option revised with their words: the runner is told which, and the new boards say what they revise", async () => {
   made += 1;
-  const [lead] = await database.insert(businesses).values({ businessName: "Revised Tattoo", slug: `boards-${made}`, linkCode: `boards-${made}`, website: `https://boards-${made}.example` } as never).returning();
+  const [lead] = await database.insert(businesses).values({ businessName: "Revised Tattoo", slug: `boards-${made}`, linkCode: `boards-${made}`, email: `owner@boards-${made}.example`, website: `https://boards-${made}.example` } as never).returning();
   await requestPreview(lead, "auto-queue");
   const boardsJob = (await claimNextJob("runner-1"))!;
   await reportBoards(boardsJob.id, BoardsBody.parse({ options: threeOptions(lead.id) }));

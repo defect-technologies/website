@@ -103,14 +103,16 @@ function holdingWorker(step: LadderStep, all: Record<LadderStep, Worker>): Worke
   return step === "found" ? all.design : all[step];
 }
 
-/** What is wrong at a step, the worst first: stuck businesses, then work that waits for a founder, then a worker that doesn't work. */
+/** What is wrong at a step, the worst first: stuck businesses, then work that waits for a founder, then a worker that doesn't work, then businesses we can't write to. */
 export function stepNote(step: LadderStep, groups: StepGroup[], all: Record<LadderStep, Worker>): StepNote | null {
   const stuck = countWhere(groups, (group) => Boolean(causeSpec(group.cause).stuck));
   if (stuck > 0) return { text: `${stuck} stuck`, tone: "bad" };
   if (countWhere(groups, (group) => causeSpec(group.cause).holder === "you") > 0) return { text: "Waits for you", tone: "bad" };
   const worker = holdingWorker(step, all);
   const waiting = countWhere(groups, (group) => WAITS_ON_WORKER[step].includes(group.cause));
-  return worker.tone !== "quiet" && worker.problem && waiting > 0 ? { text: worker.problem, tone: "warn" } : null;
+  if (worker.tone !== "quiet" && worker.problem && waiting > 0) return { text: worker.problem, tone: "warn" };
+  const unreachable = countWhere(groups, (group) => group.cause === "found_no_email");
+  return unreachable > 0 ? { text: `${unreachable} without an email`, tone: "warn" } : null;
 }
 
 const DAYS = 30;

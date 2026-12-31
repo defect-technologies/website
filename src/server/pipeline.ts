@@ -9,6 +9,7 @@ import { lastCheckIns } from "./bots/watch";
 import { db } from "./db/client";
 import { businesses, designBoards, previewJobs, previewReviews, type Business, type PreviewJob } from "./db/schema";
 import { choiceBuildFailed } from "./boards/store";
+import { isReachable } from "./leads/reachable";
 import type { ThreadSummary } from "./mail/threads";
 import { sendsByItself } from "./outreach/autoSend";
 import { flagsOnce, queueOnce, runnerSettingsOnce, threadsOnce } from "./requestCache";
@@ -128,7 +129,7 @@ function ownFacts(business: Business) {
   return {
     stage: business.stage,
     hasWebsite: Boolean(business.website) || business.source === "request",
-    hasEmail: Boolean(business.email),
+    reachable: isReachable(business),
     previewUrl: business.previewUrl,
     previewRequested: Boolean(business.previewRequestedAt),
     firstSent: Boolean(business.firstSentAt),
