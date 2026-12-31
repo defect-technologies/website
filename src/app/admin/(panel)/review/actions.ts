@@ -11,6 +11,7 @@ import { flags, type Business, type Flag } from "@/server/db/schema";
 import { handFlagToClaude } from "@/server/flags/claudeQueue";
 import { handBackToClientCare } from "@/server/inbound/requests";
 import { businessById } from "@/server/leads/businesses";
+import { followBusiness } from "@/server/moved";
 import { goLive } from "@/server/runner/goLive";
 import { launchBlocker, retryBuild } from "@/server/runner/jobs";
 
@@ -64,6 +65,7 @@ export async function resolveFlagAction(form: FormData) {
   const resolution = await RESOLVE[parsed.data.intent](flag, parsed.data, founder.email);
   if (!resolution) return;
   await resolveFlag(flag.id, resolution[0], resolution[1], founder.email);
+  if (parsed.data.intent === "retry" && flag.businessId) await followBusiness(flag.businessId);
   if (resolution[0] === "answered") await handBackToClientCare(flag.id);
   revalidatePath("/admin", "layout");
 }

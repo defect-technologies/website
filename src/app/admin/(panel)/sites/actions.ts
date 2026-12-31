@@ -15,6 +15,8 @@ import { ensurePriceArm } from "@/server/leads/priceArm";
 import { goLive } from "@/server/runner/goLive";
 import { builtPreview, isActive, jobById, launchBlocker, removeQueuedLaunch, requestPreview, runNext, updateJob } from "@/server/runner/jobs";
 import { closeFlagsOn } from "@/server/bots/flags";
+import { followBusiness } from "@/server/moved";
+import { BUILD_ANYWAY_NOTE } from "@/lib/previewJobs";
 
 export type FormResult = { ok: boolean; message: string };
 
@@ -101,16 +103,19 @@ export async function changePriceAndRebuildAction(form: FormData) {
   await updateBusiness(lead.id, { priceArm: arm });
   await record(founder.email, "changed the price", { businessId: lead.id, detail: `$${lead.priceArm ?? "none"} to $${arm} a month` });
   await requestPreview({ ...lead, priceArm: arm }, founder.email, `The price changed to $${arm} a month. Build the preview again so its banner and checkout link show $${arm}.`);
+  await followBusiness(lead.id);
   revalidatePath("/admin", "layout");
 }
 
-/** Queues a build on the preview runner, optionally with a founder's note for a rebuild. */
+/** Queues a build on the preview runner, optionally with a founder's note for a rebuild. `anyway`: the runner skipped it before. */
 export async function requestPreviewAction(form: FormData) {
   const founder = await requireFounder();
   const lead = await businessById(String(form.get("id") ?? ""));
   if (!lead) return;
-  const note = String(form.get("note") ?? "").trim().slice(0, 2000);
+  const written = String(form.get("note") ?? "").trim().slice(0, 2000);
+  const note = written || (form.has("anyway") && !lead.previewUrl ? BUILD_ANYWAY_NOTE : "");
   await requestPreview(lead, founder.email, note);
+  await followBusiness(lead.id);
   revalidatePath("/admin", "layout");
 }
 
@@ -120,6 +125,7 @@ export async function launchSiteAction(form: FormData) {
   const lead = await businessById(String(form.get("id") ?? ""));
   if (!lead || launchBlocker(lead)) return;
   await goLive(lead, founder.email);
+  await followBusiness(lead.id);
   revalidatePath("/admin", "layout");
 }
 
@@ -142,6 +148,7 @@ export async function approvePreviewAction(form: FormData) {
     await record(founder.email, "approved the preview", { businessId: lead.id });
   }
   await closeFlagsOn(lead.id, ["preview-review"], "A founder marked the preview ready to send.", founder.email);
+  await followBusiness(lead.id);
   revalidatePath("/admin", "layout");
 }
 
@@ -206,6 +213,7 @@ export async function settleAbandonedJobAction(form: FormData) {
   const requeue = parsed.data.intent === "requeue";
   await updateJob(job.id, requeue ? { status: "queued", createdAt: new Date(), claimedAt: null, startedAt: null, step: "" } : { status: "failed", finishedAt: new Date(), step: "Stopped by a founder: the runner had abandoned it" });
   await record(founder.email, requeue ? "put an abandoned build back in the queue" : "marked an abandoned build failed", { businessId: job.businessId });
+  await followBusiness(job.businessId);
   revalidatePath("/admin", "layout");
 }
 

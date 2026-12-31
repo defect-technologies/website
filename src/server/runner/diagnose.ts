@@ -55,6 +55,11 @@ export function failureLines(log: string): string {
   return (telling.length ? telling.slice(-12) : lines.slice(-12)).join("\n");
 }
 
+/** Why a build failed, in one line a founder can read: a cause we know, or the last thing its log complained about. */
+export function failureReason(log: string): string {
+  return KNOWN.find(({ pattern }) => pattern.test(log))?.cause ?? failureLines(log).split("\n").at(-1)!.trim().slice(0, 300);
+}
+
 export function diagnose(log: string, kind: JobKind): { ask: string; fixer: Fixer } {
   const known = KNOWN.find(({ pattern }) => pattern.test(log)) ?? FALLBACK;
   return { ask: `${known.cause} ${known.step} ${RETRY[kind]}.`, fixer: known.fixer };

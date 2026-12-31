@@ -5,8 +5,9 @@ import { redirect } from "next/navigation";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
 import { type BoardDecisionKind, boardIdIn, decideBoard } from "@/server/boards/decide";
-import { boardsToChoose, clearWaiting, noteBehindBoards, redrawWaiting } from "@/server/boards/store";
+import { boardById, boardsToChoose, clearWaiting, noteBehindBoards, redrawWaiting } from "@/server/boards/store";
 import { businessById } from "@/server/leads/businesses";
+import { followBusiness } from "@/server/moved";
 import { requestPreview } from "@/server/runner/jobs";
 import { TURN_PATH } from "@/lib/turn";
 
@@ -20,6 +21,8 @@ async function nextDesigns(): Promise<string> {
 async function decideAsFounder(kind: BoardDecisionKind, formData: FormData) {
   const founder = await requireFounder();
   const { missed } = await decideBoard(kind, formData, founder.email);
+  const board = missed ? null : await boardById(boardIdIn(formData));
+  if (board) await followBusiness(board.businessId);
   revalidatePath("/admin", "layout");
   redirect(missed ? `/admin/designs/${boardIdIn(formData)}?missed=1` : await nextDesigns());
 }

@@ -4,6 +4,7 @@ import { CaretRight, ListBullets, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { reviewHref, useStudio } from "./StudioContext";
 import { buttonClasses } from "../../Button";
+import SearchButton from "../shell/SearchButton";
 
 type Props = {
   item: { businessName: string };
@@ -33,6 +34,7 @@ export default function PhoneTopBar({ item, position, total, nextId, notes, note
         </span>
       </div>
       <div className={`${PILL} shrink-0`}>
+        {paths.canSearch && <SearchButton variant="plain" size="icon-lg" />}
         <button type="button" onClick={onNotes} aria-expanded={notesOpen} className={buttonClasses("plain", "icon-lg", "relative aria-expanded:bg-ink aria-expanded:text-paper")}>
           <ListBullets size={18} aria-hidden="true" />
           <span className="sr-only">{notesOpen ? "Hide your notes" : "Show your notes"}</span>

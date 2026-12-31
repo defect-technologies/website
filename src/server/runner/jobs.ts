@@ -1,11 +1,13 @@
 import "server-only";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import type { Bot } from "@/lib/bots";
 import { planHasEnded } from "@/lib/cancellation";
 import type { LaunchRecord } from "@/lib/launchRecords";
 import { REDRAWN, REDRAWN_PREFIX, REPLACED, REVISE_PREFIX } from "@/lib/boards";
 import { ACTIVE_JOB_STATUSES, BOARDS_STEP, type BuiltPreview, FAULT_STEP, founderNote, LAUNCHES_AT_ONCE, type JobKind, joinNotes, NOT_BUILT_STEPS, type PreviewJobStatus, RETRY_NOTE } from "@/lib/previewJobs";
 import { record } from "../activity";
-import { db } from "../db/client";
+import { db, type Db } from "../db/client";
+import { env } from "../env";
 import { businesses, designBoards, previewJobs, type Business, type PreviewJob } from "../db/schema";
 import { launchHostOf } from "../integrations/domain";
 import { businessById, updateBusiness } from "../leads/businesses";
@@ -35,13 +37,28 @@ const carries = (notes: string, note: string) => `\n\n${notes}\n\n`.includes(`\n
 
 const appended = (column: typeof previewJobs.note | typeof previewJobs.nextNote, note: string) => sql`concat_ws(E'\\n\\n', nullif(${column}, ''), ${note}::text)`;
 
+const isByFounder = (requestedBy: string) => env.founderEmails().includes(requestedBy.trim().toLowerCase());
+
+/**
+ * A founder asks for a build that the runner already picked by itself: the job is theirs from then on, so it is not
+ * skipped. A job with a note keeps its asker, because the note says who the build is for and it is never skipped.
+ */
+async function takeOver(existing: PreviewJob, requestedBy: string): Promise<PreviewJob> {
+  const pickedByRunner = existing.kind === "preview" && !isByFounder(existing.requestedBy) && !founderNote(existing.note);
+  if (!pickedByRunner || !isByFounder(requestedBy)) return existing;
+  const [job] = await (await db()).update(previewJobs).set({ requestedBy }).where(eq(previewJobs.id, existing.id)).returning();
+  await record(requestedBy, "asked for the build that was on its way", { businessId: existing.businessId });
+  return job ?? existing;
+}
+
 /**
  * Adds a note to the lead's active job. A preview build that no runner has taken yet is built with it. Any other job
  * keeps it apart, and it is built right after (followUp.ts).
  */
 async function keepNote(existing: PreviewJob, lead: Business, requestedBy: string, note: string, kind: JobKind): Promise<RequestResult> {
+  if (kind === "preview" && !note) return { job: await takeOver(existing, requestedBy), created: false, noted: false };
   const unchanged = { job: existing, created: false };
-  if (!note || kind !== "preview") return { ...unchanged, noted: false };
+  if (kind !== "preview") return { ...unchanged, noted: false };
   if (carries(existing.note, note) || carries(existing.nextNote, note)) return { ...unchanged, noted: true };
   const untaken = sql`(${previewJobs.status} = 'queued' and ${previewJobs.attempts} = 0 and ${previewJobs.kind} = 'preview')`;
   const [job] = await (await db())
@@ -114,6 +131,34 @@ export const newestFirst = [
   sql`coalesce(${previewJobs.finishedAt}, ${previewJobs.createdAt}) desc`,
   desc(previewJobs.createdAt),
 ];
+
+export const AUTO_QUEUE_ACTOR = "auto-queue";
+
+/** Who picks a business without anyone asking: the runner's own queue, and the Outreach bot when founders let it. */
+const AUTOMATIC_PICKERS = [AUTO_QUEUE_ACTOR, "bot:outreach" satisfies `bot:${Bot}`];
+
+/**
+ * Who each business's builds are for: the founder who asked last, or the automatic pick that came after. The jobs that
+ * follow a request (a designer's choice, the runner's retry) belong to it, so they don't count here.
+ */
+export function buildsAskedBy(database: Db) {
+  const asker = sql<string>`lower(${previewJobs.requestedBy})`;
+  return database
+    .selectDistinctOn([previewJobs.businessId], { businessId: previewJobs.businessId, byFounder: sql<boolean>`${inArray(asker, env.founderEmails())}`.as("by_founder") })
+    .from(previewJobs)
+    .where(and(eq(previewJobs.kind, "preview"), inArray(asker, [...env.founderEmails(), ...AUTOMATIC_PICKERS])))
+    .orderBy(previewJobs.businessId, ...newestFirst)
+    .as("asked");
+}
+
+/** Whether a founder asked for the build this job belongs to. */
+export async function askedByFounder(job: PreviewJob): Promise<boolean> {
+  if (job.kind !== "preview") return false;
+  const database = await db();
+  const asked = buildsAskedBy(database);
+  const [row] = await database.select({ byFounder: asked.byFounder }).from(asked).where(eq(asked.businessId, job.businessId));
+  return row?.byFounder ?? false;
+}
 
 export type LaunchResult = { projectId: string; liveUrl: string; records: LaunchRecord[]; approvedPreview?: string };
 
@@ -190,8 +235,6 @@ export async function failuresInARow(businessId: string): Promise<number> {
   const firstSuccess = jobs.findIndex((job) => job.status === "done");
   return firstSuccess === -1 ? jobs.length : firstSuccess;
 }
-
-export const AUTO_QUEUE_ACTOR = "auto-queue";
 
 /** The new lead most worth a preview: never requested, has a website and an email, highest outdated score first. */
 /** How many leads are waiting for the runner to queue them by itself (the same leads nextLeadToBuild picks from). */
@@ -310,7 +353,7 @@ export async function claimJob(runnerName: string, jobId: string): Promise<Previ
   const [job] = await (await db())
     .update(previewJobs)
     .set(claimedBy(runnerName))
-    .where(and(eq(previewJobs.id, jobId), eq(previewJobs.status, "queued")))
+    .where(and(eq(previewJobs.id, jobId), eq(previewJobs.status, "queued"), sql`not ${jobOfTurnedAway}`))
     .returning();
   return job ?? null;
 }

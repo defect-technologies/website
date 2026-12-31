@@ -1,13 +1,15 @@
+import { pathFacts } from "@/server/businessPath";
 import { boardById } from "@/server/boards/store";
 import type { PipelineRow } from "@/server/pipeline";
 import { holdingWorker, standingNow, workers } from "@/server/pipelineHealth";
 import { phoneOf } from "@/server/prospects";
 import { contextFor, Details, Emails, Events, Losses, SpotChecks, Switches, Warnings, Write } from "../pipeline/BusinessParts";
 import { Card } from "../ui";
+import BusinessPath from "./BusinessPath";
 import { LastContact, Reach } from "./Contact";
 import Masthead from "./Masthead";
 import SitePicture, { hasPicture } from "./SitePicture";
-import Statement, { MootQuestions } from "./Statement";
+import Statement, { MootQuestions, waitsFor } from "./Statement";
 
 /** The site gets the wide side of the card. With none to show, the words do. */
 const COLUMNS = { picture: "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]", bare: "lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" };
@@ -17,8 +19,8 @@ const COLUMN = "max-lg:contents lg:flex lg:min-w-0 lg:flex-col lg:gap-8";
 
 async function readPortrait(row: PipelineRow) {
   const { step } = row.place;
-  const [context, all, board, phone] = await Promise.all([contextFor(row), workers(), row.boardId ? boardById(row.boardId) : null, phoneOf(row.business.id)]);
-  return { context, worker: step === "closed" ? null : holdingWorker(step, all), designs: board?.options ?? [], phone };
+  const [context, all, board, phone, path] = await Promise.all([contextFor(row), workers(), row.boardId ? boardById(row.boardId) : null, phoneOf(row.business.id), pathFacts(row.business)]);
+  return { context, worker: step === "closed" ? null : holdingWorker(step, all), designs: board?.options ?? [], phone, path };
 }
 
 /**
@@ -27,7 +29,7 @@ async function readPortrait(row: PipelineRow) {
  */
 export default async function BusinessPortrait({ row }: { row: PipelineRow }) {
   const { business } = row;
-  const { context: read, worker, designs, phone } = await readPortrait(row);
+  const { context: read, worker, designs, phone, path } = await readPortrait(row);
   const pictured = hasPicture(business, designs);
   const context = { ...read, pictured };
   const { detail } = context;
@@ -36,6 +38,7 @@ export default async function BusinessPortrait({ row }: { row: PipelineRow }) {
   return (
     <>
       <Masthead row={row} />
+      <BusinessPath step={row.place.step} facts={path} waits={waitsFor(standing, row, worker)} />
       <Warnings business={business} detail={detail} />
       <Card as="section" aria-label="How things stand" className={`grid overflow-hidden ${pictured ? COLUMNS.picture : COLUMNS.bare}`}>
         <SitePicture business={business} designs={designs} />

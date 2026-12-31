@@ -53,7 +53,7 @@ async function questions(): Promise<LaneItem[]> {
 
 /** Builds that stopped and that no bot has asked about: a bot's question about a build is answered in its own lane. */
 async function builds(): Promise<LaneItem[]> {
-  const stopped = (await pipeline()).rows.filter((row) => ["build_failed", "build_abandoned"].includes(row.place.cause));
+  const stopped = (await pipeline()).rows.filter((row) => ["build_failed", "build_skipped", "build_abandoned"].includes(row.place.cause));
   return stopped.map((row) => ({ kind: "build", id: row.business.id, title: row.business.businessName, row }));
 }
 

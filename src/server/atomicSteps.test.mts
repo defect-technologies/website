@@ -132,6 +132,37 @@ test("a request from a business that opted out builds nothing and stays open for
   assert.deepEqual(await (await db()).select().from(previewJobs).where(eq(previewJobs.businessId, lead.id)), []);
 });
 
+test("a request brings back a business we passed on, and leaves a client who cancelled where they are", async () => {
+  const { acceptRequest } = await import("./inbound/requests");
+  const { db } = await import("./db/client");
+  const { businesses } = await import("./db/schema");
+  const { eq } = await import("drizzle-orm");
+  const stageAfter = async (slug: string, fields: object) => {
+    const email = `owner@${slug}.example`;
+    const request = await newRequest({ email });
+    const [lead] = await (await db()).insert(businesses).values({ businessName: slug, slug, linkCode: slug, stage: "lost", email, ...fields } as never).returning();
+    await acceptRequest(request.id, { name: "", email, businessName: slug, website: "", about: "A bakery" }, "a");
+    const [after] = await (await db()).select().from(businesses).where(eq(businesses.id, lead.id));
+    return after.stage;
+  };
+  assert.equal(await stageAfter("passed-bakery", {}), "new");
+  assert.equal(await stageAfter("cancelled-bakery", { previewUrl: "https://c.vercel.app", paidAt: new Date(), cancelledAt: new Date() }), "lost");
+});
+
+test("the preview someone asked for goes to them, not to the contact we found for their business", async () => {
+  const { acceptRequest } = await import("./inbound/requests");
+  const { db } = await import("./db/client");
+  const { activity, businesses } = await import("./db/schema");
+  const { eq } = await import("drizzle-orm");
+  const website = "https://asked-bakery.example";
+  const request = await newRequest({ email: "pat@pat-lee.example", website });
+  const [lead] = await (await db()).insert(businesses).values({ businessName: "Asked Bakery", slug: "asked-bakery", linkCode: "askedbakery", stage: "lost", website, email: "old@asked-bakery.example", ownerFirstName: "Dana" } as never).returning();
+  const accepted = await acceptRequest(request.id, { name: "Pat Lee", email: "pat@pat-lee.example", businessName: "Asked Bakery", website, about: "" }, "a");
+  assert.deepEqual([accepted.id, accepted.email, accepted.ownerFirstName], [lead.id, "pat@pat-lee.example", "Pat"]);
+  const kept = await (await db()).select().from(activity).where(eq(activity.businessId, lead.id));
+  assert.ok(kept.some(({ detail }) => detail.includes("old@asked-bakery.example")), "the old address stays in the activity");
+});
+
 test("two bot replies to one email send one email", async () => {
   const { replyToInbound } = await import("./bots/inbound");
   const request = await newRequest({ source: "email", kind: "bot", subject: "Hours?" });

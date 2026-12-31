@@ -16,7 +16,7 @@ const FOUNDER_STUDIO: StudioActions = { send: sendReviewAction, approve: approve
 
 function founderPaths(from: string | undefined): StudioPaths {
   const back = returnPath(from);
-  return { close: back, closeLabel: "Close and go back", review: "/admin/review", done: back, from };
+  return { close: back, closeLabel: "Close and go back", review: "/admin/review", done: back, from, canSearch: true };
 }
 
 /** One preview at a time: point at what's wrong, say it, and send it all back to the builder in one go. */

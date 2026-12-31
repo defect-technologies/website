@@ -1,16 +1,19 @@
 import { ArrowCounterClockwise, ArrowLineUp, ArrowRight, ArrowsClockwise, ArrowUUpLeft, Eye, Globe, Hammer, PaperPlaneTilt, RocketLaunch, WarningCircle, XCircle } from "@phosphor-icons/react/dist/ssr";
 import type { ReactNode } from "react";
-import { putBackAction, retryBuildAction } from "@/app/admin/(panel)/pipeline/actions";
+import { passAction, putBackAction, retryBuildAction } from "@/app/admin/(panel)/pipeline/actions";
 import { approvePreviewAction, launchSiteAction, requestPreviewAction, runNextAction, settleAbandonedJobAction } from "@/app/admin/(panel)/sites/actions";
 import { buttonClasses } from "@/components/Button";
 import type { OutreachSettings } from "@/lib/emailTemplate";
 import { businessPath, reviewPath } from "@/lib/adminPaths";
 import { planHasEnded } from "@/lib/cancellation";
 import { causeSpec, type Cause } from "@/lib/ladder";
+import { isCancelled } from "@/lib/previewJobs";
+import { skipReason } from "@/lib/skipReason";
 import { standingOf } from "@/lib/standing";
 import type { Business } from "@/server/db/schema";
 import type { QueueItem } from "@/server/outreach/queue";
 import type { PipelineRow } from "@/server/pipeline";
+import { failureReason } from "@/server/runner/diagnose";
 import type { QueuedBuild } from "@/server/runner/status";
 import type { SiteDetail } from "@/server/sites/siteDetail";
 import BuildProgress, { clockTime } from "../BuildProgress";
@@ -164,15 +167,57 @@ function noEmailCard(context: StepContext): CardParts {
 function foundCard(context: StepContext): CardParts {
   const { row, command } = context;
   const { business } = row;
+  const note = <NoteBuild context={context} label="Start with this note" />;
+  if (row.place.cause === "found_no_website") return { say: "It has no website", sub: "The runner starts only a business with a website to work from. Add a note that says what the site needs, or pass on this business.", body: note };
   const more = (
     <>
-      <NoteBuild context={context} label="Start with this note" />
+      {note}
       <OwnComputer command={command} />
     </>
   );
-  if (row.place.cause === "found_no_website") return { say: "It has no website", sub: "The runner starts only a business with a website to work from. Add a note that says what the site needs, or pass on this business.", more };
   if (row.place.cause === "found_idle") return { say: "It was not started again", sub: "A build was asked for before, so the runner does not start this business by itself.", actions: startNow(business), more };
   return { say: "It waits for the runner", sub: "The runner starts the most outdated site first. You can start this one now.", actions: startNow(business), more };
+}
+
+/** The runner turned a build down. A founder builds it anyway with one press, with a note if there is something to say. */
+function BuildAnyway({ business }: { business: Business }) {
+  return (
+    <form action={requestPreviewAction} className="flex flex-col gap-3">
+      <input type="hidden" name="id" value={business.id} />
+      <input type="hidden" name="anyway" value="yes" />
+      <TextAreaField label="Note for the builder (optional)" name="note" id={`anyway-${business.id}`} rows={2} maxLength={2000} className="min-h-16" />
+      <SubmitButton variant="solid" className="w-fit" icon={<Hammer size={18} aria-hidden="true" />}>
+        Build it anyway
+      </SubmitButton>
+    </form>
+  );
+}
+
+function PassOn({ business }: { business: Business }) {
+  return (
+    <Action action={passAction} id={business.id} variant="ghost" icon={<XCircle size={18} aria-hidden="true" />}>
+      Pass on this business
+    </Action>
+  );
+}
+
+const cancelledCard = ({ row }: StepContext): CardParts => ({
+  say: "The build was cancelled because they opted out",
+  sub: "Their email, website or Google listing is on the do-not-contact list, so nothing is built for them or sent to them.",
+  actions: row.place.step !== "closed" && <PassOn business={row.business} />,
+});
+
+function skippedCard(context: StepContext): CardParts {
+  const { row, detail } = context;
+  if (isCancelled(detail.jobs[0])) return cancelledCard(context);
+  const { because, words } = skipReason(detail.jobs[0]?.criticVerdict ?? "");
+  const asked = row.place.cause === "build_skipped";
+  return {
+    say: asked ? `The runner skipped your build because ${because}` : `Skipped because ${because}`,
+    sub: words,
+    body: <BuildAnyway business={row.business} />,
+    actions: asked && <PassOn business={row.business} />,
+  };
 }
 
 /** When a queued job starts: at a time, or after the job ahead of it when the current one runs long. */
@@ -203,7 +248,8 @@ function buildInWork({ row, detail }: StepContext, drawing: boolean): CardParts 
 function failedCard(context: StepContext): CardParts {
   const { row, detail, command } = context;
   const job = detail.jobs[0];
-  const verdict = job?.criticVerdict || "The runner tried two times and stopped.";
+  if (isCancelled(job)) return cancelledCard(context);
+  const verdict = job?.criticVerdict || failureReason(job?.logTail ?? "") || "The runner stopped and gave no reason.";
   return {
     say: "The build failed",
     sub: (
@@ -295,12 +341,15 @@ const SEND_SAY: Partial<Record<Cause, string>> = { send_blocked: "The email cann
 function sendCard({ row, queueItem, limitReached, outreach }: StepContext): CardParts {
   const cause = row.place.cause;
   const capped = limitReached && queueItem?.kind !== "requested";
+  const blocked = cause === "send_blocked";
+  const email = queueItem && <QueueCard {...queueItem} limitReached={capped} plain />;
   const pace = `Auto-send sends ${outreach.dailyLimit} emails each day, Monday to Friday, 9 to 4 in Los Angeles.`;
   return {
     say: SEND_SAY[cause] ?? "It waits for its first email",
-    sub: cause === "send_blocked" ? <BlockerList blockers={row.sendBlockers} /> : cause === "send_ready" ? pace : capped ? `Today's ${outreach.dailyLimit} emails are sent. This one can go tomorrow.` : undefined,
-    actions: queueItem && cause !== "send_blocked" && <SendNow kind={queueItem.kind} businessId={row.business.id} to={row.business.email} disabled={capped} />,
-    more: queueItem && <QueueCard {...queueItem} limitReached={capped} plain />,
+    body: blocked && email,
+    sub: blocked ? <BlockerList blockers={row.sendBlockers} /> : cause === "send_ready" ? pace : capped ? `Today's ${outreach.dailyLimit} emails are sent. This one can go tomorrow.` : undefined,
+    actions: queueItem && !blocked && <SendNow kind={queueItem.kind} businessId={row.business.id} to={row.business.email} disabled={capped} />,
+    more: !blocked && email,
     moreTitle: "Read or change the email",
   };
 }
@@ -436,18 +485,14 @@ const CLOSED_SUB: Partial<Record<Cause, string>> = {
 };
 
 function closedCard(context: StepContext): CardParts {
-  const { row, detail } = context;
-  const { business } = row;
-  const cause = row.place.cause;
-  if (cause === "closed_passed") {
-    return { say: "Passed: their site is good", sub: detail.jobs[0]?.criticVerdict || "The runner looked at their site and found no reason for a new one.", more: <NoteBuild context={context} label="Build it with this note" /> };
-  }
+  const { business, place } = context.row;
+  const { cause } = place;
   const reopens = cause === "closed_by_you" || cause === "closed_lost";
   return {
     say: causeSpec(cause).label,
     sub: CLOSED_SUB[cause],
     actions: reopens && (
-      <Action action={putBackAction} id={business.id} variant="soft" icon={<ArrowUUpLeft size={18} aria-hidden="true" />}>
+      <Action action={putBackAction} id={business.id} icon={<ArrowUUpLeft size={18} aria-hidden="true" />}>
         Put it back
       </Action>
     ),
@@ -495,6 +540,7 @@ const CARDS: Record<Cause, (context: StepContext) => CardParts> = {
   design_drawing: (context) => buildInWork(context, true),
   design_queued: (context) => buildInWork(context, true),
   build_failed: failedCard,
+  build_skipped: skippedCard,
   build_abandoned: abandonedCard,
   build_paused: () => ({ say: "It waits for Claude usage", sub: "The runner reached Claude's usage limit. It continues this build when the pause ends." }),
   building: (context) => buildInWork(context, false),
@@ -516,7 +562,7 @@ const CARDS: Record<Cause, (context: StepContext) => CardParts> = {
   live_cancelled: liveCard,
   live_request: liveCard,
   live_ok: liveCard,
-  closed_passed: closedCard,
+  closed_passed: skippedCard,
   closed_by_you: closedCard,
   closed_cancelled: closedCard,
   closed_lost: closedCard,

@@ -4,6 +4,7 @@ import { settingsPath } from "@/lib/adminPaths";
 import { actorLabel } from "@/lib/bots";
 import { causeSpec } from "@/lib/ladder";
 import type { Standing } from "@/lib/standing";
+import type { PipelineRow } from "@/server/pipeline";
 import type { Worker } from "@/server/pipelineHealth";
 import FlagCard, { FlagAnswer, headlineOf } from "../FlagCard";
 import Fold from "../Fold";
@@ -26,6 +27,14 @@ const WORDS: Record<Mover, (who: { owner: string; worker: Worker | null }) => st
   nobody: () => "Nobody has to act",
   inbox: () => "It waits in Inbox",
 };
+
+/** Who the business's step waits for, as the end of a sentence that starts with the step. */
+export function waitsFor({ cause, holder }: Standing, { working, business }: PipelineRow, worker: Worker | null): string {
+  if (working) return "is in work now";
+  if (causeSpec(cause).stuck || holder === "you") return "waits for you";
+  if (holder === "them") return `waits for ${business.ownerFirstName || "the owner"}`;
+  return holder === "machine" ? `waits for ${named(worker).replace(/^The/, "the")}` : "";
+}
 
 /** Who moves the business on, and what is wrong with the bot or the runner when it is one of them and it doesn't work. */
 function turnOf({ cause, holder, botIsOff }: Standing, { row }: StepContext, worker: Worker | null): Turn {
