@@ -64,6 +64,7 @@ export async function queueSite(input: QueueSiteInput): Promise<QueueSiteResult>
   }
   if (input.email && !lead.email) {
     await updateBusiness(lead.id, { email: input.email });
+    await record(input.requestedBy, "added an email address", { businessId: lead.id, detail: input.email });
     lead = { ...lead, email: input.email };
   }
   lead = await ensurePriceArm(lead);

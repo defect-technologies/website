@@ -12,7 +12,7 @@ const { refreshUnsentLeads } = await import("./refreshUnsent");
 const { ProspectInput } = await import("../prospects");
 const route = await import("@/app/api/engine/prospects/route");
 const { db } = await import("../db/client");
-const { businesses, prospects } = await import("../db/schema");
+const { activity, businesses, prospects } = await import("../db/schema");
 after(closeDatabase);
 
 const stored = {
@@ -45,10 +45,10 @@ async function lead(given: Partial<typeof businesses.$inferInsert> = {}) {
 }
 const saved = async () => (await (await db()).select().from(businesses).where(eq(businesses.slug, "shop")))[0];
 
-beforeEach(async () => {
-  await (await db()).delete(prospects);
-  await (await db()).delete(businesses);
-});
+async function clear() {
+  for (const table of [activity, prospects, businesses]) await (await db()).delete(table);
+}
+beforeEach(clear);
 
 test("a fresh audit replaces the old claims and the agency's address", async () => {
   await lead();
@@ -66,6 +66,30 @@ test("an address a person typed is kept, and a problem line whose signals all re
   const after = await saved();
   assert.equal(after.email, "typed@sunrise.example");
   assert.equal(after.emailProblem, stored.emailProblem);
+});
+
+test("another company's address that the page never showed goes, unless a person set it", async () => {
+  const unseen = { email: "info@font-maker.example" };
+  await lead(unseen);
+  await refreshUnsentLeads([audit({ email: "", emails: [] })]);
+  assert.equal((await saved()).email, "");
+
+  await clear();
+  await lead(unseen);
+  await (await db()).insert(activity).values({ actor: "founder", action: "edited lead", businessId: (await saved()).id });
+  await refreshUnsentLeads([audit()]);
+  assert.equal((await saved()).email, unseen.email);
+
+  await clear();
+  await lead({ ...unseen, source: "queued" });
+  await refreshUnsentLeads([audit()]);
+  assert.equal((await saved()).email, unseen.email);
+});
+
+test("an address at a shared provider stays when the audit does not see it", async () => {
+  await lead({ email: "sunrise@gmail.com" });
+  await refreshUnsentLeads([audit({ email: "", emails: [] })]);
+  assert.equal((await saved()).email, "sunrise@gmail.com");
 });
 
 test("a chain loses its address, so nothing can send", async () => {
