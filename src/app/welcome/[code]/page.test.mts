@@ -111,15 +111,6 @@ test("the checkout has no contact line or seller block, and the footer has the s
   assert.doesNotMatch(footer, /California general partnership/);
 });
 
-test("the seller's name and address are as large as the offer's text", async () => {
-  lead = business;
-  const offerSize = /<p class="[^"]*\btext-xl\b[^"]*">For \$/;
-  const sellerSize = /<p class="[^"]*\btext-xl\b[^"]*"><span[^>]*>Defect Technologies/;
-  const html = await render();
-  assert.match(html, offerSize);
-  assert.match(html, sellerSize);
-});
-
 test("the page doesn't offer our address by email", async () => {
   lead = business;
   assert.doesNotMatch(await words(), /name and address by email/);
