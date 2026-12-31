@@ -163,6 +163,26 @@ test("the preview someone asked for goes to them, not to the contact we found fo
   assert.ok(kept.some(({ detail }) => detail.includes("old@asked-bakery.example")), "the old address stays in the activity");
 });
 
+test("someone new at a business we already emailed gets our answer, and the business keeps its address", async () => {
+  const { acceptRequest } = await import("./inbound/requests");
+  const { businessById } = await import("./leads/businesses");
+  const { threadFor } = await import("./mail/threads");
+  const { replyPlan } = await import("./mail/route");
+  const { db } = await import("./db/client");
+  const { businesses, messages } = await import("./db/schema");
+  const website = "https://emailed-bakery.example";
+  const [lead] = await (await db())
+    .insert(businesses)
+    .values({ businessName: "Emailed Bakery", slug: "emailed-bakery", linkCode: "emailedbakery", stage: "sent", website, email: "old@emailed-bakery.example", previewUrl: "https://e.vercel.app", firstSentAt: new Date(Date.now() - 86_400_000) } as never)
+    .returning();
+  await (await db()).insert(messages).values({ businessId: lead.id, direction: "in", kind: "inbound", threadId: "old", fromAddress: lead.email, toAddress: "cold@example.com", body: "Who is this?" });
+  const request = await newRequest({ email: "pat@new.example", website });
+  await acceptRequest(request.id, { name: "Pat Lee", email: "pat@new.example", businessName: "Emailed Bakery", website, about: "A bakery" }, "a");
+  const saved = await businessById(lead.id);
+  const plan = replyPlan(saved!, await threadFor(lead.id), []);
+  assert.deepEqual([plan.to, plan.threadId, saved?.email, saved?.stage, saved?.founderAnswers], ["pat@new.example", null, lead.email, "replied", true]);
+});
+
 test("two bot replies to one email send one email", async () => {
   const { replyToInbound } = await import("./bots/inbound");
   const request = await newRequest({ source: "email", kind: "bot", subject: "Hours?" });

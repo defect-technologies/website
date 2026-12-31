@@ -8,12 +8,12 @@ import { isClient, unsentStage, type Stage } from "@/lib/stages";
 import { record } from "../activity";
 import type { Cap } from "../attempts";
 import { db } from "../db/client";
-import { businesses, flags, inboundRequests, type Business, type InboundRequest, type Mailbox } from "../db/schema";
+import { businesses, flags, inboundRequests, messages, type Business, type InboundRequest, type Mailbox } from "../db/schema";
 import { env } from "../env";
 import { emailFounders } from "../flags/notify";
 import { resolveFlag } from "../bots/flags";
 import { htmlFor } from "../bots/reply";
-import { blockedContacts, businessById } from "../leads/businesses";
+import { blockedContacts, businessById, updateBusiness } from "../leads/businesses";
 import { isBlocked, isSharedMailDomain, leadsByDomain } from "../leads/contactKeys";
 import { newLinkCode, uniqueSlug } from "../leads/import";
 import { turnedAway } from "../leads/turnedAway";
@@ -289,10 +289,43 @@ async function moveToAsked(lead: Business) {
   await move(unsentStage(lead), and(isNull(businesses.firstSentAt), eq(businesses.stage, "lost")));
 }
 
+/**
+ * One we emailed before keeps its address, because that email went there. What they asked goes into its conversation
+ * instead, dated now, so it is the message that an answer goes to: the box to write in names the person who asked. A
+ * founder answers it, because the bot would write in the old contact's thread. It counts as unverified: a form checks no
+ * sender, and a request doesn't keep what Google said about an email.
+ */
+async function putInConversation(lead: Business, request: InboundRequest, fields: AcceptFields, by: string) {
+  const now = new Date();
+  await (await db())
+    .insert(messages)
+    .values({
+      businessId: lead.id,
+      mailboxId: request.mailboxId,
+      direction: "in",
+      kind: "inbound",
+      gmailId: request.gmailId,
+      threadId: request.threadId,
+      headerMessageId: request.headerMessageId,
+      fromAddress: fields.email,
+      toAddress: STUDIO_INBOX,
+      subject: request.subject || FORM_SUBJECT,
+      body: request.body || fields.about || "Asked us for a website.",
+      senderCheck: "unverified",
+      attachments: request.attachments,
+      at: now,
+      readAt: now,
+    })
+    .onConflictDoNothing();
+  await updateBusiness(lead.id, { founderAnswers: true });
+  await record(by, "put their request in the conversation", { businessId: lead.id, detail: `Answers go to ${fields.email}` });
+}
+
 async function makeLeadWithPreview(request: InboundRequest, fields: AcceptFields, found: Business | null, by: string) {
   const lead = found ? await adoptLead(found, fields, by) : await createLead(fields, request);
   if (!lead.previewUrl) await requestPreview(lead, by);
   await moveToAsked(lead);
+  if (lead.firstSentAt && !isClient(lead)) await putInConversation(lead, request, fields, by);
   return lead;
 }
 

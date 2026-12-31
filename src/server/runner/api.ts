@@ -29,7 +29,7 @@ import { ensurePriceArm, type PricedLead } from "../leads/priceArm";
 import { welcomeLink } from "../outreach/compose";
 import { updateBusiness } from "../leads/businesses";
 import { OldSiteLossesField } from "../leads/oldSiteLosses";
-import { turnedAway } from "../leads/turnedAway";
+import { cancelUnstartedBuild, turnedAway } from "../leads/turnedAway";
 import { BuildName, nameFromPerson, withBuildName } from "./naming";
 import { requireOurAddresses } from "./reportedAddresses";
 import { maybePickForSpotCheck } from "../spotChecks";
@@ -302,9 +302,13 @@ export async function withReportLock<Result>(id: string, apply: (job: PreviewJob
 
 export const ProgressBody = z.object({ started: z.boolean().default(false), step: z.string().trim().max(200).default("") });
 
-/** POST /api/runner/:job/progress */
+/**
+ * POST /api/runner/:job/progress. The runner waits for the first answer before it starts the builder, so a refusal there
+ * stops the build of a business that opted out since the claim. A build already going ends in finishForTurnedAway.
+ */
 export async function reportProgress(id: string, body: z.infer<typeof ProgressBody>) {
   const job = await claimedJob(id);
+  if (await cancelUnstartedBuild(job.id)) throw new BotError(409, "This business opted out, so its build was cancelled. Ask GET /next for work.");
   await updateJob(job.id, { status: "running", startedAt: job.startedAt ?? new Date(), step: body.step || job.step });
   return { ok: true };
 }
