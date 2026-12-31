@@ -92,6 +92,26 @@ test("an address at a shared provider stays when the audit does not see it", asy
   assert.equal((await saved()).email, "sunrise@gmail.com");
 });
 
+test("broken, placeholder, font-author and glued addresses are replaced even at shared providers", async () => {
+  for (const bad of ["impallari@gmail.com", "example@gmail.com", "nfuzzyscape.la@gmail.com", "#", "info%40sunrise.example", "owner@sunrise.example</a><br />"]) {
+    await clear();
+    await lead({ email: bad });
+    await refreshUnsentLeads([audit({ email: "fuzzyscape.la@gmail.com", emails: ["fuzzyscape.la@gmail.com"] })]);
+    assert.equal((await saved()).email, "fuzzyscape.la@gmail.com", bad);
+  }
+});
+
+test("a fresh audit refreshes an unconfirmed business name, but never one a founder confirmed", async () => {
+  await lead({ businessName: "Los Angeles & OC", nameConfirmedBy: "" });
+  await refreshUnsentLeads([audit({ business_name: "Sunrise Bakery" })]);
+  assert.equal((await saved()).businessName, "Sunrise Bakery");
+
+  await clear();
+  await lead({ businessName: "Founder Name", nameConfirmedBy: "brendan@defect.tech" });
+  await refreshUnsentLeads([audit({ business_name: "Sunrise Bakery" })]);
+  assert.equal((await saved()).businessName, "Founder Name");
+});
+
 test("a chain loses its address, so nothing can send", async () => {
   await lead();
   await refreshUnsentLeads([audit({ lead_type: "chain" })]);

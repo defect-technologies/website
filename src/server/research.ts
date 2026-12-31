@@ -1,10 +1,12 @@
 import "server-only";
+import { nameProblem } from "@/lib/businessName";
 import { DEFAULT_RESEARCH, searchKey, type ResearchSettings, type Search } from "@/lib/research";
 import { and, desc, isNull } from "drizzle-orm";
 import { db } from "./db/client";
 import { prospects, settings } from "./db/schema";
 import { EMAIL_READY, isGoodLead } from "./goodLeads";
 import { addLeadRows } from "./leads/import";
+import { isBrokenOrJunkEmail } from "./leads/refreshUnsent";
 import type { ProspectInput } from "./prospects";
 import { leadsWaitingToBuild } from "./runner/jobs";
 import { storedSetting } from "./settings";
@@ -69,7 +71,15 @@ async function roomForLeads(): Promise<number> {
  * directories. Those that don't fit under LEADS_WAITING_AT_MOST wait as prospects for topUpLeads.
  */
 export async function addLeadsFromProspects(inputs: ProspectInput[]): Promise<number> {
-  const ready = inputs.filter((input) => input.lead_type === EMAIL_READY && input.email && input.website);
+  const ready = inputs.filter(
+    (input) =>
+      input.lead_type === EMAIL_READY &&
+      input.email &&
+      !isBrokenOrJunkEmail(input.email) &&
+      input.website &&
+      input.business_name &&
+      !nameProblem(input.business_name, { website: input.website, area: input.area }),
+  );
   if (!ready.length) return 0;
   const mostOutdated = ready.sort((a, b) => b.outdated_score - a.outdated_score).slice(0, await roomForLeads());
   if (!mostOutdated.length) return 0;
