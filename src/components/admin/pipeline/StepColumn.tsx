@@ -2,7 +2,7 @@ import { ArrowCounterClockwise, ArrowRight, CaretRight, Minus, Plus, WarningCirc
 import type { ReactNode } from "react";
 import { retryFailedBuildsAction } from "@/app/admin/(panel)/pipeline/actions";
 import { buttonClasses } from "@/components/Button";
-import { pipelinePath, reviewPath, settingsPath } from "@/lib/adminPaths";
+import { businessPath, pipelinePath, reviewPath, settingsPath } from "@/lib/adminPaths";
 import { partsOf } from "@/lib/buildStatus";
 import { causeSpec, STEP_LABEL, stepNumber, type Cause, type Step } from "@/lib/ladder";
 import { MORE_ROWS, shownCount, visibleRows } from "@/lib/paging";
@@ -79,6 +79,10 @@ function OpenRow({ row, shared, pager, panel }: { row: PipelineRow; shared: Shar
         <h2 className="heading-page break-words">{row.business.businessName}</h2>
         <p className="text-ink-soft">{number ? `Step ${number} of 9: ${STEP_LABEL[row.place.step]}` : "Closed"}</p>
       </div>
+      <AdminLink href={businessPath(row.business.id)} className={buttonClasses("ghost", "sm", "-ml-3.5 w-fit")}>
+        Open its own page
+        <ArrowRight size={16} aria-hidden="true" />
+      </AdminLink>
       {panel}
     </div>
   );

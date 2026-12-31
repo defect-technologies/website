@@ -13,7 +13,7 @@ export function pipelinePath(step?: Step | null, query: { b?: string | null; per
   return withQuery(step ? `/admin/pipeline/${stepSlug(step)}` : "/admin/pipeline", query);
 }
 
-/** A business wherever it is now: the address finds its step and opens it there. */
+/** A business's own page, whatever step it is on. */
 export const businessPath = (id: string) => `/admin/business/${id}`;
 
 const ADMIN_PATH = /^\/admin(\/[\w-]+)*(\?[\w=&-]*)?$/;

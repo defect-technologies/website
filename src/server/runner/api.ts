@@ -2,6 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { Bot } from "@/lib/bots";
+import { READY_TO_SEND } from "@/lib/flags";
 import { record } from "../activity";
 import { type BuiltPreview, changesBuiltPreview, founderNote, isRepair, joinNotes, LOG_TAIL_LIMIT, MAX_FAILED_BUILDS, type JobKind, type RunnerSettings, RETRY_NOTE, RUNNER_ACTOR, RUNNER_ASK_AGAIN_SECONDS, SKIPPED_STEP } from "@/lib/previewJobs";
 import { type BuildKind, designerSiteWaitsEmail, previewWaitsEmail, type PreviewWait } from "@/lib/turnEmails";
@@ -352,7 +353,7 @@ async function holdForReview(lead: Business, previewUrl: string, verdict: string
     headline: `Check ${lead.businessName}'s preview before it's sent`,
     needs: "decision",
     ask: "The design critic wants changes. Is it good enough to send to the owner?",
-    options: ["Ready to send", "Rebuild with a note"],
+    options: [READY_TO_SEND, "Rebuild with a note"],
     fixer: "either",
     topic: "preview-review",
     urgent: false,
