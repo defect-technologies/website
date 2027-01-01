@@ -3,11 +3,11 @@
 /** Where the browser sends events. src/proxy.ts passes them on to PostHog without our cookies. */
 export const EVENTS_PATH = "/relay";
 
-/** PostHog's own class: an element with it is a blank box in a recording. Every private area's layout has it. */
+/** PostHog's own class: an element with it is a blank box in a recording. Our own tools' layouts have it, and so do sign-in codes. */
 export const NEVER_RECORDED = "ph-no-capture";
 
-/** Signed-in areas hold clients' and leads' details, so nothing there is counted. */
-const PRIVATE_AREAS = ["/admin", "/designer", "/portal", "/edit"];
+/** Our own tools show every client's and lead's details, so nothing there is counted. */
+const PRIVATE_AREAS = ["/admin", "/designer"];
 
 /** Clicks are recorded with the text of what was clicked, so only on pages that read the same for everyone. */
 export const CLICK_PAGES = [/^https?:\/\/[^/]+\/(?:(?:start|call|team|terms|privacy)\/?)?(?:[?#].*)?$/];

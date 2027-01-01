@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CLICK_PAGES, isMeasuredPath, scrubProperties } from "./measuredVisit";
 
-test("signed-in areas are never counted", () => {
-  for (const path of ["/admin", "/admin/leads/4", "/designer", "/portal/open", "/edit/sign-in"]) assert.equal(isMeasuredPath(path), false, path);
-  for (const path of ["/", "/start", "/welcome/abc", "/editorial"]) assert.equal(isMeasuredPath(path), true, path);
+test("our own tools are never counted, and everywhere a client goes is", () => {
+  for (const path of ["/admin", "/admin/leads/4", "/designer"]) assert.equal(isMeasuredPath(path), false, path);
+  for (const path of ["/", "/start", "/welcome/abc", "/portal", "/portal/open", "/edit/open", "/administer"]) assert.equal(isMeasuredPath(path), true, path);
 });
 
 test("private codes, tokens and titles never leave the browser, and campaign tags do", () => {

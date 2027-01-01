@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { ButtonLink } from "@/components/Button";
 import EditorBrand from "@/components/editor/EditorBrand";
 import SubmitButton from "@/components/admin/SubmitButton";
+import { NEVER_RECORDED } from "@/lib/measuredVisit";
 import { inspectSignInLink, type LinkState } from "@/server/editor/signInLinks";
 import { openEditorAction } from "../actions";
 
@@ -17,7 +18,7 @@ const SPENT: Record<Exclude<LinkState["state"], "ready">, string> = {
 function OpenForm({ code, siteName }: { code: string; siteName: string }) {
   return (
     <form action={openEditorAction} className="flex w-full flex-col gap-4">
-      <input type="hidden" name="code" value={code} />
+      <input type="hidden" name="code" value={code} className={NEVER_RECORDED} />
       <h1 className="heading-card">Edit {siteName}</h1>
       <SubmitButton variant="solid" icon={<ArrowRight size={20} weight="bold" aria-hidden="true" />}>
         Open the editor

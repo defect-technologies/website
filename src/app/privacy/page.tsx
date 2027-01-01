@@ -73,10 +73,10 @@ const CATEGORIES: React.ReactNode[][] = [
     "Measuring outreach; preventing abuse; securing the Services",
   ],
   [
-    "defect.tech analytics",
-    "Pages viewed, links and buttons clicked, the website or campaign that referred you, your browser and device type, your approximate location based on your IP address, and recordings of visits, including how people use our pages and forms",
+    "defect.tech, Client Portal and Site Editor analytics",
+    "Pages viewed, links and buttons clicked, the website or campaign that referred you, your browser and device type, your approximate location based on your IP address, recordings of visits, including how people use our pages and forms, and errors that occur during a visit",
     "Collected automatically, without cookies",
-    "Measuring and improving defect.tech and our sign-up process, and finding and fixing problems with them",
+    "Measuring and improving defect.tech, our sign-up process, the Client Portal and the Site Editor, and finding and fixing problems with them",
   ],
   [
     "Client Site analytics",
@@ -245,12 +245,12 @@ const SECTIONS: LegalSection[] = [
         body: (
           <p>
             Browsing defect.tech does not set cookies, and the site runs no advertising or cross-site tracking technology. We use an
-            analytics service provider, PostHog, to count and record visits to our public and sign-up pages, including how people use
-            our pages and forms. To tell one visit from another, we keep a random identifier in your browser’s session storage, which
-            your browser deletes when you close the tab. We do not count or record visits to the Client Portal, the Site Editor or our
-            administrative tools. When you sign in to the Client Portal, the Site Editor or our administrative tools, we set strictly
-            necessary cookies that keep you signed in and protect the sign-in process. These cookies expire when you sign out or after a
-            fixed period.
+            analytics service provider, PostHog, to count and record visits to our public and sign-up pages, the Client Portal and
+            the Site Editor, including how people use our pages and forms and any errors that occur. To tell one visit from another,
+            we keep a random identifier in your browser’s session storage, which your browser deletes when you close the tab. We do
+            not count or record visits to our administrative tools. When you sign in to the Client Portal, the Site Editor or our
+            administrative tools, we set strictly necessary cookies that keep you signed in and protect the sign-in process. These
+            cookies expire when you sign out or after a fixed period.
           </p>
         ),
       },

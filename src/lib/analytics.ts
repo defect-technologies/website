@@ -58,7 +58,8 @@ const SETTINGS: Partial<PostHogConfig> = {
   enable_recording_console_log: false,
   capture_heatmaps: false,
   capture_dead_clicks: false,
-  capture_exceptions: false,
+  // An error is saved beside the recording of the visit it happened in. ErrorScreen logs what broke a page.
+  capture_exceptions: { capture_unhandled_errors: true, capture_unhandled_rejections: true, capture_console_errors: true },
   capture_performance: false,
   disable_surveys: true,
   disable_external_dependency_loading: true,
