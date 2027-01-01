@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { nameProblem, nameProblemFix } from "@/lib/businessName";
-import { isTest } from "@/lib/testBusiness";
 import { asClause } from "@/lib/emailTemplate";
 import { record } from "@/server/activity";
 import { requireFounder } from "@/server/auth/session";
@@ -11,11 +10,10 @@ import { STAGES, type Business } from "@/server/db/schema";
 import { BRAND_FILE_TYPES, MAX_BRAND_FILE_BYTES } from "@/lib/brandFiles";
 import { isUploadFor, removeBrandFile, saveBrandFile } from "@/server/leads/brandFiles";
 import { businessById, updateBusiness } from "@/server/leads/businesses";
-import { founderLaunchBlocker } from "@/server/leads/testBusinesses";
 import { importLeads } from "@/server/leads/import";
 import { ensurePriceArm } from "@/server/leads/priceArm";
 import { goLive } from "@/server/runner/goLive";
-import { builtPreview, isActive, jobById, removeQueuedLaunch, requestPreview, runNext, updateJob } from "@/server/runner/jobs";
+import { builtPreview, isActive, jobById, launchBlocker, removeQueuedLaunch, requestPreview, runNext, updateJob } from "@/server/runner/jobs";
 import { closeFlagsOn } from "@/server/bots/flags";
 import { followBusiness } from "@/server/moved";
 import { BUILD_ANYWAY_NOTE } from "@/lib/previewJobs";
@@ -73,7 +71,6 @@ export async function saveLeadAction(id: string, _previous: FormResult, form: Fo
   const founder = await requireFounder();
   const business = await businessById(id);
   if (!business) return { ok: false, message: "That business no longer exists." };
-  if (isTest(business)) return { ok: false, message: "A test business keeps the details it was made with." };
   const parsed = LeadEdit.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, message: z.prettifyError(parsed.error) };
   const { confirmName, ...edited } = parsed.data;
@@ -126,7 +123,7 @@ export async function requestPreviewAction(form: FormData) {
 export async function launchSiteAction(form: FormData) {
   const founder = await requireFounder();
   const lead = await businessById(String(form.get("id") ?? ""));
-  if (!lead || founderLaunchBlocker(lead)) return;
+  if (!lead || launchBlocker(lead)) return;
   await goLive(lead, founder.email);
   await followBusiness(lead.id);
   revalidatePath("/admin", "layout");

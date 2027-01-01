@@ -11,7 +11,6 @@ import { requestThreads } from "../inbound/threads";
 import { emailedAddresses } from "./emailed";
 import { PACIFIC_MIDNIGHT } from "./pacificDay";
 import { blockers, businessNameProblem, composeBody, failingChecks, needsNameConfirmation, composeSubject, firstKindFor, templateFor, templateValues, type EmailKind, type RequestThread, type SendContext } from "./compose";
-import { notTest } from "../leads/testMark";
 
 export type QueueItem = {
   business: Business;
@@ -45,7 +44,7 @@ async function readyForFirstEmail() {
   return (await db())
     .select()
     .from(businesses)
-    .where(and(eq(businesses.stage, "preview_built"), isNull(businesses.firstSentAt), notTest))
+    .where(and(eq(businesses.stage, "preview_built"), isNull(businesses.firstSentAt)))
     .orderBy(asc(businesses.previewBuiltAt));
 }
 
@@ -62,7 +61,6 @@ async function dueForFollowUp(settings: OutreachSettings) {
         isNull(businesses.followUpSentAt),
         isNull(businesses.repliedAt),
         ne(businesses.source, "request"),
-        notTest,
         or(eq(businesses.stage, "sent"), eq(businesses.stage, "clicked")),
       ),
     )

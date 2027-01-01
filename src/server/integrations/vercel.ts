@@ -133,12 +133,6 @@ export function deletePreviewDeployments(slug: string, urls: string[]) {
   });
 }
 
-/** Deletes a whole project: its site, its addresses and its settings. Only takeDownTest calls it, once it knows the project is a test's own. */
-export function deleteProject(projectId: string) {
-  const { token, teamId } = env.vercel();
-  return integration({ VERCEL_TOKEN: token, VERCEL_TEAM_ID: teamId }, () => deleteIfThere(...teamRequest(`/v9/projects/${encodeURIComponent(projectId)}`)));
-}
-
 export function teamProjects() {
   const { token, teamId } = env.vercel();
   return integration({ VERCEL_TOKEN: token, VERCEL_TEAM_ID: teamId }, async () => {

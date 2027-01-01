@@ -7,7 +7,6 @@ import { BOT_LABEL, type Bot } from "@/lib/bots";
 import { causeSpec, LADDER, type LadderStep, type Step } from "@/lib/ladder";
 import { standingOf, type Standing } from "@/lib/standing";
 import { BOARDS_STEP, SKIPPED_STEP } from "@/lib/previewJobs";
-import { isTest } from "@/lib/testBusiness";
 import { lastCheckIns } from "./bots/watch";
 import { db } from "./db/client";
 import { businesses, designBoards, messages, previewJobs, previewReviews } from "./db/schema";
@@ -16,7 +15,6 @@ import { runnerDay } from "./overview";
 import { businessesWithWaitingDesigns, pipeline, type PipelineRow, type StepGroup } from "./pipeline";
 import { researchSettings } from "./research";
 import { outreachSettingsOnce } from "./requestCache";
-import { notForATest, notTest } from "./leads/testMark";
 
 export type Tone = "quiet" | "warn" | "bad";
 
@@ -66,9 +64,9 @@ function buildWorker({ day, building, late }: RunnerFacts, now: Date): Worker {
 
 async function readWorkers(): Promise<Record<LadderStep, Worker>> {
   const now = new Date();
-  const [research, outreach, sent, day, waiting, { rows, tests }, checkIns] = await Promise.all([researchSettings(), outreachSettingsOnce(), sentToday(), runnerDay(), businessesWithWaitingDesigns(), pipeline(), lastCheckIns()]);
+  const [research, outreach, sent, day, waiting, { rows }, checkIns] = await Promise.all([researchSettings(), outreachSettingsOnce(), sentToday(), runnerDay(), businessesWithWaitingDesigns(), pipeline(), lastCheckIns()]);
   const runnerSeen = checkIns.get("runner");
-  const runner: RunnerFacts = { day, waiting, building: [...rows, ...tests].some((row) => row.working && row.place.cause === "building"), late: runnerSeen && isLate("runner", runnerSeen, now) ? runnerSeen : null };
+  const runner: RunnerFacts = { day, waiting, building: rows.some((row) => row.working && row.place.cause === "building"), late: runnerSeen && isLate("runner", runnerSeen, now) ? runnerSeen : null };
   return {
     found: { name: "Nightly search", state: research.enabled ? `On. ${research.searchesPerNight} searches each night.` : "Off. No new business comes in.", tone: research.enabled ? "quiet" : "warn", problem: "Search is off" },
     design: designWorker(runner),
@@ -101,14 +99,8 @@ const WAITS_ON_WORKER: Record<LadderStep, string[]> = {
 };
 
 /** The worker whose trouble holds a step's businesses. A found business is started by the runner, so held designs hold it too. */
-function holdingWorker(step: LadderStep, all: Record<LadderStep, Worker>): Worker {
+export function holdingWorker(step: LadderStep, all: Record<LadderStep, Worker>): Worker {
   return step === "found" ? all.design : all[step];
-}
-
-/** The worker that has this business now. No bot works on a test, so past its check the runner launches it. */
-export function workerOf({ business, place: { step } }: PipelineRow, all: Record<LadderStep, Worker>): Worker | null {
-  if (step === "closed") return null;
-  return isTest(business) && BOT_STEPS.includes(step) ? all.build : holdingWorker(step, all);
 }
 
 /** The steps where a bot answers people. A founder does its work while it is off; the runner's work waits for the runner. */
@@ -117,7 +109,7 @@ const BOT_STEPS: Step[] = ["talking", "setting_up", "live"];
 /** How a business stands at this moment, with whether the bot that has its work runs. */
 export async function standingNow(row: PipelineRow): Promise<Standing> {
   const { step } = row.place;
-  if (step === "closed" || row.working || isTest(row.business) || !BOT_STEPS.includes(step)) return standingOf(row);
+  if (step === "closed" || row.working || !BOT_STEPS.includes(step)) return standingOf(row);
   return standingOf(row, holdingWorker(step, await workers()).tone !== "quiet");
 }
 
@@ -143,20 +135,20 @@ const total = sql<number>`count(*)::int`;
 async function readResults(): Promise<Record<LadderStep, { count: number; label: string }>> {
   const since = new Date(Date.now() - DAYS * 24 * 60 * 60 * 1000);
   const database = await db();
-  const reached = (column: typeof businesses.createdAt | typeof businesses.clickedAt) => tally(database.select({ total }).from(businesses).where(and(gte(column, since), notTest)));
-  const builtJobs = and(eq(previewJobs.status, "done"), eq(previewJobs.kind, "preview"), notInArray(previewJobs.step, [SKIPPED_STEP, BOARDS_STEP]), gte(previewJobs.finishedAt, since), notForATest(previewJobs.businessId));
+  const reached = (column: typeof businesses.createdAt | typeof businesses.clickedAt) => tally(database.select({ total }).from(businesses).where(gte(column, since)));
+  const builtJobs = and(eq(previewJobs.status, "done"), eq(previewJobs.kind, "preview"), notInArray(previewJobs.step, [SKIPPED_STEP, BOARDS_STEP]), gte(previewJobs.finishedAt, since));
   const spentOnBuilds = and(eq(previewJobs.kind, "preview"), gte(previewJobs.finishedAt, since));
   const [found, designs, [built], [spent], approved, sent, opened, replied, paid, launched] = await Promise.all([
     reached(businesses.createdAt),
-    tally(database.select({ total }).from(designBoards).where(and(gte(designBoards.chosenAt, since), inArray(designBoards.chosenLetter, [...BOARD_LETTERS]), notForATest(designBoards.businessId)))),
+    tally(database.select({ total }).from(designBoards).where(and(gte(designBoards.chosenAt, since), inArray(designBoards.chosenLetter, [...BOARD_LETTERS])))),
     database.select({ total }).from(previewJobs).where(builtJobs),
     database.select({ usd: sql<number>`coalesce(sum(${previewJobs.apiEquivalentUsd}), 0)::float` }).from(previewJobs).where(spentOnBuilds),
-    tally(database.select({ total }).from(previewReviews).where(and(eq(previewReviews.verdict, "approved"), gte(previewReviews.reviewedAt, since), notForATest(previewReviews.businessId)))),
+    tally(database.select({ total }).from(previewReviews).where(and(eq(previewReviews.verdict, "approved"), gte(previewReviews.reviewedAt, since)))),
     tally(database.select({ total }).from(messages).where(and(eq(messages.direction, "out"), inArray(messages.kind, ["first", "requested"]), gte(messages.at, since)))),
     reached(businesses.clickedAt),
-    tally(database.select({ total }).from(businesses).where(and(isNotNull(businesses.repliedAt), gte(businesses.repliedAt, since), notTest))),
-    tally(database.select({ total }).from(businesses).where(and(isNotNull(businesses.paidAt), gte(businesses.paidAt, since), notTest))),
-    tally(database.select({ total }).from(businesses).where(and(isNotNull(businesses.launchedAt), gte(businesses.launchedAt, since), notTest))),
+    tally(database.select({ total }).from(businesses).where(and(isNotNull(businesses.repliedAt), gte(businesses.repliedAt, since)))),
+    tally(database.select({ total }).from(businesses).where(and(isNotNull(businesses.paidAt), gte(businesses.paidAt, since)))),
+    tally(database.select({ total }).from(businesses).where(and(isNotNull(businesses.launchedAt), gte(businesses.launchedAt, since)))),
   ]);
   const cost = spent?.usd ? `, $${spent.usd.toFixed(2)} of Claude` : "";
   return {

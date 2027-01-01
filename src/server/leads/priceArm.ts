@@ -5,7 +5,6 @@ import { PRICE_ARMS, type PriceArm } from "@/lib/stages";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { businesses, type Business } from "../db/schema";
-import { notTest } from "./testMark";
 
 export type ArmCounts = [number, number];
 
@@ -18,7 +17,7 @@ async function armCountsIn(niche: string): Promise<ArmCounts> {
   const rows = await (await db())
     .select({ arm: businesses.priceArm, count: sql<number>`count(*)::int` })
     .from(businesses)
-    .where(and(eq(businesses.niche, niche), isNotNull(businesses.priceArm), notTest))
+    .where(and(eq(businesses.niche, niche), isNotNull(businesses.priceArm)))
     .groupBy(businesses.priceArm);
   const countOf = (arm: PriceArm) => rows.find((row) => row.arm === arm)?.count ?? 0;
   return [countOf(PRICE_ARMS[0]), countOf(PRICE_ARMS[1])];

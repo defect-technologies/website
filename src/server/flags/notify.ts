@@ -1,12 +1,11 @@
 import "server-only";
-import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { claudeState, type ClaudeState } from "@/lib/claudeClaim";
 import { FIXER_LABEL, FOUNDER_READS, type Fixer } from "@/lib/flags";
 import { db } from "../db/client";
 import { activity, flags, type Flag } from "../db/schema";
 import { emailReady, sendPlainEmail } from "../editor/linkSender";
 import { env } from "../env";
-import { notForATest } from "../leads/testMark";
 import { deliver } from "../mail/outbox";
 import { STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
 import { PACIFIC_MIDNIGHT } from "../outreach/pacificDay";
@@ -57,14 +56,11 @@ const COUNTED: [string, string[], (count: number) => string][] = [
   ["launches", ["launched the site"], (n) => `${n} ${n === 1 ? "site" : "sites"} launched`],
 ];
 
-/** Activity of no business counts too, so it is let through by name: an empty ID is never "not in" a list. */
-const countsToday = or(isNull(activity.businessId), notForATest(activity.businessId));
-
 async function todaysCounts(): Promise<string> {
   const rows = await (await db())
     .select({ action: activity.action, count: sql<number>`count(*)::int` })
     .from(activity)
-    .where(and(gte(activity.at, PACIFIC_MIDNIGHT), inArray(activity.action, COUNTED.flatMap(([, actions]) => actions)), countsToday))
+    .where(and(gte(activity.at, PACIFIC_MIDNIGHT), inArray(activity.action, COUNTED.flatMap(([, actions]) => actions))))
     .groupBy(activity.action);
   const countOf = (actions: string[]) => rows.filter((row) => actions.includes(row.action)).reduce((sum, row) => sum + row.count, 0);
   const spent = await spentToday();

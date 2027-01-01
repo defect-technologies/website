@@ -1,11 +1,7 @@
-import { Flask } from "@phosphor-icons/react/dist/ssr";
 import type { ReactNode } from "react";
-import { buttonClasses } from "@/components/Button";
-import { TESTS_PATH } from "@/lib/adminPaths";
 import type { Step } from "@/lib/ladder";
 import { ladderRows } from "@/server/pipelineHealth";
 import LiveRefresh from "../overview/LiveRefresh";
-import AdminLink from "../shell/AdminLink";
 import PageTop from "../shell/PageTop";
 import Ladder from "./Ladder";
 import NowBuilding from "./NowBuilding";
@@ -22,12 +18,6 @@ export default async function PipelineColumns({ selected, period, readAt, childr
       <div className={`flex flex-col gap-6 ${stepIsOpen ? "max-lg:hidden" : ""}`}>
         <PageTop title="Pipeline">
           <LiveRefresh renderedAt={readAt} silent />
-          <AdminLink href={TESTS_PATH} className={buttonClasses("soft", "sm")}>
-            <Flask size={16} aria-hidden="true" />
-            <span>
-              New test<span className="max-sm:sr-only"> business</span>
-            </span>
-          </AdminLink>
         </PageTop>
         <NowBuilding />
       </div>

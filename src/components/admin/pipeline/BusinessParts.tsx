@@ -1,14 +1,12 @@
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/ssr";
 import type { ReactNode } from "react";
 import { BOT_LABEL, ownerOfStage } from "@/lib/bots";
-import { isTest } from "@/lib/testBusiness";
 import { passAction, releaseUnsentAction } from "@/app/admin/(panel)/pipeline/actions";
 import { builtDesignFor } from "@/server/boards/builtDesign";
 import type { Business, Message } from "@/server/db/schema";
 import { devShortcutsEnabled, env } from "@/server/env";
 import { launchDomainOf } from "@/server/integrations/domain";
 import { buildCommand } from "@/server/leads/buildCommand";
-import { founderLaunchBlocker } from "@/server/leads/testBusinesses";
 import { oldSiteLossesFor } from "@/server/leads/oldSiteLosses";
 import { phoneOf } from "@/server/prospects";
 import { isClientLead } from "@/server/leads/retention";
@@ -20,6 +18,7 @@ import type { outreachQueue, QueueItem } from "@/server/outreach/queue";
 import { isUnconfirmedSend } from "@/server/outreach/send";
 import type { PipelineRow } from "@/server/pipeline";
 import { queueOnce } from "@/server/requestCache";
+import { launchBlocker } from "@/server/runner/jobs";
 import { siteDetail, type SiteDetail } from "@/server/sites/siteDetail";
 import OldSiteLosses from "@/components/OldSiteLosses";
 import BrandFiles from "../BrandFiles";
@@ -68,19 +67,7 @@ function originRows(business: Business): [string, ReactNode][] {
   ];
 }
 
-/** A test has no email, price or email link to show. */
-function testFacts(business: Business): [string, ReactNode][] {
-  const rows: [string, ReactNode][] = [
-    ["Source", "A test, not a real business"],
-    ["Website", business.website ? <ExternalLink href={business.website}>{business.website.replace(/^https?:\/\//, "")}</ExternalLink> : "None"],
-    ["Launch address", launchDomainOf(business)],
-  ];
-  if (business.brief) rows.push(["What the builder gets", <span key="brief" className="whitespace-pre-wrap">{business.brief}</span>]);
-  return rows;
-}
-
 function facts(business: Business): [string, ReactNode][] {
-  if (isTest(business)) return testFacts(business);
   const rows: [string, ReactNode][] = [
     ["Email", business.email || "None"],
     ["Website", business.website ? <ExternalLink href={business.website}>{business.website.replace(/^https?:\/\//, "")}</ExternalLink> : "None"],
@@ -138,11 +125,9 @@ export async function Details({ business, detail, picture = true }: Opened & { p
           Owner, editors and sign-in links
         </AdminLink>
       )}
-      {!isTest(business) && (
-        <Fold title="Change the details">
-          <LeadForm business={business} />
-        </Fold>
-      )}
+      <Fold title="Change the details">
+        <LeadForm business={business} />
+      </Fold>
       <BrandFiles leadId={business.id} files={detail.brand} canUpload={Boolean(env.brandFilesToken())} />
       <InspoPhotos leadId={business.id} photos={detail.inspo.map(({ id, url, note }) => ({ id, url, note }))} heading="h3" />
       <Ending business={business} client={client} />
@@ -180,7 +165,7 @@ export async function contextFor(row: PipelineRow): Promise<StepContext> {
     limitReached: queue.sentToday >= queue.settings.dailyLimit,
     outreach: queue.settings,
     command: buildCommand(row.business),
-    canLaunch: !founderLaunchBlocker(row.business),
+    canLaunch: !launchBlocker(row.business),
     launchDomain: launchDomainOf(row.business),
     phone,
   };
@@ -188,7 +173,6 @@ export async function contextFor(row: PipelineRow): Promise<StepContext> {
 
 /** Where an email from the panel would go and which inbox would send it, or nowhere when none may. */
 async function emailRoute(business: Business, thread: Message[]) {
-  if (isTest(business)) return { emailTo: null, emailFrom: null };
   const mailboxes = await connectedMailboxes();
   const { to, mailbox } = replyPlan(business, thread, mailboxes);
   const reachable = business.stage !== "opted_out" && Boolean(mailbox || devShortcutsEnabled);
@@ -249,7 +233,6 @@ export function Switches({ business }: { business: Business }) {
 }
 
 export async function Losses({ business }: { business: Business }) {
-  if (isTest(business)) return null;
   return <OldSiteLosses sentences={await oldSiteLossesFor(business)} heading={<SectionHeading>Not on their new website</SectionHeading>} note="Their welcome page lists these before they pay." />;
 }
 
