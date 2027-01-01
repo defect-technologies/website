@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { NEVER_RECORDED } from "@/lib/measuredVisit";
 import { titleTemplate } from "@/lib/pageTitle";
 import { Geist_Mono } from "next/font/google";
 
@@ -10,5 +11,5 @@ export const metadata: Metadata = {
 };
 
 export default function DesignerRoot({ children }: { children: React.ReactNode }) {
-  return <div className={`${mono.variable} min-h-svh`}>{children}</div>;
+  return <div className={`${mono.variable} ${NEVER_RECORDED} min-h-svh`}>{children}</div>;
 }

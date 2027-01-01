@@ -16,19 +16,27 @@ const AREAS: Area[] = [
 /** Browsers signed in as a founder or a designer, or marked at /not-counted. */
 const OUR_COOKIES = ["defect_admin", "defect_designer", "defect_not_counted"];
 
-/** The two addresses PostHog's script posts events to. */
-const EVENT_ENDPOINT = /^\/(?:e|i\/v0\/e)\/?$/;
+/** Where PostHog's script posts events and recordings, and where it reads the project's settings. */
+const EVENT_ENDPOINT = /^\/(?:e|s|i\/v0\/e)\/?$/;
+const SETTINGS_ENDPOINT = /^\/array\/phc_\w+\/config$/;
+
+function postHogHost(method: string, endpoint: string): string | null {
+  const host = process.env.POSTHOG_HOST?.trim() || "https://us.i.posthog.com";
+  if (method === "POST" && EVENT_ENDPOINT.test(endpoint)) return host;
+  return method === "GET" && SETTINGS_ENDPOINT.test(endpoint) ? host.replace(".i.posthog.com", "-assets.i.posthog.com") : null;
+}
 
 /**
  * Hands a visitor's events to PostHog from our own address, since ad blockers stop requests to PostHog's. Our cookies
  * stay here: the browser adds the session cookies to every request, and PostHog must never get them. Our own visits
- * are answered and dropped.
+ * are answered and dropped, with settings that keep the recorder off.
  */
 function passEventsOn(request: NextRequest) {
   const endpoint = request.nextUrl.pathname.slice(EVENTS_PATH.length);
-  if (request.method !== "POST" || !EVENT_ENDPOINT.test(endpoint)) return new NextResponse(null, { status: 404 });
-  if (OUR_COOKIES.some((name) => request.cookies.has(name))) return NextResponse.json({ status: "Ok" });
-  const target = new URL(`${endpoint}${request.nextUrl.search}`, process.env.POSTHOG_HOST?.trim() || "https://us.i.posthog.com");
+  const host = postHogHost(request.method, endpoint);
+  if (!host) return new NextResponse(null, { status: 404 });
+  if (OUR_COOKIES.some((name) => request.cookies.has(name))) return NextResponse.json({ status: "Ok", sessionRecording: false });
+  const target = new URL(`${endpoint}${request.nextUrl.search}`, host);
   const headers = new Headers(request.headers);
   headers.delete("cookie");
   headers.delete("authorization");

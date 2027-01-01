@@ -3,6 +3,9 @@
 /** Where the browser sends events. src/proxy.ts passes them on to PostHog without our cookies. */
 export const EVENTS_PATH = "/relay";
 
+/** PostHog's own class: an element with it is a blank box in a recording. Every private area's layout has it. */
+export const NEVER_RECORDED = "ph-no-capture";
+
 /** Signed-in areas hold clients' and leads' details, so nothing there is counted. */
 const PRIVATE_AREAS = ["/admin", "/designer", "/portal", "/edit"];
 
@@ -25,7 +28,7 @@ function campaignOnly(_query: string, pairs: string) {
   return kept.length > 0 ? `?${kept.join("&")}` : "";
 }
 
-const withoutSecrets = (text: string) => text.replace(PRIVATE_CODE, "/$1/[code]").replace(QUERY, campaignOnly);
+export const withoutSecrets = (text: string) => text.replace(PRIVATE_CODE, "/$1/[code]").replace(QUERY, campaignOnly);
 
 function scrub(value: unknown): unknown {
   if (typeof value === "string") return withoutSecrets(value);

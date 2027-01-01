@@ -13,6 +13,10 @@ test("a visitor's event goes to PostHog without our cookies or keys", () => {
   assert.ok(!passedOn.includes("cookie") && !passedOn.includes("authorization"));
 });
 
+test("the project's settings are read from PostHog's file host", () => {
+  assert.equal(send("/relay/array/phc_abc/config", "", "GET").headers.get("x-middleware-rewrite"), "https://us-assets.i.posthog.com/array/phc_abc/config");
+});
+
 test("our own visits are dropped", () => {
   for (const name of ["defect_admin", "defect_designer", "defect_not_counted"]) {
     const response = send("/relay/e/", `${name}=1`);

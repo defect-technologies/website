@@ -1,5 +1,5 @@
 import type { CaptureResult, PostHog, PostHogConfig } from "posthog-js";
-import { CLICK_PAGES, EVENTS_PATH, isMeasuredPath, scrubProperties } from "./measuredVisit";
+import { CLICK_PAGES, EVENTS_PATH, isMeasuredPath, scrubProperties, withoutSecrets } from "./measuredVisit";
 
 /** Every event we send by name. Page views, and clicks on the public pages, are recorded by PostHog itself. */
 type Events = {
@@ -29,32 +29,45 @@ function keepPrivate(event: CaptureResult | null): CaptureResult | null {
   };
 }
 
+/** Our own addresses can appear in any attribute of a recorded page, and in the address bar the recording shows. */
+const RECORDING: PostHogConfig["session_recording"] = {
+  // We watch people fill in our forms to find what goes wrong. Card fields are in Stripe's frame, which can't be recorded.
+  maskAllInputs: false,
+  maskInputOptions: { password: true },
+  maskAttributeFn: (_name, value) => withoutSecrets(value),
+  maskCapturedNetworkRequestFn: (request) => ({ ...request, name: withoutSecrets(request.name ?? "") }),
+  captureJsonLd: false,
+};
+
 /**
- * Cookieless: nothing is stored in the browser and nobody is identified, as the privacy policy says. The PostHog
- * project must have cookieless tracking switched on, or it throws these events away.
+ * No cookies and no named people, as the privacy policy says. A visit's random id is kept in the browser tab, and goes
+ * when the tab closes. PostHog's cookieless mode would keep nothing at all, but it can't record. Whether we record is
+ * the "Record user sessions" switch in the PostHog project.
  */
 const SETTINGS: Partial<PostHogConfig> = {
   api_host: EVENTS_PATH,
   ui_host: "https://us.posthog.com",
   defaults: "2026-08-30",
-  cookieless_mode: "always",
+  persistence: "sessionStorage",
   person_profiles: "never",
   before_send: keepPrivate,
   autocapture: { url_allowlist: CLICK_PAGES },
   capture_pageview: "history_change",
   capture_pageleave: true,
+  session_recording: RECORDING,
+  enable_recording_console_log: false,
   capture_heatmaps: false,
   capture_dead_clicks: false,
   capture_exceptions: false,
   capture_performance: false,
-  disable_session_recording: true,
   disable_surveys: true,
   disable_external_dependency_loading: true,
-  advanced_disable_flags: true,
+  advanced_disable_feature_flags: true,
 };
 
 async function load(): Promise<PostHog> {
-  const { default: posthog } = await import("posthog-js");
+  // The recorder comes from our own files, so the page never runs a script from another site.
+  const [{ default: posthog }] = await Promise.all([import("posthog-js"), import("posthog-js/dist/posthog-recorder")]);
   posthog.init(TOKEN, SETTINGS);
   return posthog;
 }
@@ -69,4 +82,10 @@ export function startAnalytics() {
 
 export function track<Name extends keyof Events>(name: Name, ...[properties]: Events[Name] extends undefined ? [] : [Events[Name]]) {
   loading?.then((posthog) => posthog.capture(name, properties)).catch(() => {});
+}
+
+/** Recording stops before a private area opens without a page load, and starts again on the way out. */
+export function followNavigation(url: string) {
+  const measured = isMeasuredPath(new URL(url, window.location.href).pathname);
+  loading?.then((posthog) => (measured ? posthog.startSessionRecording() : posthog.stopSessionRecording())).catch(() => {});
 }
