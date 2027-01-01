@@ -1,0 +1,41 @@
+/** What may leave the browser when we count visits to defect.tech. Pure, so the tests can read every rule. */
+
+/** Where the browser sends events. src/proxy.ts passes them on to PostHog without our cookies. */
+export const EVENTS_PATH = "/relay";
+
+/** Signed-in areas hold clients' and leads' details, so nothing there is counted. */
+const PRIVATE_AREAS = ["/admin", "/designer", "/portal", "/edit"];
+
+/** Clicks are recorded with the text of what was clicked, so only on pages that read the same for everyone. */
+export const CLICK_PAGES = [/^https?:\/\/[^/]+\/(?:(?:start|call|team|terms|privacy)\/?)?(?:[?#].*)?$/];
+
+/** These addresses carry a business's private code. */
+const PRIVATE_CODE = /\/(welcome|p|review)\/[^/?#"'\s]+/g;
+
+const QUERY = /\?([\w.~-]+=[^#"'\s]*)/g;
+const CAMPAIGN = /^utm_(source|medium|campaign|term|content)=/;
+
+const inArea = (path: string, area: string) => path === area || path.startsWith(`${area}/`);
+
+export const isMeasuredPath = (path: string) => !PRIVATE_AREAS.some((area) => inArea(path, area));
+
+/** Campaign tags stay. Everything else goes, such as sign-in tokens and Stripe's checkout ids. */
+function campaignOnly(_query: string, pairs: string) {
+  const kept = pairs.split("&").filter((pair) => CAMPAIGN.test(pair));
+  return kept.length > 0 ? `?${kept.join("&")}` : "";
+}
+
+const withoutSecrets = (text: string) => text.replace(PRIVATE_CODE, "/$1/[code]").replace(QUERY, campaignOnly);
+
+function scrub(value: unknown): unknown {
+  if (typeof value === "string") return withoutSecrets(value);
+  if (Array.isArray(value)) return value.map(scrub);
+  if (value?.constructor !== Object) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, scrub(inner)]));
+}
+
+/** A welcome page's title names the business, so no event carries a title. */
+export function scrubProperties(properties: Record<string, unknown>): Record<string, unknown> {
+  const untitled = Object.entries(properties).filter(([key]) => key !== "title");
+  return scrub(Object.fromEntries(untitled)) as Record<string, unknown>;
+}

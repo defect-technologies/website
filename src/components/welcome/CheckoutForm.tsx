@@ -4,6 +4,7 @@ import { CircleNotch, Lock } from "@phosphor-icons/react";
 import { PaymentElement, useCheckoutElements, type StripeCheckoutElementsValue } from "@stripe/react-stripe-js/checkout";
 import { useState, type FormEvent } from "react";
 import { acceptTermsAction, recordEarlierPaymentAction } from "@/app/welcome/[code]/actions";
+import { track } from "@/lib/analytics";
 import { Button } from "../Button";
 import { TextField } from "../admin/fields";
 import { Notice } from "../admin/ui";
@@ -57,6 +58,7 @@ function shareEmail(checkout: Checkout, field: HTMLInputElement) {
 
 /** Stripe answers with the terms time recorded, then takes the payment and sends the owner to the done page. */
 async function pay(checkout: Checkout, code: string, email: string): Promise<string | null> {
+  track("payment_submitted");
   const terms = await checkout.runServerUpdate(() => acceptTermsAction(code, checkout.id));
   if (terms.type === "error") return terms.error.message;
   const paid = await checkout.confirm({ email });
@@ -84,6 +86,7 @@ function PaymentForm({ checkout, code, suggestedEmail, emailHint = "You'll sign 
     };
     const failure = await attempt().catch(() => "The payment didn't go through. Check your connection and try again.");
     if (failure !== null) {
+      track("payment_failed");
       setProblem(failure || null);
       setPaying(false);
     }

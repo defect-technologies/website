@@ -26,13 +26,25 @@ function outreachHostRedirects() {
   return MAIN_SITE_PATHS.map((source) => ({ source, has: [{ type: "host" as const, value: host }], destination: `${site}${source}`, permanent: false }));
 }
 
+/**
+ * Defect's PostHog project. This token is public by design: every browser that counts a visit gets it. Only the live
+ * site uses it by default, so previews and local runs count nothing unless NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN is set.
+ */
+const LIVE_POSTHOG_TOKEN = "phc_why7rBEKT7eZG3PWhBtDh3DVRDfK4o9dHwKXvusoXHJT";
+const posthogToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN?.trim() || (process.env.VERCEL_ENV === "production" ? LIVE_POSTHOG_TOKEN : "");
+
+/** Next's own rule, written out because PostHog's addresses end in a slash and must keep it. */
+const WITHOUT_TRAILING_SLASH = { source: "/:path((?!relay/|/).+)/", destination: "/:path", permanent: true };
+
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: posthogToken },
+  skipTrailingSlashRedirect: true,
   // PGlite loads its own WebAssembly and data files at runtime, so it stays out of the bundle.
   serverExternalPackages: ["@electric-sql/pglite"],
   // An admin link fetches its page when a pointer gets to it. The browser shows that copy for this long, then asks again.
   experimental: { staleTimes: { static: 30 } },
   async redirects() {
-    return outreachHostRedirects();
+    return [WITHOUT_TRAILING_SLASH, ...outreachHostRedirects()];
   },
   async headers() {
     return [{ source: "/:path*", headers: PAGE_HEADERS }, ...["/paint/:file*", "/team/:file*"].map((source) => ({ source, headers: IMAGE_HEADERS }))];

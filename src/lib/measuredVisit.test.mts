@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { CLICK_PAGES, isMeasuredPath, scrubProperties } from "./measuredVisit";
+
+test("signed-in areas are never counted", () => {
+  for (const path of ["/admin", "/admin/leads/4", "/designer", "/portal/open", "/edit/sign-in"]) assert.equal(isMeasuredPath(path), false, path);
+  for (const path of ["/", "/start", "/welcome/abc", "/editorial"]) assert.equal(isMeasuredPath(path), true, path);
+});
+
+test("private codes, tokens and titles never leave the browser, and campaign tags do", () => {
+  const sent = scrubProperties({
+    title: "Sunrise Bakery's new website",
+    $current_url: "https://defect.tech/welcome/k3yc0de/done?session_id=cs_live_1&utm_source=email#checkout",
+    $pathname: "/welcome/k3yc0de/done",
+    $referrer: "https://defect.tech/portal/open?token=secret",
+    $elements: [{ attr__href: "/p/k3yc0de", $el_text: "Ready? Start" }],
+    monthly_price: 79,
+  });
+  assert.deepEqual(sent, {
+    $current_url: "https://defect.tech/welcome/[code]/done?utm_source=email#checkout",
+    $pathname: "/welcome/[code]/done",
+    $referrer: "https://defect.tech/portal/open",
+    $elements: [{ attr__href: "/p/[code]", $el_text: "Ready? Start" }],
+    monthly_price: 79,
+  });
+});
+
+test("clicks are recorded only on pages that read the same for everyone", () => {
+  const records = (url: string) => CLICK_PAGES.some((page) => page.test(url));
+  for (const url of ["https://defect.tech/", "https://defect.tech/start?utm_source=email", "https://defect.tech/call#top"]) assert.ok(records(url), url);
+  for (const url of ["https://defect.tech/welcome/abc", "https://defect.tech/portal", "https://defect.tech/starter"]) assert.ok(!records(url), url);
+});

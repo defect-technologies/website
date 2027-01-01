@@ -3,6 +3,7 @@
 import { ArrowClockwise, CheckCircle, PaperPlaneTilt } from "@phosphor-icons/react";
 import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { submitRequest, type RequestFormState } from "@/app/start/actions";
+import { track } from "@/lib/analytics";
 import { ABOUT_LIMIT } from "@/lib/inbound";
 import { checkRequest, type RequestErrors, type RequestField } from "@/lib/requestForm";
 import { Button } from "./Button";
@@ -64,7 +65,9 @@ async function sendRequest(previous: RequestFormState, data: FormData): Promise<
   const checked = checkRequest(data);
   if (!checked.ok) return { state: "invalid", errors: checked.errors };
   try {
-    return await submitRequest(previous, data);
+    const answer = await submitRequest(previous, data);
+    if (answer.state === "sent") track("website_requested");
+    return answer;
   } catch {
     return { state: "failed" };
   }

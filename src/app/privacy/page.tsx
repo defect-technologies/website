@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   ...pageAddress("/privacy"),
 };
 
-const EFFECTIVE = "October 11, 2026";
+const EFFECTIVE = "January 1, 2027";
 
 const EMAIL = <a href="mailto:hello@defect.tech">hello@defect.tech</a>;
 
@@ -71,6 +71,12 @@ const CATEGORIES: React.ReactNode[][] = [
     "Interactions with links in our emails, information derived from IP addresses, and server logs",
     "Collected automatically",
     "Measuring outreach; preventing abuse; securing the Services",
+  ],
+  [
+    "defect.tech analytics",
+    "Pages viewed, links and buttons clicked, the website or campaign that referred you, and your browser and device type",
+    "Collected automatically, without cookies",
+    "Measuring and improving defect.tech and our sign-up process",
   ],
   [
     "Client Site analytics",
@@ -238,8 +244,11 @@ const SECTIONS: LegalSection[] = [
         title: "defect.tech",
         body: (
           <p>
-            Browsing defect.tech does not set cookies, and the site runs no analytics, advertising or third-party tracking technology. When
-            you sign in to the Client Portal, the Site Editor or our administrative tools, we set strictly necessary cookies that keep you
+            Browsing defect.tech does not set cookies, and the site runs no advertising or cross-site tracking technology. We count visits
+            to our public and sign-up pages using an analytics service provider. It stores nothing in your browser, and it uses your IP
+            address and browser type only to tell one visit from another within a day. We do not send it your name, your email address or
+            what you type into our forms, and we do not use it in the Client Portal, the Site Editor or our administrative tools. When you
+            sign in to the Client Portal, the Site Editor or our administrative tools, we set strictly necessary cookies that keep you
             signed in and protect the sign-in process. These cookies expire when you sign out or after a fixed period.
           </p>
         ),

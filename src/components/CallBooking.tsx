@@ -3,6 +3,7 @@
 import { CalendarCheck, CheckCircle, VideoCamera } from "@phosphor-icons/react";
 import { startTransition, useActionState, useState, type FormEvent, type ReactNode } from "react";
 import { submitCall, type CallField, type CallFormState } from "@/app/call/actions";
+import { track } from "@/lib/analytics";
 import { CALL_HOURS, clockLabel, type CallDay } from "@/lib/callSlots";
 import { TextAreaField, TextField } from "./admin/fields";
 import KnifeStroke from "./admin/KnifeStroke";
@@ -121,8 +122,14 @@ function Details({ when, errors, pending, state }: { when: string | null; errors
   );
 }
 
+async function sendCall(previous: CallFormState, form: FormData): Promise<CallFormState> {
+  const answer = await submitCall(previous, form);
+  if (answer.state === "booked") track("call_booked");
+  return answer;
+}
+
 export default function CallBooking({ days: initialDays }: { days: CallDay[] }) {
-  const [state, action, pending] = useActionState(submitCall, { state: "idle" } as CallFormState);
+  const [state, action, pending] = useActionState(sendCall, { state: "idle" } as CallFormState);
   const days = state.state === "taken" ? state.days : initialDays;
   const [dayKey, setDayKey] = useState(initialDays[0]?.key ?? "");
   const [start, setStart] = useState<number | null>(null);

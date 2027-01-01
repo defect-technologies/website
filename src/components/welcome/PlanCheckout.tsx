@@ -8,6 +8,7 @@ import { loadStripe } from "@stripe/stripe-js/pure";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { recordEarlierPaymentAction, startCheckoutAction } from "@/app/welcome/[code]/actions";
+import { track } from "@/lib/analytics";
 import { Button } from "../Button";
 import CheckoutForm, { CheckoutFailed, CheckoutLoading } from "./CheckoutForm";
 import SignedUpMessage from "./SignedUpMessage";
@@ -43,8 +44,9 @@ export default function PlanCheckout({ code, publishableKey, suggestedEmail, ema
     // The button is about to go away, so keyboard focus stays on the area that replaces it.
     region.current?.focus({ preventScroll: true });
     const next = await openCheckout(code, publishableKey).catch((): Start => ({ state: "failed" }));
-    if (next.state === "paid") showSignedUp();
-    else setStart(next);
+    if (next.state === "paid") return showSignedUp();
+    track(next.state === "ready" ? "checkout_opened" : "checkout_failed", { monthly_price: monthlyPrice });
+    setStart(next);
   };
 
   return (

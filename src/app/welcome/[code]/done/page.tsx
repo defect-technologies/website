@@ -5,6 +5,7 @@ import { ButtonLink } from "@/components/Button";
 import PaintedHeadline from "@/components/PaintedHeadline";
 import SiteFooter from "@/components/SiteFooter";
 import SiteNav from "@/components/SiteNav";
+import PlanStarted from "@/components/welcome/PlanStarted";
 import ConfirmingPayment from "@/components/welcome/ConfirmingPayment";
 import SectionHeading from "@/components/welcome/SectionHeading";
 import SignUpSteps from "@/components/welcome/SignUpSteps";
@@ -15,6 +16,7 @@ import { freeLaunchAddress, launchDomainOf } from "@/server/integrations/domain"
 import { finishWelcomeCheckout, paidWith } from "@/server/integrations/stripe";
 import type { Business } from "@/server/db/schema";
 import { businessByLinkCode } from "@/server/leads/businesses";
+import { monthlyPriceOf } from "@/server/leads/priceArm";
 
 export const metadata: Metadata = { title: "Your sign-up", robots: { index: false, follow: false } };
 
@@ -76,6 +78,7 @@ export default async function SignedUpPage({ params, searchParams }: Props) {
   return (
     <>
       <SiteNav page="welcome" />
+      {verified && <PlanStarted monthlyPrice={monthlyPriceOf(current)} />}
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-16 px-4 pt-32 pb-[16vh] sm:px-8">
         {signedUp ? <SignedUp business={current} verified={verified} showAddress={showAddress} /> : <ConfirmingPayment checkAgainHref={`/welcome/${code}/done?session_id=${encodeURIComponent(sessionId)}`} />}
       </main>

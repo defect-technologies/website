@@ -24,6 +24,7 @@
     "next": "^16.5.3",
     "pg": "^8.23.1",
     "postgres": "^3.4.9",
+    "posthog-js": "^1.469.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "server-only": "^0.0.1",
