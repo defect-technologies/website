@@ -8,7 +8,6 @@ import { businesses, doNotContact, prospects, type Prospect } from "./db/schema"
 import { isGoodLead } from "./goodLeads";
 import { domainOf } from "./mail/mime";
 import { SHARED_WEBSITE_HOSTS, websiteKey } from "@/lib/ownedDomain";
-import { notTest } from "./leads/testMark";
 
 const text = (max: number) => z.string().trim().max(max).catch("").default("");
 const links = z.array(z.string().trim().max(500)).max(50).catch([]).default([]);
@@ -163,7 +162,7 @@ export async function linkProspectsToLeads(): Promise<number> {
   const linked = await (await db()).execute(sql`
     update prospects set business_id = businesses.id
     from businesses
-    where prospects.business_id is null and ${notTest} and (
+    where prospects.business_id is null and (
       (prospects.place_id is not null and prospects.place_id = businesses.place_id)
       or (prospects.domain <> '' and prospects.domain = lower(regexp_replace(regexp_replace(businesses.website, '^[a-z]+://(www\\.)?', '', 'i'), '[/:?#].*$', ''))
         and (prospects.domain not in (${sharedHosts}) or prospects.website = businesses.website))

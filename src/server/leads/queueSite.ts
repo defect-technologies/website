@@ -8,7 +8,6 @@ import { requestPreview } from "../runner/jobs";
 import { newLinkCode, uniqueSlug } from "./import";
 import { updateBusiness } from "./businesses";
 import { isReachable } from "./reachable";
-import { isTest } from "@/lib/testBusiness";
 import { ensurePriceArm } from "./priceArm";
 
 export interface QueueSiteInput {
@@ -44,7 +43,7 @@ export async function queueSite(input: QueueSiteInput): Promise<QueueSiteResult>
   const domain = domainOf(input.website);
   const rows = await database.select().from(businesses);
   const key = websiteKey(input.website);
-  let lead = rows.find((row) => key && !isTest(row) && websiteKey(row.website) === key) ?? null;
+  let lead = rows.find((row) => key && websiteKey(row.website) === key) ?? null;
   const createdLead = !lead;
   if (!lead) {
     const businessName = input.businessName?.trim() || nameFromDomain(domain);

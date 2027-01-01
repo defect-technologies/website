@@ -1,7 +1,6 @@
 import "server-only";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Bot } from "@/lib/bots";
-import { isTest } from "@/lib/testBusiness";
 import { ACTIVE_JOB_STATUSES, RUNNER_ACTOR } from "@/lib/previewJobs";
 import { record } from "../activity";
 import { closeFlagsOn, raiseFlag } from "../bots/flags";
@@ -46,13 +45,6 @@ async function flagRelaunchNotes(lead: Business, notes: string[], siteUrl: strin
   });
 }
 
-/** The client's own record and their domain's checks. A test has neither: it is no client, and it stays at our free address. */
-async function saveForClient(lead: Business, siteUrl: string, records: ReportedLaunch["records"]) {
-  if (isTest(lead)) return;
-  await saveLaunchedSite({ slug: lead.slug, ownerEmail: lead.ownerEmail || lead.email, url: siteUrl, businessId: lead.id, createdBy: ACTOR });
-  await prepareDomain(lead, records);
-}
-
 /** Marks the site live: the client's record, their portal, their domain's checks, and last the job. */
 export async function finishLaunched(job: PreviewJob, lead: Business, launch: ReportedLaunch, fields: Partial<PreviewJob>) {
   const siteUrl = liveAddress(lead);
@@ -61,7 +53,8 @@ export async function finishLaunched(job: PreviewJob, lead: Business, launch: Re
   await updateBusiness(lead.id, { vercelProjectId: launch.projectId, siteUrl, launchedAt: lead.launchedAt ?? new Date() });
   await closeFlagsOn(lead.id, ["launch"], "Closed itself: the site launched.", ACTOR);
   await flagRelaunchNotes(lead, notes, siteUrl);
-  await saveForClient(lead, siteUrl, launch.records);
+  await saveLaunchedSite({ slug: lead.slug, ownerEmail: lead.ownerEmail || lead.email, url: siteUrl, businessId: lead.id, createdBy: ACTOR });
+  await prepareDomain(lead, launch.records);
   await updateJob(job.id, { status: "done", step: "Live", result: { ...launch, approvedPreview }, ...fields });
   const records = launch.records.map((entry) => `${entry.type} ${entry.name} → ${entry.value}`).join(", ");
   await record(ACTOR, "launched the site", { businessId: lead.id, detail: [`${launch.liveUrl}; ${records}`, ...notes].join("; ") });

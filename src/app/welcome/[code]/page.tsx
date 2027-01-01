@@ -18,7 +18,6 @@ import WelcomeVideo from "@/components/welcome/WelcomeVideo";
 import WhatYouGet from "@/components/welcome/WhatYouGet";
 import { questionsFor, stepsBeforePaying, WELCOME_VIDEO } from "@/content/welcome";
 import { hasRunningPlan } from "@/lib/cancellation";
-import { isTest } from "@/lib/testBusiness";
 import type { Business } from "@/server/db/schema";
 import { env } from "@/server/env";
 import { launchDomainOf } from "@/server/integrations/domain";
@@ -68,7 +67,7 @@ function CheckoutArea({ business, code }: { business: Business; code: string }) 
 export default async function WelcomePage({ params }: Props) {
   const { code } = await params;
   const business = await leadForCode(code);
-  if (!business || isTest(business) || !(business.previewUrl || business.previewGoneAt)) notFound();
+  if (!business || !(business.previewUrl || business.previewGoneAt)) notFound();
   if (hasRunningPlan(business)) return <SignedUpClient business={business} />;
   if (await goneForVisitor(business)) return <PreviewRebuilding businessName={business.businessName} takenDown={!business.previewUrl} />;
   const price = monthlyPriceOf(business);

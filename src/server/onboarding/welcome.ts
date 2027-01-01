@@ -10,7 +10,6 @@ import { monthlyPriceOf } from "../leads/priceArm";
 import { SendOutcomeUnknown } from "../mail/gmail";
 import { connectedMailboxes, deliver } from "../mail/outbox";
 import { TEAM_SIGNATURE_TEXT, withTeamSignatureHtml } from "../mail/teamSignature";
-import { refuseTestMail } from "../leads/testMark";
 
 const SUBJECT = "Welcome to Defect Technologies";
 export { STUDIO_INBOX, STUDIO_NAME };
@@ -76,7 +75,6 @@ const unconfirmed = (to: string, body: string): Welcome => ({ to, body, gmailId:
  * follow-ups, which flag it for the founders, and the next sync tries again.
  */
 export async function sendWelcome(business: Business, to: string, since?: Date, sentBy = "stripe sync") {
-  refuseTestMail(business);
   if (await alreadyWelcomed(business, since)) return;
   const body = welcomeBody(business);
   try {

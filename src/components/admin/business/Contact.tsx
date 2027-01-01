@@ -1,4 +1,3 @@
-import { isTest } from "@/lib/testBusiness";
 import type { ReactNode } from "react";
 import { newTextOf } from "@/lib/replyText";
 import { theirLatest } from "@/lib/theirLatest";
@@ -17,7 +16,6 @@ function OurSide({ last, answered }: { last: Message; answered: boolean }) {
 
 /** The last time each side wrote, with the owner's newest words. An automatic message is nobody's contact. */
 export function LastContact({ business, thread }: { business: Business; thread: Message[] }) {
-  if (isTest(business)) return null;
   const theirs = theirLatest(thread);
   const last = thread.findLast((message) => message.kind !== "automatic");
   if (!last) return <SectionHeading>Nobody has written yet</SectionHeading>;
@@ -60,7 +58,6 @@ function waysToReach(business: Business, phone: string): [string, ReactNode][] {
 
 /** Everything a founder can reach the business by, always in the same order. */
 export function Reach({ business, phone }: { business: Business; phone: string }) {
-  if (isTest(business)) return null;
   return (
     <section className="flex flex-col gap-3">
       <SectionHeading>How to reach them</SectionHeading>

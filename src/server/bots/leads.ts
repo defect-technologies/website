@@ -4,7 +4,6 @@ import { z } from "zod";
 import { siteOnlineUntil } from "@/lib/cancellation";
 import { BOT_LABEL, canMove, ownerOfStage, type Bot } from "@/lib/bots";
 import { STAGES, type Stage } from "@/lib/stages";
-import { isTest } from "@/lib/testBusiness";
 import { record } from "../activity";
 import { db } from "../db/client";
 import { activity, businesses, messages, type Business, type BotKey } from "../db/schema";
@@ -18,7 +17,6 @@ import { actorOf, BotError } from "./http";
 import { buildAndLaunchState } from "./sites";
 import { editorEmailsOfBusiness } from "../sites/siteEditors";
 import { mailCheck } from "../sites/domainCare";
-import { notTest } from "../leads/testMark";
 
 const NOTE_ACTIONS = ["note", "handoff note"];
 
@@ -97,7 +95,7 @@ async function ownedElsewhere(key: BotKey, query: z.infer<typeof LeadQuery>) {
   const rows = await (await db())
     .select({ stage: businesses.stage })
     .from(businesses)
-    .where(and(notInArray(businesses.stage, key.stages), searchClause(query), notTest))
+    .where(and(notInArray(businesses.stage, key.stages), searchClause(query)))
     .limit(20);
   return rows.map(({ stage }) => {
     const owner = ownerOfStage(stage);
@@ -111,7 +109,7 @@ export async function listLeads(key: BotKey, query: z.infer<typeof LeadQuery>) {
     (await db())
       .select()
       .from(businesses)
-      .where(and(inArray(businesses.stage, visibleStages(key, query.stage)), searchClause(query), notTest, query.waiting ? latestByAPersonIsTheirs : undefined))
+      .where(and(inArray(businesses.stage, visibleStages(key, query.stage)), searchClause(query), query.waiting ? latestByAPersonIsTheirs : undefined))
       .orderBy(desc(businesses.updatedAt))
       .limit(100),
     ownedElsewhere(key, query),
@@ -119,10 +117,10 @@ export async function listLeads(key: BotKey, query: z.infer<typeof LeadQuery>) {
   return { leads: rows.map((row) => leadView(row)), ownedByOtherBots: elsewhere };
 }
 
-/** The lead, if it exists and sits in one of this bot's stages. A test is no lead to a bot, as in its lists. */
+/** The lead, if it exists and sits in one of this bot's stages. */
 export async function ownedLead(key: BotKey, id: string): Promise<Business> {
   const lead = await businessById(id);
-  if (!lead || isTest(lead)) throw new BotError(404, "No lead has that ID.");
+  if (!lead) throw new BotError(404, "No lead has that ID.");
   if (!key.stages.includes(lead.stage)) throw new BotError(403, `This lead is at stage ${lead.stage}, which belongs to another bot. Leave it alone.`);
   return lead;
 }

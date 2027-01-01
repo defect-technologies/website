@@ -3,8 +3,7 @@ import { notFound } from "next/navigation";
 import BusinessPortrait from "@/components/admin/business/BusinessPortrait";
 import LiveRefresh from "@/components/admin/overview/LiveRefresh";
 import PathBar from "@/components/admin/shell/PathBar";
-import { pipelinePath, TESTS_PATH } from "@/lib/adminPaths";
-import { isTest } from "@/lib/testBusiness";
+import { pipelinePath } from "@/lib/adminPaths";
 import { requireFounder } from "@/server/auth/session";
 import { pipelineRow } from "@/server/pipeline";
 import { readStarted } from "@/server/requestCache";
@@ -25,7 +24,7 @@ export default async function BusinessPage({ params }: Props) {
   return (
     <>
       <LiveRefresh renderedAt={readStarted()} silent />
-      <PathBar crumbs={[{ label: "Pipeline", href: pipelinePath() }, ...(isTest(row.business) ? [{ label: "Tests", href: TESTS_PATH }] : [])]} />
+      <PathBar crumbs={[{ label: "Pipeline", href: pipelinePath() }]} />
       <BusinessPortrait row={row} />
     </>
   );

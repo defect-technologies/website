@@ -9,10 +9,9 @@ import { activity, businesses, type Business } from "../db/schema";
 import { domainOf } from "../mail/mime";
 import type { ProspectInput } from "../prospects";
 import { isSharedMailDomain } from "./contactKeys";
-import { notTest } from "./testMark";
 
 /** A lead we found that nobody has emailed, sold to or been asked by, so a newer audit may still correct it. */
-export const stillUnsent = and(isNull(businesses.firstSentAt), isNull(businesses.paidAt), ne(businesses.source, "request"), notTest, ne(businesses.stage, "opted_out"));
+export const stillUnsent = and(isNull(businesses.firstSentAt), isNull(businesses.paidAt), ne(businesses.source, "request"), ne(businesses.stage, "opted_out"));
 
 export const NEVER_EMAILED_TYPES = new Set(["chain", "directory", "store"]);
 

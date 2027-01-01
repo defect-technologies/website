@@ -22,7 +22,6 @@ import { domainOf } from "../mail/mime";
 import { deliver } from "../mail/outbox";
 import { STUDIO_INBOX, STUDIO_NAME, studioMailboxId } from "../onboarding/welcome";
 import { requestPreview } from "../runner/jobs";
-import { notTest } from "../leads/testMark";
 
 /** A refusal a founder or the form can show as is. */
 export class InboundError extends Error {}
@@ -136,7 +135,7 @@ export type LeadMatcher = (fields: Pick<InboundRequest, "email" | "website">) =>
 
 /** Finds the lead we already have for a business: the same email address, or a website or company email on the lead's own website domain. */
 export async function leadMatcher(): Promise<LeadMatcher> {
-  const rows = await (await db()).select().from(businesses).where(notTest);
+  const rows = await (await db()).select().from(businesses);
   const byDomain = leadsByDomain(rows);
   return (fields) => {
     const email = fields.email.toLowerCase();
@@ -198,7 +197,7 @@ async function adoptLead(lead: Business, fields: AcceptFields, by: string): Prom
   const [adopted] = await (await db())
     .update(businesses)
     .set({ source: "request", brief, priceArm: lead.priceArm ?? INBOUND_PRICE_ARM, ...contact, updatedAt: new Date() })
-    .where(and(eq(businesses.id, lead.id), isNull(businesses.firstSentAt), notTest, isClient(lead) ? undefined : notAClient))
+    .where(and(eq(businesses.id, lead.id), isNull(businesses.firstSentAt), isClient(lead) ? undefined : notAClient))
     .returning();
   if (adopted && !keepsContact) {
     await record(by, "changed the email address to the one that asked", { businessId: lead.id, detail: lead.email ? `${lead.email} → ${fields.email}` : fields.email });

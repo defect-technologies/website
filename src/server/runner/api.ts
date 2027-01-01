@@ -2,7 +2,6 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { Bot } from "@/lib/bots";
-import { isTest, withoutTestLabel } from "@/lib/testBusiness";
 import { READY_TO_SEND } from "@/lib/flags";
 import { record } from "../activity";
 import { type BuiltPreview, changesBuiltPreview, founderNote, isRepair, joinNotes, LOG_TAIL_LIMIT, MAX_FAILED_BUILDS, type JobKind, type RunnerSettings, RETRY_NOTE, RUNNER_ACTOR, RUNNER_ASK_AGAIN_SECONDS, SKIPPED_STEP } from "@/lib/previewJobs";
@@ -119,7 +118,6 @@ const OWNER_HAS_SEEN: Business["stage"][] = ["sent", "clicked", "replied", "paid
  * built, so its job is never a repair.
  */
 function jobPayload(job: PreviewJob, lead: PricedLead, checkoutUrl: string, files: { brand: BrandFile[]; inspo: Inspo[] }, boards: { on: boolean; choice: BoardChoice | null; redraw: BoardRedraw | null }, repair: { on: boolean; notes: RepairNotes | null }, asked: boolean) {
-  const named = withoutTestLabel(lead);
   return {
     // To the runner, getting a site ready is a launch: only the admin knows that nobody has been told yet.
     job: { id: job.id, attempt: job.attempts, note: job.note, kind: job.kind === "prepare" ? "launch" : job.kind },
@@ -133,10 +131,10 @@ function jobPayload(job: PreviewJob, lead: PricedLead, checkoutUrl: string, file
     lead: {
       id: lead.id,
       slug: lead.slug,
-      businessName: named.businessName,
-      confirmedName: nameFromPerson(named),
+      businessName: lead.businessName,
+      confirmedName: nameFromPerson(lead),
       website: lead.website,
-      brief: buildBrief(named),
+      brief: buildBrief(lead),
       priceArm: lead.priceArm,
       // The preview the owner has been shown, once one was sent: their notes are changes to it, not a new design.
       ownerPreviewUrl: OWNER_HAS_SEEN.includes(lead.stage) ? lead.previewUrl : "",
@@ -260,9 +258,9 @@ async function claimPayload(job: PreviewJob, { runnerName, kit }: Asker) {
   const lead = await ensurePriceArm(await leadForJob(job));
   await record(ACTOR, CLAIMED[job.kind as JobKind], { businessId: lead.id, detail: `${runnerName}, attempt ${job.attempts}` });
   const { boards, repair } = await designAndRepairFor(job, lead, kit);
-  // A client who has paid already has their plan and a test never pays, so their previews carry no "Make it live" button.
+  // A client who has paid already has their plan, so their previews carry no "Make it live" button.
   const files = { brand: await brandFilesFor(lead.id), inspo: await inspoForRunner(lead.id) };
-  return jobPayload(job, lead, lead.paidAt || isTest(lead) ? "" : welcomeLink(lead), files, boards, repair, await askedByFounder(job));
+  return jobPayload(job, lead, lead.paidAt ? "" : welcomeLink(lead), files, boards, repair, await askedByFounder(job));
 }
 
 /** GET /api/runner/next: claims one queued build, or 204 with why there's nothing to do. */

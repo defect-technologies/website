@@ -2,7 +2,6 @@ import "server-only";
 import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { cache } from "react";
 import { BOARD_LETTERS, type BoardDecision, type BoardLetter, type BoardOption, type BoardPick, type BoardRedraw, CLEARED, isRedrawn, redrawnMark, REPLACED, revisedLetter, revisingMark, UNJUDGED, verdictOf } from "@/lib/boards";
-import { isTest } from "@/lib/testBusiness";
 import type { NoteReading } from "@/lib/noteReading";
 import { ACTIVE_JOB_STATUSES, asksAnewForNewDesign, BOARDS_STEP, founderNote } from "@/lib/previewJobs";
 import { db } from "../db/client";
@@ -13,7 +12,7 @@ import { isTurnedAway } from "../leads/turnedAway";
 /** How many decided boards the next draw and the next option writer learn from. */
 const DECISIONS_KEPT = 200;
 
-export type BoardWithLead = DesignBoard & { businessName: string; slug: string; isTest: boolean };
+export type BoardWithLead = DesignBoard & { businessName: string; slug: string };
 
 /** Saves the three options a job pictured. A job that reports again (the runner retried) replaces what it sent. */
 export async function saveBoards(values: { businessId: string; jobId: string; options: BoardOption[]; pick: BoardPick | null }): Promise<DesignBoard> {
@@ -25,10 +24,10 @@ export async function saveBoards(values: { businessId: string; jobId: string; op
   return board;
 }
 
-const WITH_LEAD = { board: designBoards, businessName: businesses.businessName, slug: businesses.slug, source: businesses.source };
+const WITH_LEAD = { board: designBoards, businessName: businesses.businessName, slug: businesses.slug };
 
-function withLead(row: { board: DesignBoard; businessName: string; slug: string; source: string }): BoardWithLead {
-  return { ...row.board, businessName: row.businessName, slug: row.slug, isTest: isTest(row) };
+function withLead(row: { board: DesignBoard; businessName: string; slug: string }): BoardWithLead {
+  return { ...row.board, businessName: row.businessName, slug: row.slug };
 }
 
 export async function boardById(id: string): Promise<BoardWithLead | null> {

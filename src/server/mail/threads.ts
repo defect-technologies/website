@@ -1,5 +1,4 @@
 import "server-only";
-import { isTest } from "@/lib/testBusiness";
 import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { FOUNDER_READS } from "@/lib/flags";
 import { STUDIO_NAME } from "@/lib/senders";
@@ -18,7 +17,6 @@ import { withSalesFinePrint } from "../outreach/finePrint";
 import { outreachSettings } from "../settings";
 import { connectedMailboxes, deliverExactly } from "./outbox";
 import { replyPlan } from "./route";
-import { TEST_MAIL_REFUSAL } from "../leads/testMark";
 
 export type ThreadSummary = {
   business: Pick<Business, "id" | "businessName" | "email" | "stage" | "priceArm">;
@@ -102,7 +100,6 @@ type Plan = ReturnType<typeof replyPlan<Awaited<ReturnType<typeof connectedMailb
 
 /** Why nothing may go to this address from here, or null. */
 async function refusal(business: Business, plan: Plan): Promise<string | null> {
-  if (isTest(business)) return TEST_MAIL_REFUSAL;
   if (business.stage === "opted_out") return "They opted out. Nothing more can be sent to them.";
   if (!isClient(business) && isBlocked(await blockedContacts(), { email: plan.to })) return `${plan.to} opted out, so it can't be emailed.`;
   if (business.bouncedEmail && plan.to.toLowerCase() === business.bouncedEmail) return "That address bounced. Change the email address first.";

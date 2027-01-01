@@ -1,20 +1,19 @@
-import { CaretRight, Flask } from "@phosphor-icons/react/dist/ssr";
-import { pipelinePath, TESTS_PATH } from "@/lib/adminPaths";
+import { CaretRight } from "@phosphor-icons/react/dist/ssr";
+import { pipelinePath } from "@/lib/adminPaths";
 import { STEP_LABEL, stepNumber, type Step } from "@/lib/ladder";
 import { payOf } from "@/lib/pay";
-import { isTest } from "@/lib/testBusiness";
 import type { PipelineRow } from "@/server/pipeline";
 import type { Business } from "@/server/db/schema";
 import AdminLink, { LinkArrow } from "../shell/AdminLink";
 import StepMark from "./StepMark";
 
-function StepLink({ step, business }: { step: Step; business: Business }) {
+function StepLink({ step, id }: { step: Step; id: string }) {
   const number = stepNumber(step);
   return (
-    <AdminLink href={isTest(business) ? TESTS_PATH : pipelinePath(step, { b: business.id })} className="text-ink hover:bg-paper-shade focus-visible:outline-ink -mx-2 inline-flex min-h-11 w-fit items-center gap-3 rounded-control px-2 font-medium focus-visible:outline-2">
+    <AdminLink href={pipelinePath(step, { b: id })} className="text-ink hover:bg-paper-shade focus-visible:outline-ink -mx-2 inline-flex min-h-11 w-fit items-center gap-3 rounded-control px-2 font-medium focus-visible:outline-2">
       <StepMark step={step} />
       <span className="whitespace-nowrap">{STEP_LABEL[step]}</span>
-      <span className="sr-only">{`${number ? `, step ${number} of 9` : ""}. Show it in ${isTest(business) ? "Tests" : "Pipeline"}`}</span>
+      <span className="sr-only">{number ? `, step ${number} of 9. Show it in Pipeline` : ". Show it in Pipeline"}</span>
       <LinkArrow className="text-ink-faint">
         <CaretRight size={14} weight="bold" aria-hidden="true" />
       </LinkArrow>
@@ -36,16 +35,6 @@ function Pays({ business }: { business: Business }) {
   );
 }
 
-/** Stands where a real business shows its price, so nobody takes a test for one. */
-function TestMark() {
-  return (
-    <p className="bg-paper-shade flex shrink-0 items-center gap-2 rounded-control px-3 py-1.5 text-sm font-medium max-lg:col-span-2 max-lg:w-fit">
-      <Flask size={16} aria-hidden="true" />
-      No payment, no emails
-    </p>
-  );
-}
-
 /** Who this is, where they are on the ladder, and what they pay us. */
 export default function Masthead({ row: { business, place } }: { row: PipelineRow }) {
   return (
@@ -53,10 +42,10 @@ export default function Masthead({ row: { business, place } }: { row: PipelineRo
       <div className="flex flex-col gap-2 max-lg:contents">
         <h1 className="heading-page text-balance wrap-break-word max-lg:col-span-2">{business.businessName}</h1>
         <div className="max-lg:self-start">
-          <StepLink step={place.step} business={business} />
+          <StepLink step={place.step} id={business.id} />
         </div>
       </div>
-      {isTest(business) ? <TestMark /> : <Pays business={business} />}
+      <Pays business={business} />
     </header>
   );
 }

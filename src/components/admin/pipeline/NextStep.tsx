@@ -4,7 +4,6 @@ import { passAction, putBackAction, retryBuildAction } from "@/app/admin/(panel)
 import { approvePreviewAction, launchSiteAction, requestPreviewAction, runNextAction, settleAbandonedJobAction } from "@/app/admin/(panel)/sites/actions";
 import { buttonClasses } from "@/components/Button";
 import type { OutreachSettings } from "@/lib/emailTemplate";
-import { isTest } from "@/lib/testBusiness";
 import { businessPath, reviewPath } from "@/lib/adminPaths";
 import { planHasEnded } from "@/lib/cancellation";
 import { causeSpec, type Cause } from "@/lib/ladder";
@@ -27,7 +26,6 @@ import QueueCard from "../QueueCard";
 import SubmitButton from "../SubmitButton";
 import { StatusMark, When } from "../ui";
 import AddEmail from "./AddEmail";
-import { TakeDownTestButton } from "./RemovalButtons";
 import SendNow from "./SendNow";
 import AdminLink from "@/components/admin/shell/AdminLink";
 import { Card } from "../ui";
@@ -305,7 +303,7 @@ function checkCard(context: StepContext): CardParts {
   const held = row.place.cause === "check_held";
   return {
     say: CHECK_SAY[row.place.cause] ?? "It waits for your check",
-    sub: `You approve it, or you send notes to the builder. ${isTest(business) ? "You can launch it after an approval." : "The first email goes out only after an approval."}`,
+    sub: "You approve it, or you send notes to the builder. The first email goes out only after an approval.",
     actions: (
       <>
         <AdminLink href={reviewPath(business.id, businessPath(business.id))} className={buttonClasses("solid")}>
@@ -434,21 +432,6 @@ function setupCard(context: StepContext): CardParts {
   };
 }
 
-function testSetupCard(context: StepContext): CardParts {
-  const { row, detail, canLaunch, launchDomain } = context;
-  return {
-    say: "This test is ready to launch",
-    sub: "It launches with no payment, and nobody gets an email.",
-    actions: (
-      <>
-        {canLaunch && !detail.build && <LaunchButton business={row.business} domain={launchDomain} />}
-        <PreviewLink context={context} />
-      </>
-    ),
-    more: <NoteBuild context={context} label="Rebuild with this note" />,
-  };
-}
-
 function cancelledSetupCard(context: StepContext): CardParts {
   const ended = planHasEnded(context.row.business);
   return { say: "They cancelled their plan", sub: ended ? "Their site can go live once they start a new plan from Billing in their portal." : "Resume it in Stripe to launch their site.", actions: <PreviewLink context={context} /> };
@@ -460,10 +443,9 @@ function buildInWorkLaunch({ detail }: StepContext): CardParts {
   return { say: "The launch is in the queue", sub: "The runner launches the site on its next turn." };
 }
 
-const LIVE_SAY: Partial<Record<Cause, string>> = { live_cancelled: "They cancelled their plan", live_request: "Their email waits for an answer", live_test: "This test site is live", live_ok: "Their site is live" };
+const LIVE_SAY: Partial<Record<Cause, string>> = { live_cancelled: "They cancelled their plan", live_request: "Their email waits for an answer", live_ok: "Their site is live" };
 
 function liveWords({ row, botIsOff }: StepContext): string | undefined {
-  if (row.place.cause === "live_test") return "When you are done with it, take it down here. After that you can launch it again, or delete the test under Details.";
   if (row.place.cause !== "live_request") return undefined;
   return botIsOff ? "Answer them, and make the changes that they ask for." : "The Client care bot answers their emails and makes the changes that they ask for.";
 }
@@ -484,7 +466,6 @@ function liveCard(context: StepContext): CardParts {
             <span className="sr-only"> (opens in a new tab)</span>
           </a>
         )}
-        {row.place.cause === "live_test" && <TakeDownTestButton businessId={business.id} />}
       </>
     ),
     more: (
@@ -576,12 +557,10 @@ const CARDS: Record<Cause, (context: StepContext) => CardParts> = {
   emailed_waiting: emailedCard,
   talking_ours: talkingCard,
   talking_theirs: talkingCard,
-  setup_test: testSetupCard,
   setup_launching: setupCard,
   setup_working: setupCard,
   live_cancelled: liveCard,
   live_request: liveCard,
-  live_test: liveCard,
   live_ok: liveCard,
   closed_passed: skippedCard,
   closed_by_you: closedCard,

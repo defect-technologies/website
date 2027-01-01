@@ -24,7 +24,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   await requireFounder();
   const { id, from } = await searchParams;
   // The sites Pipeline lists under Check, so the count here is the count there.
-  const toCheck = await sitesToCheck(id);
+  const toCheck = await sitesToCheck();
   const queue = await reviewQueue(60, toCheck);
   if (!queue.length) {
     return (

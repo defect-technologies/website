@@ -77,8 +77,8 @@ export async function searchSites(text: string): Promise<SearchHit[]> {
   const query = queryOf(text);
   if (query.length < 2) return [];
   const matches = contains(query);
-  const [{ rows, tests }, open] = await Promise.all([pipeline(), openFromPeople(["request", "founder", "unsorted", "bot"])]);
-  const found = [...rows, ...tests].filter((row) => matches(searchedBusiness(row))).slice(0, RESULTS);
+  const [{ rows }, open] = await Promise.all([pipeline(), openFromPeople(["request", "founder", "unsorted", "bot"])]);
+  const found = rows.filter((row) => matches(searchedBusiness(row))).slice(0, RESULTS);
   const businesses = await Promise.all(found.map((row) => businessHit(row, query)));
   const requests = open.filter((request) => matches(searchedRequest(request))).map((request) => requestHit(request, query));
   return [...businesses, ...requests].slice(0, RESULTS);

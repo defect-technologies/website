@@ -1,7 +1,7 @@
 import { pathFacts } from "@/server/businessPath";
 import { boardById } from "@/server/boards/store";
 import type { PipelineRow } from "@/server/pipeline";
-import { standingNow, workerOf, workers } from "@/server/pipelineHealth";
+import { holdingWorker, standingNow, workers } from "@/server/pipelineHealth";
 import { phoneOf } from "@/server/prospects";
 import { contextFor, Details, Emails, Events, Losses, SpotChecks, Switches, Warnings, Write } from "../pipeline/BusinessParts";
 import { Card } from "../ui";
@@ -18,8 +18,9 @@ const COLUMNS = { picture: "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]", bare: "
 const COLUMN = "max-lg:contents lg:flex lg:min-w-0 lg:flex-col lg:gap-8";
 
 async function readPortrait(row: PipelineRow) {
-  const [context, all, board, phone, path] = await Promise.all([contextFor(row), workers(), row.boardId ? boardById(row.boardId) : null, phoneOf(row.business.id), pathFacts(row)]);
-  return { context, worker: workerOf(row, all), designs: board?.options ?? [], phone, path };
+  const { step } = row.place;
+  const [context, all, board, phone, path] = await Promise.all([contextFor(row), workers(), row.boardId ? boardById(row.boardId) : null, phoneOf(row.business.id), pathFacts(row.business)]);
+  return { context, worker: step === "closed" ? null : holdingWorker(step, all), designs: board?.options ?? [], phone, path };
 }
 
 /**
@@ -37,7 +38,7 @@ export default async function BusinessPortrait({ row }: { row: PipelineRow }) {
   return (
     <>
       <Masthead row={row} />
-      <BusinessPath facts={path} waits={waitsFor(standing, row, worker)} />
+      <BusinessPath step={row.place.step} facts={path} waits={waitsFor(standing, row, worker)} />
       <Warnings business={business} detail={detail} />
       <Card as="section" aria-label="How things stand" className={`grid overflow-hidden ${pictured ? COLUMNS.picture : COLUMNS.bare}`}>
         <SitePicture business={business} designs={designs} />

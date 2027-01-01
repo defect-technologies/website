@@ -6,7 +6,6 @@
  */
 import assert from "node:assert/strict";
 import { after, beforeEach, mock, test } from "node:test";
-import type { LeadSource } from "../db/schema";
 import { claim, closeDatabase, database, fail, jobsOf, lead, leadNow, openFlags, poll, resetQueue, succeed } from "../runner/queueTestSetup.mjs";
 
 after(closeDatabase);
@@ -127,7 +126,7 @@ test("the engine's cleanup no longer protects a removed lead's builds", async ()
   assert.deepEqual(await previewsToKeep(), []);
 });
 
-const contactOf = (business: { id: string; email: string; website: string; placeId: string | null; source: LeadSource }) => ({ id: business.id, email: business.email, website: business.website, placeId: business.placeId, source: business.source });
+const contactOf = (business: { id: string; email: string; website: string; placeId: string | null }) => ({ id: business.id, email: business.email, website: business.website, placeId: business.placeId });
 
 test("opting out cancels the queued build, which counts as neither a failure nor a build", async () => {
   const business = await lead();
