@@ -4,7 +4,6 @@ import { ButtonLink } from "@/components/Button";
 import SubmitButton from "@/components/admin/SubmitButton";
 import EditorBrand from "@/components/editor/EditorBrand";
 import { portalLinkIsGood } from "@/server/portal/accounts";
-import { NEVER_RECORDED } from "@/lib/measuredVisit";
 import { openLinkAction } from "../actions";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -19,7 +18,7 @@ export default async function OpenPortalLinkPage({ searchParams }: { searchParam
         <EditorBrand />
         {good ? (
           <form action={openLinkAction} className="flex w-full flex-col gap-4">
-            <input type="hidden" name="code" value={code} className={NEVER_RECORDED} />
+            <input type="hidden" name="code" value={code} />
             <h1 className="heading-card">Sign in to your portal</h1>
             <SubmitButton variant="solid" icon={<ArrowRight size={20} weight="bold" aria-hidden="true" />}>
               Continue

@@ -1,7 +1,7 @@
 import type { CaptureResult, PostHog, PostHogConfig } from "posthog-js";
-import { CLICK_PAGES, EVENTS_PATH, isMeasuredPath, isRecordedPath, scrubProperties, withoutSecrets } from "./measuredVisit";
+import { EVENTS_PATH, isMeasuredPath, isRecordedPath } from "./measuredVisit";
 
-/** Every event we send by name. Page views, and clicks on the public pages, are recorded by PostHog itself. */
+/** Every event we send by name. Page views and clicks are recorded by PostHog itself. */
 type Events = {
   website_requested: undefined;
   call_booked: undefined;
@@ -20,27 +20,12 @@ let loading: Promise<PostHog> | null = null;
 /** Whether the portal is showing for an owner who agreed to be recorded. Nobody has until the portal says so. */
 let agreed = false;
 
-function keepPrivate(event: CaptureResult | null): CaptureResult | null {
+function onlyCountedPages(event: CaptureResult | null): CaptureResult | null {
   if (!event || !isMeasuredPath(window.location.pathname)) return null;
+  // The event for leaving a page is sent after the address has changed.
   const path = event.properties.$pathname;
-  if (typeof path === "string" && !isMeasuredPath(path)) return null;
-  return {
-    ...event,
-    properties: scrubProperties(event.properties),
-    ...(event.$set && { $set: scrubProperties(event.$set) }),
-    ...(event.$set_once && { $set_once: scrubProperties(event.$set_once) }),
-  };
+  return typeof path === "string" && !isMeasuredPath(path) ? null : event;
 }
-
-/** Our own addresses can appear in any attribute of a recorded page, and in the address bar the recording shows. */
-const RECORDING: PostHogConfig["session_recording"] = {
-  // We watch owners fill in the portal's forms to find what goes wrong.
-  maskAllInputs: false,
-  maskInputOptions: { password: true },
-  maskAttributeFn: (_name, value) => withoutSecrets(value),
-  maskCapturedNetworkRequestFn: (request) => ({ ...request, name: withoutSecrets(request.name ?? "") }),
-  captureJsonLd: false,
-};
 
 /**
  * No cookies and no named people, as the privacy policy says. A visit's random id is kept in the browser tab, and goes
@@ -53,12 +38,12 @@ const SETTINGS: Partial<PostHogConfig> = {
   defaults: "2026-08-30",
   persistence: "sessionStorage",
   person_profiles: "never",
-  before_send: keepPrivate,
-  autocapture: { url_allowlist: CLICK_PAGES },
+  before_send: onlyCountedPages,
   capture_pageview: "history_change",
   capture_pageleave: true,
   disable_session_recording: true,
-  session_recording: RECORDING,
+  // We watch owners fill in the portal's forms to find what goes wrong. PostHog hides passwords itself.
+  session_recording: { maskAllInputs: false },
   enable_recording_console_log: false,
   capture_heatmaps: false,
   capture_dead_clicks: false,

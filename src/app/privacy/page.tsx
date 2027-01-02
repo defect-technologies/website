@@ -247,10 +247,7 @@ const SECTIONS: LegalSection[] = [
         body: (
           <>
             <p>
-              We use an analytics service provider, PostHog, to count visits to our public and sign-up pages and the Client Portal,
-              and to report errors there. Browsing defect.tech does not set cookies. We keep a random identifier in your browser’s
-              session storage, which your browser deletes when you close the tab. We do not use advertising or cross-site tracking
-              technology.
+              We use PostHog to count visits and report errors on defect.tech. We do not use advertising or cross-site tracking.
             </p>
             <p>
               If you own a Client Site, by accepting this Privacy Policy at checkout or in the Client Portal you agree that we may
