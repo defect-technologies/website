@@ -37,7 +37,7 @@ const posthogToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN?.trim() || (p
 const WITHOUT_TRAILING_SLASH = { source: "/:path((?!relay/|/).+)/", destination: "/:path", permanent: true };
 
 const nextConfig: NextConfig = {
-  env: { NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: posthogToken },
+  env: { NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: posthogToken, NEXT_PUBLIC_DEPLOYED_COMMIT: process.env.DEPLOYED_COMMIT?.trim() ?? "" },
   skipTrailingSlashRedirect: true,
   // PGlite loads its own WebAssembly and data files at runtime, so it stays out of the bundle.
   serverExternalPackages: ["@electric-sql/pglite"],

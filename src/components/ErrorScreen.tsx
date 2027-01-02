@@ -2,6 +2,7 @@
 
 import { ArrowClockwise } from "@phosphor-icons/react";
 import { useEffect } from "react";
+import { reportBrowserError } from "@/lib/browserErrors";
 import { Button, ButtonLink } from "./Button";
 import EmptyState from "./admin/EmptyState";
 
@@ -11,7 +12,10 @@ type Props = ErrorProps & { home: { href: string; label: string } };
 
 /** What a page shows when it throws. It never prints the error's own words. */
 export default function ErrorScreen({ error, retry, home }: Props) {
-  useEffect(() => console.error(error), [error]);
+  useEffect(() => {
+    console.error(error);
+    reportBrowserError(error);
+  }, [error]);
   return (
     <div role="alert">
       <EmptyState
