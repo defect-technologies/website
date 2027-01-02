@@ -15,8 +15,8 @@ export default function BotSwitch({ businessId, botName, founderAnswers }: { bus
     });
   return (
     <div className="flex flex-col">
-      <Switch label={`The ${botName} bot answers them`} checked={botAnswers} onChange={(event) => change(event.target.checked)} />
-      {!botAnswers && <p className="text-ink-soft text-sm">You answer this business. The bot sends it nothing, and no follow-up goes out by itself.</p>}
+      <Switch label={`Let the ${botName} bot answer them`} checked={botAnswers} onChange={(event) => change(event.target.checked)} />
+      {!botAnswers && <p className="text-ink-soft text-sm">You&apos;re answering this business yourself. Nothing is sent automatically, follow-up included.</p>}
     </div>
   );
 }

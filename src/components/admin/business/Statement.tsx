@@ -20,28 +20,28 @@ type Turn = { mover: Mover; words: string; working: boolean; trouble: string };
 const named = (worker: Worker | null) => (!worker ? "The runner" : worker.name === "Auto-send" ? worker.name : `The ${worker.name.replace("Runner", "runner")}`);
 
 const WORDS: Record<Mover, (who: { owner: string; worker: Worker | null }) => string> = {
-  you: () => "You have the next move",
-  stuck: () => "Stuck until you act",
-  machine: ({ worker }) => `${named(worker)} has the next move`,
-  them: ({ owner }) => `${owner || "The owner"} has the next move`,
-  nobody: () => "Nobody has to act",
-  inbox: () => "It waits in Inbox",
+  you: () => "Your turn",
+  stuck: () => "Stuck until you fix it",
+  machine: ({ worker }) => `${named(worker)} is on it`,
+  them: ({ owner }) => `Waiting for ${owner || "the owner"}`,
+  nobody: () => "Nothing to do",
+  inbox: () => "Waiting in Inbox",
 };
 
 /** Who the business's step waits for, as the end of a sentence that starts with the step. */
 export function waitsFor({ cause, holder }: Standing, { working, business }: PipelineRow, worker: Worker | null): string {
-  if (working) return "is in work now";
-  if (causeSpec(cause).stuck || holder === "you") return "waits for you";
-  if (holder === "them") return `waits for ${business.ownerFirstName || "the owner"}`;
-  return holder === "machine" ? `waits for ${named(worker).replace(/^The/, "the")}` : "";
+  if (working) return "is in progress";
+  if (causeSpec(cause).stuck || holder === "you") return "is waiting for you";
+  if (holder === "them") return `is waiting for ${business.ownerFirstName || "the owner"}`;
+  return holder === "machine" ? `is waiting for ${named(worker).replace(/^The/, "the")}` : "";
 }
 
 /** Who moves the business on, and what is wrong with the bot or the runner when it is one of them and it doesn't work. */
 function turnOf({ cause, holder, botIsOff }: Standing, { row }: StepContext, worker: Worker | null): Turn {
   const mover: Mover = causeSpec(cause).stuck ? "stuck" : holder;
   const idle = (botIsOff || holder === "machine") && !row.working && worker !== null && worker.tone !== "quiet";
-  const words = row.working ? "Nothing waits for you" : WORDS[mover]({ owner: row.business.ownerFirstName, worker });
-  return { mover, words, working: row.working, trouble: idle ? worker.state.replace(/^It\b/, named(worker)) : "" };
+  const words = row.working ? "In progress" : WORDS[mover]({ owner: row.business.ownerFirstName, worker });
+  return { mover, words, working: row.working, trouble: idle ? `${worker.name}: ${worker.state}` : "" };
 }
 
 function TurnRow({ turn, context }: { turn: Turn; context: StepContext }) {
@@ -134,7 +134,7 @@ export default function Statement({ standing, context, worker }: { standing: Sta
 export function MootQuestions({ rows }: { rows: Standing["moot"] }) {
   if (rows.length === 0) return null;
   return (
-    <Fold title={rows.length === 1 ? "An old question is still open" : `${rows.length} old questions are still open`}>
+    <Fold title={rows.length === 1 ? "1 old question" : `${rows.length} old questions`}>
       {rows.map((row) => (
         <FlagCard key={row.flag.id} row={row} />
       ))}

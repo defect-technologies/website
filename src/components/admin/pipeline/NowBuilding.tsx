@@ -20,7 +20,7 @@ function Working({ job, cause, now }: { job: CurrentBuild; cause: Cause | undefi
         <AdminLink href={businessPath(job.businessId)} className="focus-visible:outline-ink rounded-control text-lg font-semibold underline-offset-4 hover:underline focus-visible:outline-2">
           {job.businessName}
         </AdminLink>
-        <span className="text-ink-soft">{(cause && MAKES[cause]) ?? "In work now"}</span>
+        <span className="text-ink-soft">{(cause && MAKES[cause]) ?? "In progress"}</span>
       </div>
       <BuildProgress step={job.step} eta={job.eta} now={now} drawing={cause === "design_drawing"} />
     </Card>
@@ -32,7 +32,7 @@ async function idleReason(next: QueuedBuild | undefined, now: number): Promise<s
   const { build, design } = await workers();
   if (build.problem) return build.state;
   if (next) return `${next.businessName} is next, around ${clockTime(next.startsAt, now)}.`;
-  return design.problem ? design.state : "Nothing is in the queue.";
+  return design.problem ? design.state : "The queue is empty.";
 }
 
 async function Idle({ next, now }: { next: QueuedBuild | undefined; now: number }) {

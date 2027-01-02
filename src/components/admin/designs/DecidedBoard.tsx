@@ -9,14 +9,14 @@ function Decision({ board, by }: { board: BoardWithLead; by: string }) {
   if (board.chosenLetter === CLEARED) {
     return (
       <Notice tone="good">
-        {by} cleared these designs <When date={board.chosenAt} />. If this business is built later, it gets new ones.
+        {by} cleared these designs <When date={board.chosenAt} />. We&apos;ll draw new ones if we build this site later.
       </Notice>
     );
   }
   if (isRedrawn(board.chosenLetter)) {
     return (
       <Notice tone="good">
-        {by} asked for three new designs <When date={board.chosenAt} />. They come back when they are drawn.
+        {by} asked for three new designs <When date={board.chosenAt} />. You&apos;ll see them here when they&apos;re ready.
       </Notice>
     );
   }
@@ -24,14 +24,14 @@ function Decision({ board, by }: { board: BoardWithLead; by: string }) {
   if (revised) {
     return (
       <Notice tone="good">
-        {by} asked for {revised.letter.toUpperCase()}, {revised.name}, to be revised <When date={board.chosenAt} />. Its three revisions come back when they are drawn.
+        {by} asked for {revised.letter.toUpperCase()}, {revised.name}, revised <When date={board.chosenAt} />. You&apos;ll see three revisions when they&apos;re ready.
       </Notice>
     );
   }
   const chosen = board.options.find((option) => option.letter === board.chosenLetter);
   return (
     <Notice tone="good">
-      {by} chose {chosen ? `${chosen.letter.toUpperCase()}, ${chosen.name}` : "a design"} <When date={board.chosenAt} />. The site is built from it.
+      {by} chose {chosen ? `${chosen.letter.toUpperCase()}, ${chosen.name}` : "a design"} <When date={board.chosenAt} />. We&apos;re building the site from it.
     </Notice>
   );
 }

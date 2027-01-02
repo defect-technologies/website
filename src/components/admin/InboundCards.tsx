@@ -55,7 +55,7 @@ function TheirWords({ text }: { text: string }) {
 function LeadMatch({ lead }: { lead: MatchedLead }) {
   if (!lead) return null;
   return (
-    <p className="text-warn flex flex-wrap items-center gap-2 text-sm font-medium" title="Building a preview uses this lead, and gives it the request email if we haven't emailed it yet.">
+    <p className="text-warn flex flex-wrap items-center gap-2 text-sm font-medium" title="We already have this business, so the preview goes on its page. If we haven't emailed them yet, we'll use the address from this request.">
       <Link href={`/admin/business/${lead.id}`} className="underline underline-offset-4">
         Same as {lead.businessName}
       </Link>
@@ -176,7 +176,7 @@ export function RequestCard({ request, lead, gmailUrl }: { request: InboundReque
           {request.website.replace(/^https?:\/\//, "")}
         </a>
       ) : (
-        <span className="text-warn text-sm font-medium" title="The builder works only from what they told us.">
+        <span className="text-warn text-sm font-medium" title="The builder only has what they told us.">
           No website
         </span>
       )}
@@ -207,7 +207,7 @@ export function FounderEmailCard({ request, gmailUrl }: { request: InboundReques
       {request.businessName && <p className="text-sm font-medium">{request.businessName}</p>}
       <TheirWords text={request.body} />
       <MessageFiles files={request.attachments} gmailUrl={gmailUrl} />
-      {awaitsReplyAfterAnswer(request) && <p className="text-ink-soft text-sm">Client care has your answer. No reply has gone out yet.</p>}
+      {awaitsReplyAfterAnswer(request) && <p className="text-ink-soft text-sm">The Client care bot has your answer but hasn&apos;t replied yet.</p>}
       <form action={action} className="flex flex-col gap-3">
         <input type="hidden" name="id" value={request.id} />
         <TextAreaField label="Reply from hello@" id={`reply-${request.id}`} name="reply" rows={3} value={reply} onChange={(event) => setReply(event.target.value)} />

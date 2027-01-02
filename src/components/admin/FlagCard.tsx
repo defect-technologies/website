@@ -117,7 +117,7 @@ const CLAUDE_STATUS: Record<ClaudeState, (flag: Flag) => ReactNode> = {
   unhanded: (flag) => <HandToClaude flag={flag} />,
   outdated: (flag) => <HandToClaude flag={flag} />,
   queued: () => <StatusMark icon={Clock} label="Queued for Claude" detail="Claude picks this up within a few minutes." />,
-  stalled: () => <StatusMark icon={Clock} label="Claude stalled" detail="Claude's session never reported back. It picks this up again within a few minutes." />,
+  stalled: () => <StatusMark icon={Clock} label="Claude stalled" detail="Claude stopped responding. It tries again within a few minutes." />,
   working: (flag) => <StatusMark icon={Robot} tone="ink" label={<>Claude since <When date={new Date(claimStartedAt(flag.note) ?? flag.updatedAt)} /></>} />,
 };
 

@@ -47,7 +47,7 @@ function matches(row: Row, { q, who }: ChangeFilters) {
 
 export default function SiteChangeList({ changes, sites, filters }: { changes: SiteChange[]; sites: Map<string, SiteInfo>; filters: ChangeFilters }) {
   const filtered = Boolean(filters.q || filters.who || filters.days);
-  if (changes.length === 0 && !filtered) return <p className="text-ink-soft text-sm">No site has been edited yet. Every save by an owner or a bot shows up here.</p>;
+  if (changes.length === 0 && !filtered) return <p className="text-ink-soft text-sm">No changes yet</p>;
   const rows: Row[] = groupChanges(changes).map((group) => {
     const info = sites.get(group.site);
     return { ...group, info, author: authorOf(group.actor, new Set(info?.ownerEmails ?? [])) };

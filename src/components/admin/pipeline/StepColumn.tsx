@@ -80,7 +80,7 @@ function OpenRow({ row, shared, pager, panel }: { row: PipelineRow; shared: Shar
         <p className="text-ink-soft">{number ? `Step ${number} of 9: ${STEP_LABEL[row.place.step]}` : "Closed"}</p>
       </div>
       <AdminLink href={businessPath(row.business.id)} className={buttonClasses("ghost", "sm", "-ml-3.5 w-fit")}>
-        Open its own page
+        Open full page
         <ArrowRight size={16} aria-hidden="true" />
       </AdminLink>
       {panel}
@@ -186,6 +186,7 @@ function Group({ group, shared }: { group: StepGroup; shared: Shared }) {
   );
 }
 
+/** Who does the step's work, shown only when something is wrong with it. */
 function WorkerLine({ step, worker }: { step: Step; worker: Worker }) {
   return (
     <AdminLink href={settingsPath("automation", step)} className="bg-paper-shade/60 hover:bg-paper-shade focus-visible:outline-ink flex min-h-12 items-center gap-3 rounded-xl px-4 py-2.5 focus-visible:outline-2">
@@ -202,12 +203,12 @@ function WorkerLine({ step, worker }: { step: Step; worker: Worker }) {
 
 /** The pages that list everything a step ever made, past the businesses that are on it now. */
 const MORE: Partial<Record<Step, { href: string; label: string }[]>> = {
-  found: [{ href: "/admin/sites/prospects", label: "Every business that the search looked at" }],
-  design: [{ href: "/admin/designs", label: "Every design that was chosen" }],
-  build: [{ href: "/admin/builds", label: "Every finished build" }],
-  check: [{ href: "/admin/sites/previews", label: "Every built preview" }],
+  found: [{ href: "/admin/sites/prospects", label: "All searched businesses" }],
+  design: [{ href: "/admin/designs", label: "All designs" }],
+  build: [{ href: "/admin/builds", label: "All builds" }],
+  check: [{ href: "/admin/sites/previews", label: "All previews" }],
   live: [
-    { href: "/admin/sites/changes", label: "Changes that clients made to their sites" },
+    { href: "/admin/sites/changes", label: "Changes to client sites" },
     { href: "/admin/sites/new", label: "Add a live site by hand" },
   ],
 };
@@ -237,8 +238,8 @@ export default function StepColumn({ step, groups, worker, period, more, opened,
           <h2 className="heading-page">{STEP_LABEL[step]}</h2>
           <span className="text-ink-soft tabular-nums">{total === 1 ? "1 business" : `${total} businesses`}</span>
         </header>
-        {worker && <WorkerLine step={step} worker={worker} />}
-        {total === 0 && !moved && <p className="text-ink-faint">No business is on this step.</p>}
+        {worker && worker.tone !== "quiet" && <WorkerLine step={step} worker={worker} />}
+        {total === 0 && !moved && <p className="text-ink-faint">No businesses here</p>}
       </div>
       {moved && opened && (
         <section aria-label="Moved" className="flex flex-col gap-1">

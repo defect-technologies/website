@@ -25,7 +25,7 @@ async function startOver(lead: Business, actor: string, why: string) {
 async function flagForFounder(lead: Business, actor: string, why: string) {
   await updateBusiness(lead.id, { previewGoneAt: new Date() });
   await raiseFlag("runner" satisfies Bot, lead.id, {
-    headline: `${lead.businessName}'s preview link opens nothing`,
+    headline: `${lead.businessName}'s preview link doesn't work`,
     needs: "fix",
     ask: "Rebuild their preview from the business page, then email the owner that it's back. Their link opens the new one once it's built.",
     options: [],

@@ -23,7 +23,7 @@ function First({ row, machineWaits }: { row: TodayRow; machineWaits: boolean }) 
           <span className="font-display text-5xl leading-none font-black">{row.label}</span>
         </span>
         <span className="text-ink-soft text-lg">
-          {row.unit}.{holdsTheMachine && " The machine waits for this."}
+          {row.unit}.{holdsTheMachine && " New designs are paused until you pick some."}
         </span>
       </span>
       <span className={buttonClasses("solid")}>
@@ -67,10 +67,10 @@ export default async function TodayPage() {
         <LiveRefresh renderedAt={readAt} silent />
       </PageTop>
       <div className="flex max-w-2xl flex-col gap-6">
-        {first ? <First row={first} machineWaits={machineWaits} /> : <EmptyState title="Nothing needs you" />}
+        {first ? <First row={first} machineWaits={machineWaits} /> : <EmptyState title="Nothing to do" />}
         <Rest rows={rest} />
         <p className="text-ink-faint text-sm">
-          Today the machine built {built} of {buildCap} sites and sent {sent} of {sendLimit} emails.
+          {built} of {buildCap} sites built and {sent} of {sendLimit} emails sent today
         </p>
       </div>
     </>

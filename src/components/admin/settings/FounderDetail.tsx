@@ -110,7 +110,7 @@ function Lessons({ lessons, retired, founder, own }: { lessons: TasteLesson[]; r
           </ol>
         </Card>
       ) : (
-        <EmptyState title={own ? "You have no lessons yet" : `${founder.name} has no lessons yet`}>Every build follows these, and a lesson outranks the kit&rsquo;s design rules.</EmptyState>
+        <EmptyState title={own ? "You have no lessons yet" : `${founder.name} has no lessons yet`}>The builder follows your lessons on every site, even over its own design rules.</EmptyState>
       )}
       {own && <AddLesson />}
       {own && <Retired lessons={retired} />}
@@ -147,7 +147,7 @@ function Notes({ notes, founder }: { notes: FounderNote[]; founder: FounderTab }
           </ul>
         </Card>
       ) : (
-        <EmptyState title={`No notes from ${founder.name} yet`}>What {founder.name} writes when choosing a design or sending a preview back lands here.</EmptyState>
+        <EmptyState title={`No notes from ${founder.name} yet`}>Notes {founder.name} writes on designs and previews show up here.</EmptyState>
       )}
     </Section>
   );

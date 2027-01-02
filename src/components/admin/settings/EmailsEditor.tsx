@@ -30,8 +30,8 @@ const OPT_OUT = /no thanks|unsubscribe|opt out/i;
 function missingFrom(body: string, address: string): string[] {
   const missing = [];
   const filled = fillTemplate(body, { address });
-  if (address.trim() && !filled.includes(address.trim())) missing.push("The mailing address is not in this email. Put {address} in it.");
-  if (!OPT_OUT.test(body)) missing.push('This email does not say how to stop the emails. Add a line such as: Reply "no thanks" and we won\'t email again.');
+  if (address.trim() && !filled.includes(address.trim())) missing.push("This email is missing our mailing address. Add {address}.");
+  if (!OPT_OUT.test(body)) missing.push('This email doesn\'t say how to opt out. Add a line like: Reply "no thanks" and we won\'t email again.');
   return missing;
 }
 
@@ -42,7 +42,7 @@ function SendCheck({ templates, body, address }: { templates: Partial<EmailTempl
     return (
       <p className="text-good flex items-center gap-1.5 text-sm font-medium">
         <CheckCircle size={16} weight="fill" aria-hidden="true" />
-        Nothing is missing.
+        Ready to use
       </p>
     );
   }
@@ -135,7 +135,7 @@ function Unsaved({ onDiscard }: { onDiscard: () => void }) {
     <>
       <span className="text-warn text-sm font-medium">Not saved yet</span>
       <Button variant="ghost" onClick={onDiscard} icon={<ArrowCounterClockwise size={18} aria-hidden="true" />}>
-        Use the saved text
+        Discard changes
       </Button>
     </>
   );
@@ -155,9 +155,9 @@ export default function EmailsEditor({ settings, sample, sampleName }: Props) {
   const values = { ...sample, sender: senderName, address: address || "{address}" };
 
   const EMAIL = {
-    first: { when: "It goes out after a site is approved.", subject, setSubject: set("subject"), body: firstEmail, setBody: set("firstEmail"), templates: { subject, firstEmail } },
-    follow: { when: `It goes out ${settings.followUpAfterDays} days after the first email, if they did not reply. Its subject is the first subject with "Re:".`, subject: `Re: ${subject}`, setSubject: null, body: followUp, setBody: set("followUp"), templates: { followUp } },
-    asked: { when: "It goes out from hello@defect.tech to a business that asked us, after its site is approved.", subject: requestSubject, setSubject: set("requestSubject"), body: requestEmail, setBody: set("requestEmail"), templates: { requestSubject, requestEmail } },
+    first: { when: "We send this once a site is approved.", subject, setSubject: set("subject"), body: firstEmail, setBody: set("firstEmail"), templates: { subject, firstEmail } },
+    follow: { when: `We send this ${settings.followUpAfterDays} days after the first email if they haven't replied. It uses the same subject with "Re:" in front.`, subject: `Re: ${subject}`, setSubject: null, body: followUp, setBody: set("followUp"), templates: { followUp } },
+    asked: { when: "We send this from hello@defect.tech to businesses that asked us for a site, once it's approved.", subject: requestSubject, setSubject: set("requestSubject"), body: requestEmail, setBody: set("requestEmail"), templates: { requestSubject, requestEmail } },
   }[which];
 
   return (

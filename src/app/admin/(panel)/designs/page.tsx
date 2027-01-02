@@ -23,7 +23,7 @@ function Waiting({ board, designer }: { board: BoardWithLead; designer: string |
         <span className="flex items-baseline justify-between gap-3">
           <span className="flex min-w-0 flex-col">
             <span className="text-xl font-semibold">{board.businessName}</span>
-            {designer && <span className="text-ink-soft text-sm">{designer}&rsquo;s to choose</span>}
+            {designer && <span className="text-ink-soft text-sm">{designer} is picking</span>}
           </span>
           <span className="text-ink-faint shrink-0 text-sm">
             <When date={board.createdAt} />
@@ -66,7 +66,7 @@ function Agreement({ decided }: { decided: BoardDecision[] }) {
   if (!of) return null;
   return (
     <p className="text-ink-soft max-w-prose text-pretty">
-      The builder&rsquo;s own guess was the design you chose in <span className="text-ink font-semibold tabular-nums">{matched} of the last {of}</span>. When that number stays high, the choice can become automatic.
+      The builder guessed your pick in <span className="text-ink font-semibold tabular-nums">{matched} of the last {of}</span>. If that stays high, we could let it pick for you.
     </p>
   );
 }
@@ -79,7 +79,7 @@ export default async function DesignsPage() {
   return (
     <>
       <StepPageTop title="Designs" step="design" />
-      <Section title="Waiting for a choice" count={waiting.length}>
+      <Section title="Ready to pick" count={waiting.length}>
         {waiting.length ? (
           <ul className="grid gap-5 xl:grid-cols-2">
             {waiting.map((board) => (
@@ -87,7 +87,7 @@ export default async function DesignsPage() {
             ))}
           </ul>
         ) : (
-          <EmptyState title="No design waits for a choice">Before a site is built, its three designs land here. The build goes on when you or Boris choose one.</EmptyState>
+          <EmptyState title="No designs to pick">Every new site starts with three designs, and you pick one here.</EmptyState>
         )}
       </Section>
       {decided.length > 0 && (

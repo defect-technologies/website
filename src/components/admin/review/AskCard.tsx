@@ -51,7 +51,7 @@ function Finished({ repairs }: { repairs: boolean }) {
   return (
     <p className="flex items-center gap-2 text-base font-medium">
       <KnifeStroke className="text-good h-3.5 w-10 shrink-0" />
-      {repairs ? "That was every repair" : "That was every question"}
+      {repairs ? "That's every fix" : "That's every question"}
     </p>
   );
 }

@@ -23,7 +23,7 @@ type HeaderProps = Pick<Props, "close" | "pager"> & { title: string; website: st
 function ScreenHeader({ title, website, claimedBy, close, pager }: HeaderProps) {
   return (
     <PageHeader title={title}>
-      {claimedBy && <span className="text-ink-soft text-sm">{claimedBy}&rsquo;s to choose</span>}
+      {claimedBy && <span className="text-ink-soft text-sm">{claimedBy} is picking</span>}
       {pager && pager.of > 1 && <Pager pager={pager} noun="business" />}
       <ButtonLink href={close.href} variant="ghost">
         <ArrowLeft size={18} aria-hidden="true" />

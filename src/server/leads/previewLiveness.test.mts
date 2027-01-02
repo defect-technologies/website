@@ -94,7 +94,7 @@ test("an emailed lead's gone preview raises a founder flag, and its follow-up ca
   assert.equal(after.previewUrl, lead.previewUrl);
   assert.ok(after.previewGoneAt);
   const [flag] = await database.select().from(flags);
-  assert.equal(flag.headline, `${lead.businessName}'s preview link opens nothing`);
+  assert.equal(flag.headline, `${lead.businessName}'s preview link doesn't work`);
   assert.equal(flag.topic, "build");
   const followUp = (await outreachQueue()).followUps.find((item) => item.business.id === lead.id);
   assert.match(followUp?.blockers[0] ?? "", /This preview is gone from Vercel/);

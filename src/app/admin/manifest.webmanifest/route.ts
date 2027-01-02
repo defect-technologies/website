@@ -10,7 +10,7 @@ export function GET() {
     {
       name: "Defect admin",
       short_name: "Defect",
-      description: "What waits for a founder: designs to choose and sites to look at.",
+      description: "Pick designs, check sites and answer owners.",
       start_url: TURN_PATH,
       scope: "/admin",
       display: "standalone",

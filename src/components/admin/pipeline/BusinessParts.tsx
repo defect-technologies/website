@@ -56,12 +56,12 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
 /** A business that asked us has no audit; what it told us stands in for one. */
 function originRows(business: Business): [string, ReactNode][] {
   if (business.source === "request") {
-    const rows: [string, ReactNode][] = [["Source", "They asked us for a website"]];
+    const rows: [string, ReactNode][] = [["Source", "Asked us for a website"]];
     if (business.brief) rows.push(["What they told us", <span key="brief" className="whitespace-pre-wrap">{business.brief}</span>]);
     return rows;
   }
   return [
-    ["Source", "Nightly search"],
+    ["Source", "Found by the nightly search"],
     ["Their site", [business.platform, business.outdatedSignals || `outdated score ${business.outdatedScore}`].filter(Boolean).join(": ")],
     ["Niche and area", [business.niche, business.area].filter(Boolean).join(", ") || "Unknown"],
   ];
@@ -125,7 +125,7 @@ export async function Details({ business, detail, picture = true }: Opened & { p
           Owner, editors and sign-in links
         </AdminLink>
       )}
-      <Fold title="Change the details">
+      <Fold title="Edit details">
         <LeadForm business={business} />
       </Fold>
       <BrandFiles leadId={business.id} files={detail.brand} canUpload={Boolean(env.brandFilesToken())} />
@@ -184,7 +184,7 @@ export function Warnings({ business, detail }: Opened) {
   return (
     <>
       {isUnconfirmedSend(business) && <UnconfirmedSend businessId={business.id} />}
-      {readsLikeOptOut(business, detail.thread) && <Notice tone="warn">Their last email reads like a no. You can mark them opted out in Details.</Notice>}
+      {readsLikeOptOut(business, detail.thread) && <Notice tone="warn">Their last email sounds like a no. You can mark them opted out in Details.</Notice>}
     </>
   );
 }
@@ -193,9 +193,9 @@ function UnconfirmedSend({ businessId }: { businessId: string }) {
   return (
     <Notice tone="warn">
       <form action={releaseUnsentAction.bind(null, businessId)} className="flex flex-wrap items-center gap-3">
-        <p>Gmail did not confirm the first email. Check Sent in Gmail.</p>
+        <p>We can&apos;t tell if the first email was sent. Check Sent in Gmail.</p>
         <SubmitButton variant="soft" size="sm">
-          It was not sent
+          It wasn&apos;t sent
         </SubmitButton>
       </form>
     </Notice>
@@ -233,12 +233,12 @@ export function Switches({ business }: { business: Business }) {
 }
 
 export async function Losses({ business }: { business: Business }) {
-  return <OldSiteLosses sentences={await oldSiteLossesFor(business)} heading={<SectionHeading>Not on their new website</SectionHeading>} note="Their welcome page lists these before they pay." />;
+  return <OldSiteLosses sentences={await oldSiteLossesFor(business)} heading={<SectionHeading>Not on their new website</SectionHeading>} note="We list these on their welcome page before they pay." />;
 }
 
 export function SpotChecks({ detail }: { detail: SiteDetail }) {
   return detail.spotChecks.map((check) => (
-    <Fold key={check.check.id} title="Rate this site: it was picked for a spot check">
+    <Fold key={check.check.id} title="Rate this site">
       <SpotCheckCard row={check} />
     </Fold>
   ));

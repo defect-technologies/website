@@ -18,47 +18,45 @@ import { outreachSettingsOnce } from "./requestCache";
 
 export type Tone = "quiet" | "warn" | "bad";
 
-/** Who does a step's work, and how that worker is now. `problem` names what is wrong in two or three words, for the list of steps. */
+/** Who does a step's work, and how that worker is now. Pages show `state` only when `tone` says something is wrong. `problem` names what is wrong in two or three words, for the list of steps. */
 export type Worker = { name: string; state: string; tone: Tone; problem?: string };
 
 /** A step's problem in a few words. A step that works shows none. */
 export type StepNote = { text: string; tone: Exclude<Tone, "quiet"> };
 
-const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-
 function ago(date: Date, now: Date): string {
   const minutes = Math.round((now.getTime() - date.getTime()) / 60_000);
-  if (minutes < 60) return relative.format(-Math.max(minutes, 0), "minute");
-  if (minutes < 48 * 60) return relative.format(-Math.round(minutes / 60), "hour");
-  return relative.format(-Math.round(minutes / 1440), "day");
+  if (minutes < 60) return `${Math.max(minutes, 1)} min ago`;
+  if (minutes < 48 * 60) return `${Math.round(minutes / 60)} hr ago`;
+  return `${Math.round(minutes / 1440)} days ago`;
 }
 
 export function botWorker(bot: Bot, checkIns: Map<Bot, Date | null>, now: Date): Worker {
   const name = `${BOT_LABEL[bot]} bot`;
-  if (!checkIns.has(bot)) return { name, state: "It has no key, so it does no work.", tone: "warn", problem: "No bot" };
+  if (!checkIns.has(bot)) return { name, state: "No key, so it isn't running.", tone: "warn", problem: "Bot isn't running" };
   const last = checkIns.get(bot);
-  if (!last) return { name, state: "It has a key but has never checked in.", tone: "warn", problem: "No check-in" };
-  if (isLate(bot, last, now)) return { name, state: `Late: its last check-in was ${ago(last, now)}.`, tone: "warn", problem: "Bot is late" };
-  return { name, state: `Its last check-in was ${ago(last, now)}.`, tone: "quiet" };
+  if (!last) return { name, state: "Never checked in.", tone: "warn", problem: "Bot never checked in" };
+  if (isLate(bot, last, now)) return { name, state: `Last check-in ${ago(last, now)}.`, tone: "warn", problem: "Bot stopped checking in" };
+  return { name, state: `Last check-in ${ago(last, now)}.`, tone: "quiet" };
 }
 
 type RunnerFacts = { day: Awaited<ReturnType<typeof runnerDay>>; waiting: number; building: boolean; late: Date | null };
 
-const stoppedWorker = ({ reason }: { reason: string }): Worker => ({ name: "Runner", state: `Stopped. ${reason}`, tone: "bad", problem: "Stopped" });
+const stoppedWorker = ({ reason }: { reason: string }): Worker => ({ name: "Runner", state: `Stopped. ${reason}`, tone: "bad", problem: "Builds stopped" });
 
 function designWorker({ day, waiting }: RunnerFacts): Worker {
   if (day.stopped) return stoppedWorker(day.stopped);
   const limit = day.settings.mostDesignsWaiting;
   if (!day.settings.designBoards) return { name: "Runner", state: "Designs are turned off, so a new business goes straight to its build.", tone: "quiet" };
-  if (waiting >= limit) return { name: "Runner", state: `${waiting} businesses are waiting for you to pick a design. New ones start once that drops below ${limit}.`, tone: "warn", problem: "Paused until you pick designs" };
+  if (waiting >= limit) return { name: "Runner", state: `${waiting} businesses are waiting for you to pick a design. New ones start once that drops below ${limit}.`, tone: "warn", problem: "Pick designs to continue" };
   return { name: "Runner", state: `${waiting} of ${limit} businesses are waiting for you to pick a design. New ones pause at ${limit}.`, tone: "quiet" };
 }
 
 function buildWorker({ day, building, late }: RunnerFacts, now: Date): Worker {
   const today = `${day.built} of ${day.settings.dailyCap} built today.`;
-  if (late) return { name: "Runner", state: `It last checked in ${ago(late, now)}, so it may be offline.`, tone: "bad", problem: "Runner is late" };
+  if (late) return { name: "Runner", state: `Last check-in ${ago(late, now)}.`, tone: "bad", problem: "Runner may be offline" };
   if (day.stopped) return stoppedWorker(day.stopped);
-  if (day.pausedUntil) return { name: "Runner", state: `Paused until ${day.pausedUntil.toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" })}: Claude's usage limit. ${today}`, tone: "warn", problem: "Paused" };
+  if (day.pausedUntil) return { name: "Runner", state: `Paused until ${day.pausedUntil.toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" })} by Claude's usage limit. ${today}`, tone: "warn", problem: "Paused" };
   return { name: "Runner", state: `${building ? "Building a site now." : "No site is being built."} ${today}`, tone: "quiet" };
 }
 
@@ -68,11 +66,11 @@ async function readWorkers(): Promise<Record<LadderStep, Worker>> {
   const runnerSeen = checkIns.get("runner");
   const runner: RunnerFacts = { day, waiting, building: rows.some((row) => row.working && row.place.cause === "building"), late: runnerSeen && isLate("runner", runnerSeen, now) ? runnerSeen : null };
   return {
-    found: { name: "Nightly search", state: research.enabled ? `On. ${research.searchesPerNight} searches each night.` : "Off. No new business comes in.", tone: research.enabled ? "quiet" : "warn", problem: "Search is off" },
+    found: { name: "Nightly search", state: research.enabled ? `On. ${research.searchesPerNight} searches each night.` : "Off, so no new businesses are coming in.", tone: research.enabled ? "quiet" : "warn", problem: "Search is off" },
     design: designWorker(runner),
     build: buildWorker(runner, now),
-    check: { name: "You and the designers", state: "A site goes out only after one of you approves it.", tone: "quiet" },
-    send: { name: "Auto-send", state: outreach.autoSend ? `On. ${sent} of ${outreach.dailyLimit} sent today.` : "Off. Each email waits for you.", tone: outreach.autoSend ? "quiet" : "warn", problem: "Auto-send is off" },
+    check: { name: "You and the designers", state: "Nothing is sent until one of you approves the site.", tone: "quiet" },
+    send: { name: "Auto-send", state: outreach.autoSend ? `On. ${sent} of ${outreach.dailyLimit} sent today.` : "Off, so you send each email yourself.", tone: outreach.autoSend ? "quiet" : "warn", problem: "Auto-send is off" },
     emailed: { name: "Follow-up", state: `One follow-up goes out after ${outreach.followUpAfterDays} days.`, tone: "quiet" },
     talking: botWorker("outreach", checkIns, now),
     setting_up: botWorker("onboarding", checkIns, now),
@@ -117,12 +115,12 @@ export async function standingNow(row: PipelineRow): Promise<Standing> {
 export function stepNote(step: LadderStep, groups: StepGroup[], all: Record<LadderStep, Worker>): StepNote | null {
   const stuck = countWhere(groups, (group) => Boolean(causeSpec(group.cause).stuck));
   if (stuck > 0) return { text: `${stuck} stuck`, tone: "bad" };
-  if (countWhere(groups, (group) => causeSpec(group.cause).holder === "you") > 0) return { text: "Waits for you", tone: "bad" };
+  if (countWhere(groups, (group) => causeSpec(group.cause).holder === "you") > 0) return { text: "Waiting for you", tone: "bad" };
   const worker = holdingWorker(step, all);
   const waiting = countWhere(groups, (group) => WAITS_ON_WORKER[step].includes(group.cause));
   if (worker.tone !== "quiet" && worker.problem && waiting > 0) return { text: worker.problem, tone: "warn" };
   const unreachable = countWhere(groups, (group) => group.cause === "found_no_email");
-  return unreachable > 0 ? { text: `${unreachable} without an email`, tone: "warn" } : null;
+  return unreachable > 0 ? { text: `${unreachable} with no email address`, tone: "warn" } : null;
 }
 
 const DAYS = 30;

@@ -108,7 +108,7 @@ async function replyRow(): Promise<TodayRow | null> {
 }
 
 const LANE_WORDS: Record<ItemLane, { label: string; one: string; many: string }> = {
-  questions: { label: "Answer the bots", one: "question", many: "questions" },
+  questions: { label: "Help the bots", one: "question", many: "questions" },
   builds: { label: "Fix builds", one: "build", many: "builds" },
   emails: { label: "Send emails", one: "email", many: "emails" },
   ratings: { label: "Rate sites", one: "site", many: "sites" },

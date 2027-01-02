@@ -28,7 +28,7 @@ function StepRow({ step, count, phrase, phraseClass, selected, period, clicked, 
         <span className={`flex items-center gap-2.5 text-lg ${selected ? "font-semibold" : "font-medium"} ${faint ? "text-ink-soft" : ""}`}>
           <span className="truncate">{STEP_LABEL[step]}</span>
           {working && <WorkingDot />}
-          {working && <span className="sr-only">, in work now</span>}
+          {working && <span className="sr-only">, in progress</span>}
         </span>
         {phrase && <span className={`truncate text-sm ${phraseClass}`}>{phrase}</span>}
       </span>

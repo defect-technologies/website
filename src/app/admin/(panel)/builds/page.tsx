@@ -105,7 +105,7 @@ function OnHold({ jobs }: { jobs: JobRow[] }) {
             <li key={job.id} className="relative flex items-center gap-3 px-5 py-3">
               <span className="min-w-0 flex-1">
                 <SiteLink job={job} />
-                <span className="text-ink-soft ml-3 text-sm">They cancelled their plan. The launch starts if they sign up again.</span>
+                <span className="text-ink-soft ml-3 text-sm">They cancelled their plan. We&apos;ll launch if they sign up again.</span>
               </span>
               {canRemove(job) && <RemoveLaunch job={job} />}
             </li>
@@ -142,7 +142,7 @@ function SettleButton({ job, intent, icon, children }: { job: JobRow; intent: "r
 function Abandoned({ jobs }: { jobs: JobRow[] }) {
   if (jobs.length === 0) return null;
   return (
-    <Section title="Abandoned" count={jobs.length} action={<StatusMark icon={WarningCircle} tone="warn" label="Not running" detail="The runner builds one site at a time and moved on without finishing these." />}>
+    <Section title="Stopped partway" count={jobs.length} action={<StatusMark icon={WarningCircle} tone="warn" label="Not running" detail="These never finished. Put them back in the queue to try again." />}>
       <Card>
         <ul className="divide-ink/8 divide-y">
           {jobs.map((job) => (
@@ -155,7 +155,7 @@ function Abandoned({ jobs }: { jobs: JobRow[] }) {
                 Put back in queue
               </SettleButton>
               <SettleButton job={job} intent="fail" icon={<XCircle size={16} aria-hidden="true" />}>
-                Mark failed
+                Mark as failed
               </SettleButton>
             </li>
           ))}

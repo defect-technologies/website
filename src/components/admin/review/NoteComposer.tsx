@@ -48,7 +48,7 @@ function TalkButton({ dictation }: { dictation: Dictation }) {
 
 function BridgeHint({ bridge }: { bridge: BridgeState }) {
   if (bridge !== "unavailable") return null;
-  return <p className="text-ink-faint text-sm text-pretty">This preview was built before pointing worked. Point at it updates it, and it comes back here when it&rsquo;s built.</p>;
+  return <p className="text-ink-faint text-sm text-pretty">This preview is too old for pointing. Press Point at it to rebuild it, and it&rsquo;ll be back here when it&rsquo;s ready.</p>;
 }
 
 /**

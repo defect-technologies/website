@@ -29,7 +29,7 @@ export default function BrandFiles({ leadId, files, canUpload }: { leadId: strin
     <section className="flex flex-col gap-3">
       <div className="flex items-center gap-1">
         <SectionHeading count={files.length || undefined}>Brand files</SectionHeading>
-        <InfoTip>The owner&apos;s logo, signs or artwork. The next build designs around them. PNG, JPG, WebP or SVG, up to 20 MB each.</InfoTip>
+        <InfoTip>The owner&apos;s logo, signs or artwork. We design the next build around them. PNG, JPG, WebP or SVG, up to 20 MB each.</InfoTip>
       </div>
       {!canUpload && <StatusMark icon={WarningCircle} tone="warn" label="Uploads off" detail="Connect the defect-brand-files Blob store to this project with the BRAND_FILES prefix." />}
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3">

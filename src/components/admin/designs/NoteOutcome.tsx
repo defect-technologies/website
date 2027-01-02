@@ -12,14 +12,14 @@ const optionName = (options: BoardOption[], letter: string) => {
 };
 
 /** Who acts on a build item: the builder of the chosen design, or the writer of the next three. */
-const BUILDS: Record<BoardVerdict, string> = { chose: "The site is built to do this", revise: "The revisions do this", redraw: "The new designs do this" };
+const BUILDS: Record<BoardVerdict, string> = { chose: "What we'll do on the site", revise: "What we'll do in the revisions", redraw: "What we'll do in the new designs" };
 
 function outcomeOf(item: ReadingItem, context: Context): { icon: ReactNode; text: string } {
   if (item.kind === "ban" && item.font) {
     const where = item.font.role ? ` as a ${item.font.role} font` : "";
-    return { icon: <Prohibit size={18} aria-hidden="true" />, text: `${item.font.family} is banned${where}. No design uses it again.` };
+    return { icon: <Prohibit size={18} aria-hidden="true" />, text: `${item.font.family} is banned${where}, so we won't use it again.` };
   }
-  if (item.kind === "remark") return { icon: <Notebook size={18} aria-hidden="true" />, text: "Nothing is built from it. The next designs learn from it." };
+  if (item.kind === "remark") return { icon: <Notebook size={18} aria-hidden="true" />, text: "We'll use this for future designs." };
   if (item.takes) {
     const into = optionName(context.options, context.letter);
     return { icon: <ArrowSquareIn size={18} aria-hidden="true" />, text: `${into} takes the ${partWords(item.takes.part)} of ${optionName(context.options, item.takes.letter)}.${item.asks ? ` ${item.asks}` : ""}` };

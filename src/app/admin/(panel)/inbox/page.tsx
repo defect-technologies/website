@@ -47,11 +47,11 @@ const inboxPath = (all: boolean, item?: Pick<InboxItem, "kind" | "id">, shown = 
 
 function Views({ all, waiting }: { all: boolean; waiting: number }) {
   const options = [
-    { on: !all, href: "/admin/inbox", label: "Waits for you", count: waiting },
+    { on: !all, href: "/admin/inbox", label: "Waiting for you", count: waiting },
     { on: all, href: "/admin/inbox?view=all", label: "All", count: 0 },
   ];
   return (
-    <div role="group" aria-label="Which conversations show" className={`${SEGMENT_TRACK} w-fit`}>
+    <div role="group" aria-label="Conversations to show" className={`${SEGMENT_TRACK} w-fit`}>
       {options.map((option) => (
         <AdminLink
           key={option.label}
@@ -134,7 +134,7 @@ function Heading({ title, children }: { title: string; children?: ReactNode }) {
 /** A conversation with a business: who they are on the ladder, then their emails and everything else about them. */
 async function Conversation({ id }: { id: string }) {
   const row = await pipelineRow(id);
-  if (!row) return <p className="text-ink-faint">This business is gone.</p>;
+  if (!row) return <p className="text-ink-faint">This business was deleted.</p>;
   const number = stepNumber(row.place.step);
   return (
     <>
@@ -172,7 +172,7 @@ async function Request({ request }: { request: InboundRequest }) {
       <ul>
         <EmailRow request={request} actions={sorted ? undefined : <ResortButtons request={request} kinds={["request", "ignore"]} />} />
       </ul>
-      <p className="text-ink-soft text-sm">{sorted ? "The Client care bot answers this email." : "The Client care bot has not sorted this email yet. You can sort it now."}</p>
+      <p className="text-ink-soft text-sm">{sorted ? "The Client care bot will answer this." : "The Client care bot hasn't sorted this yet. You can do it now."}</p>
     </Card>
   );
 }
@@ -199,7 +199,7 @@ function Held({ items, all, selectedId }: { items: InboxItem[]; all: boolean; se
 function Past({ requests }: { requests: InboundRequest[] }) {
   if (requests.length === 0) return null;
   return (
-    <Fold title={`Dealt with, ${requests.length}`}>
+    <Fold title={`Done, ${requests.length}`}>
       <ul className="flex flex-col gap-3">
         {requests.map((request) => (
           <PastRow key={request.id} request={request} />
@@ -237,7 +237,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-[20rem_minmax(0,1fr)]">
         <div className={`flex flex-col gap-4 ${listHidden}`}>
           <Views all={all} waiting={waiting.length} />
-          {items.length === 0 ? <EmptyState title={all ? "No conversations yet" : "Nobody waits for you"} /> : <Conversations items={items} all={all} selected={selected} shown={shown} />}
+          {items.length === 0 ? <EmptyState title={all ? "No conversations yet" : "Nobody's waiting for you"} /> : <Conversations items={items} all={all} selected={selected} shown={shown} />}
           <Held items={held} all={all} selectedId={selectedId} />
           {all && <Past requests={past} />}
         </div>
@@ -248,7 +248,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
               <Selected item={selected} />
             </>
           ) : (
-            <p className="text-ink-faint grid min-h-64 place-items-center text-center">Select a conversation. It opens here.</p>
+            <p className="text-ink-faint grid min-h-64 place-items-center text-center">Select a conversation</p>
           )}
         </div>
       </div>

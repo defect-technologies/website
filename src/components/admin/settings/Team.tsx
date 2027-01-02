@@ -32,7 +32,7 @@ function Title({ name, facts }: { name: string; facts: string }) {
 function designerFacts({ designer, businesses, ledger }: Work): string {
   const waiting = businesses.filter((business) => THEIR_TURN.includes(business.status)).length;
   const facts = [plural(businesses.length, "design", "designs"), plural(ledger.earned.length, "sign-up", "sign-ups"), `${formatCents(Math.max(ledger.owedCents, 0))} owed`];
-  if (waiting > 0) facts.push(`${waiting} wait on them`);
+  if (waiting > 0) facts.push(`${waiting} waiting for them`);
   return `${designer.deactivatedAt ? "Deactivated. " : ""}${facts.join(", ")}`;
 }
 
@@ -60,7 +60,7 @@ export default async function Team({ signedIn }: { signedIn: string }) {
         <h2 id="add-designer" className="heading-section">
           Add a designer
         </h2>
-        <p className="text-ink-soft max-w-prose text-sm text-pretty">A designer signs in with Google, takes waiting designs, chooses one and reviews the build. They earn one month of the fee for each design that a business signs up for.</p>
+        <p className="text-ink-soft max-w-prose text-sm text-pretty">A designer signs in with Google, takes a business, picks its design and reviews the build. They earn one month of the fee when a business signs up for their design.</p>
         <AddDesignerForm />
       </section>
     </div>

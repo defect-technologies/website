@@ -91,7 +91,7 @@ function StudioBar({ item, ...queue }: Props) {
           <span className="sr-only">{paths.closeLabel}</span>
         </Link>
         <h1 className="font-display min-w-0 truncate text-3xl leading-none font-black">{item.businessName}</h1>
-        {item.held && <span className="text-warn text-sm font-medium">Held from outreach until approved</span>}
+        {item.held && <span className="text-warn text-sm font-medium">Not sent until you approve</span>}
         {item.website && (
           <a href={item.website} target="_blank" rel="noreferrer" className="text-ink-soft hover:text-ink inline-flex items-center gap-1 text-sm underline decoration-ink/25 underline-offset-4">
             Their current site
@@ -190,7 +190,7 @@ function pointHandler({ bridgeState, setPointing, setResult }: PointOptions) {
   return () => {
     if (bridgeState === "connected") return setPointing((on) => !on);
     if (bridgeState === "connecting") return setResult({ ok: false, message: "Still connecting to the preview. Try again in a moment.", passing: true });
-    setResult({ ok: false, message: "This preview can't point at its parts. Write your note about the page as a whole.", passing: true });
+    setResult({ ok: false, message: "You can't point at things in this preview. Write your note about the whole page.", passing: true });
   };
 }
 
@@ -283,7 +283,7 @@ function Studio({ item, ...queue }: Props) {
     const all = target.text.trim() ? [...notes, noteFromDraft(target, device, bridge.path)] : notes;
     const input = { businessId: item.id, previewUrl: item.previewUrl, notes: all };
     startTransition(async () => {
-      const outcome = await attempt(() => (all.length ? actions.send(input) : actions.approve(input)), { ok: false, message: "That didn't reach us. Your notes are still here, so try again." });
+      const outcome = await attempt(() => (all.length ? actions.send(input) : actions.approve(input)), { ok: false, message: "That didn't send. Your notes are still here, so try again." });
       setResult(outcome);
       if (!outcome.ok) return;
       dictation.stop();

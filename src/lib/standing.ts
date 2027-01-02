@@ -31,11 +31,8 @@ export function standingOf(row: PipelineRow, botIsOff = false): Standing {
   return { cause, holder: holderOf(cause, botIsOff), asked, moot, botIsOff: botIsOff && causeSpec(cause).holder === "machine" };
 }
 
-/** A cause's label said of one business. The labels name groups, so theirs read "Wait for" and "Go out". */
-const ofOne = (label: string) => label.replace(/^Wait\b/, "Waits").replace(/^Go\b/, "Goes");
-
 /** The standing in a few words, for a list. */
 export function standingWords({ cause, asked, botIsOff }: Standing): string {
-  if (botIsOff) return "Waits for you while the bot is off";
-  return asked[0]?.flag.headline || ofOne(causeSpec(cause).label);
+  if (botIsOff) return "Bot is off, waiting for you";
+  return asked[0]?.flag.headline || causeSpec(cause).label;
 }

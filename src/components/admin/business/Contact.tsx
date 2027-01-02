@@ -6,7 +6,7 @@ import { SectionHeading, When } from "../ui";
 
 /** Our side of the last contact, in a line under theirs. */
 function OurSide({ last, answered }: { last: Message; answered: boolean }) {
-  if (!answered) return <p className="font-medium">Nobody has answered yet.</p>;
+  if (!answered) return <p className="font-medium">We haven&apos;t replied yet.</p>;
   return (
     <p className="text-ink-soft">
       We answered <When date={last.at} />.
@@ -18,7 +18,7 @@ function OurSide({ last, answered }: { last: Message; answered: boolean }) {
 export function LastContact({ business, thread }: { business: Business; thread: Message[] }) {
   const theirs = theirLatest(thread);
   const last = thread.findLast((message) => message.kind !== "automatic");
-  if (!last) return <SectionHeading>Nobody has written yet</SectionHeading>;
+  if (!last) return <SectionHeading>No emails yet</SectionHeading>;
   return (
     <section className="flex flex-col gap-3">
       <SectionHeading>
@@ -27,7 +27,7 @@ export function LastContact({ business, thread }: { business: Business; thread: 
         </span>
       </SectionHeading>
       {theirs && <blockquote className="line-clamp-5 max-w-[48ch] text-xl leading-snug text-pretty wrap-break-word whitespace-pre-wrap">{newTextOf(theirs.body) || theirs.subject}</blockquote>}
-      {theirs ? <OurSide last={last} answered={last !== theirs} /> : <p className="text-ink-soft">They have not written back.</p>}
+      {theirs ? <OurSide last={last} answered={last !== theirs} /> : <p className="text-ink-soft">They haven&apos;t replied.</p>}
     </section>
   );
 }
@@ -47,7 +47,7 @@ function waysToReach(business: Business, phone: string): [string, ReactNode][] {
   const ownEmail = business.ownerEmail === business.email ? "" : business.ownerEmail;
   const rows: [string, ReactNode][] = [
     ["Owner", [business.ownerFirstName, ownEmail].filter(Boolean).map((line) => <span key={line} className="block">{line}</span>)],
-    ["Email", business.email || "We have no address"],
+    ["Email", business.email || "None"],
     ["Phone", phone && <a href={`tel:${phone.replace(/[^+\d]/g, "")}`} className={`${LINK} max-lg:block max-lg:py-2.5`}>{phone}</a>],
     ["Live site", business.siteUrl && <Away href={business.siteUrl}>{bare(business.siteUrl)}</Away>],
     [business.siteUrl ? "Old site" : "Website", business.website !== business.siteUrl && business.website && <Away href={business.website}>{bare(business.website)}</Away>],

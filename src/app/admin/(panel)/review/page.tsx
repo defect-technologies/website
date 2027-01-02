@@ -28,8 +28,8 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const queue = await reviewQueue(60, toCheck);
   if (!queue.length) {
     return (
-      <EmptyState title="Every preview has been reviewed" action={<ButtonLink href="/admin/pipeline/build" variant="soft" icon={<CheckCircle size={18} aria-hidden="true" />}>See what&rsquo;s building</ButtonLink>}>
-        New previews land here as the runner finishes them.
+      <EmptyState title="No sites to check" action={<ButtonLink href="/admin/pipeline/build" variant="soft" icon={<CheckCircle size={18} aria-hidden="true" />}>See what&rsquo;s building</ButtonLink>}>
+        New ones show up here once they&rsquo;re built.
       </EmptyState>
     );
   }

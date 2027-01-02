@@ -23,7 +23,7 @@ import Ratings from "./Ratings";
 import { SettingNumber, SettingSwitch, SettingText } from "./SettingControls";
 import { Card } from "../ui";
 
-const STATE_TONE = { quiet: "text-ink-soft", warn: "text-warn", bad: "text-bad" };
+const STATE_TONE = { warn: "text-warn", bad: "text-bad" };
 
 /**
  * One step's worker with everything that controls it. The block a step's worker line links to is marked when the page
@@ -37,7 +37,7 @@ function Block({ step, worker, children }: { step: LadderStep; worker: Worker; c
           {STEP_LABEL[step]}
           <span className="text-ink-faint text-base font-normal">{worker.name}</span>
         </h2>
-        <p className={`text-sm ${STATE_TONE[worker.tone]}`}>{worker.state}</p>
+        {worker.tone !== "quiet" && <p className={`text-sm ${STATE_TONE[worker.tone]}`}>{worker.state}</p>}
       </header>
       {children && <div className="divide-ink/8 divide-y">{children}</div>}
     </Card>
@@ -69,11 +69,11 @@ export default async function Automation() {
   return (
     <div className="flex flex-col gap-4">
       <Block step="found" worker={all.found}>
-        <SettingSwitch name="search.enabled" label="Search each night" checked={research.enabled} />
-        <SettingNumber name="search.searchesPerNight" label="Searches each night" value={research.searchesPerNight} min={1} max={MOST_SEARCHES_PER_NIGHT} />
-        <SettingText name="search.niches" label={`Niches, ${research.niches.length} in the list, one on each line`} value={research.niches.join("\n")} rows={4} placeholder={"auto repair\ntattoo studio"} />
-        <SettingText name="search.areas" label={`Areas, ${research.areas.length} in the list, one on each line`} value={research.areas.join("\n")} rows={3} placeholder={"Pasadena, CA\nGlendale, CA"} />
-        {allResting && <p className="text-warn flex min-h-12 items-center text-sm text-pretty">Every niche and area was searched in the last {SEARCH_AGAIN_AFTER_DAYS} days. Add one to search tonight.</p>}
+        <SettingSwitch name="search.enabled" label="Search every night" checked={research.enabled} />
+        <SettingNumber name="search.searchesPerNight" label="Searches per night" value={research.searchesPerNight} min={1} max={MOST_SEARCHES_PER_NIGHT} />
+        <SettingText name="search.niches" label={`Niches, one per line (${research.niches.length})`} value={research.niches.join("\n")} rows={4} placeholder={"auto repair\ntattoo studio"} />
+        <SettingText name="search.areas" label={`Areas, one per line (${research.areas.length})`} value={research.areas.join("\n")} rows={3} placeholder={"Pasadena, CA\nGlendale, CA"} />
+        {allResting && <p className="text-warn flex min-h-12 items-center text-sm text-pretty">You&apos;ve searched every niche and area in the last {SEARCH_AGAIN_AFTER_DAYS} days. Add a new one to search tonight.</p>}
         {tonight.length > 0 && (
           <Fold title={`The next ${tonight.length} searches`}>
             <ul className="text-ink-soft flex flex-col gap-1 text-sm">
@@ -85,16 +85,16 @@ export default async function Automation() {
             </ul>
           </Fold>
         )}
-        <Fold title="Add businesses from a file, and the price test">
+        <Fold title="Import businesses and compare prices">
           <LeadTools arms={arms} samples={devShortcutsEnabled} />
         </Fold>
       </Block>
 
       <Block step="design" worker={all.design}>
-        <SettingSwitch name="runner.designBoards" label="Draw three designs before a build" checked={runner.designBoards} />
-        <SettingNumber name="runner.mostDesignsWaiting" label="Businesses whose designs can wait" value={runner.mostDesignsWaiting} min={1} max={100} />
+        <SettingSwitch name="runner.designBoards" label="Draw three designs before building" checked={runner.designBoards} />
+        <SettingNumber name="runner.mostDesignsWaiting" label="Pause new designs when this many need a pick" value={runner.mostDesignsWaiting} min={1} max={100} />
         {waiting > 1 && (
-          <Fold title={`All ${waiting} waiting designs`}>
+          <Fold title={`Clear or redraw all ${waiting} designs`}>
             <WaitingActions count={waiting} clearable={clearable} />
           </Fold>
         )}
@@ -102,35 +102,35 @@ export default async function Automation() {
 
       <Block step="build" worker={all.build}>
         <RunnerHold stopped={day.stopped} pausedUntil={day.pausedUntil} now={now} />
-        <SettingSwitch name="runner.autoQueue" label="Start new businesses without me" checked={runner.autoQueue} />
-        <SettingNumber name="runner.dailyCap" label="Builds each day" value={runner.dailyCap} min={0} max={100} />
-        <SettingSwitch name="critics.enabled" label="Critics on each build" checked={critics.enabled} />
-        <Fold title="What the critics may change without me">
+        <SettingSwitch name="runner.autoQueue" label="Start new businesses automatically" checked={runner.autoQueue} />
+        <SettingNumber name="runner.dailyCap" label="Builds per day" value={runner.dailyCap} min={0} max={100} />
+        <SettingSwitch name="critics.enabled" label="Review each build with design critics" checked={critics.enabled} />
+        <Fold title="Changes the critics can make without asking">
           <CriticSettings settings={critics} tallies={tallies} />
         </Fold>
       </Block>
 
       <Block step="check" worker={all.check}>
-        <SettingNumber name="checks.percent" label="Share of built sites that I rate" value={Math.round(checks.share * 1000) / 10} min={0} max={100} step={0.5} unit="%" />
-        <SettingSwitch name="runner.tellFounders" label="Email me when a design or a site waits" checked={runner.tellFounders} />
-        <Fold title="The ratings so far">
+        <SettingNumber name="checks.percent" label="Share of built sites I rate" value={Math.round(checks.share * 1000) / 10} min={0} max={100} step={0.5} unit="%" />
+        <SettingSwitch name="runner.tellFounders" label="Email me when there's a design to pick or a site to check" checked={runner.tellFounders} />
+        <Fold title="Ratings so far">
           <Ratings />
         </Fold>
       </Block>
 
       <Block step="send" worker={all.send}>
-        <SettingSwitch name="send.autoSend" label="Send without me, after a site is approved" checked={outreach.autoSend} />
-        <SettingNumber name="send.dailyLimit" label="Emails each day" value={outreach.dailyLimit} min={1} max={50} />
-        <Fact label="Hours">Monday to Friday, 9 to 4 in Los Angeles</Fact>
+        <SettingSwitch name="send.autoSend" label="Send automatically once a site is approved" checked={outreach.autoSend} />
+        <SettingNumber name="send.dailyLimit" label="Emails per day" value={outreach.dailyLimit} min={1} max={50} />
+        <Fact label="Hours">Monday to Friday, 9 to 4 Pacific</Fact>
       </Block>
 
       <Block step="emailed" worker={all.emailed}>
-        <SettingNumber name="send.followUpAfterDays" label="Days before the follow-up" value={outreach.followUpAfterDays} min={1} max={30} />
+        <SettingNumber name="send.followUpAfterDays" label="Days until the follow-up" value={outreach.followUpAfterDays} min={1} max={30} />
       </Block>
 
       <Block step="talking" worker={all.talking}>
-        <SettingSwitch name="runner.outreachPicksPreviews" label="The bot can ask for previews" checked={runner.outreachPicksPreviews} />
-        <SettingText name="send.callLink" label="Booking page for calls. The bots send owners defect.tech/call, which opens this page when our calendars cannot take the call." value={outreach.callLink} placeholder="https://calendar.app.google/..." inputMode="url" />
+        <SettingSwitch name="runner.outreachPicksPreviews" label="Let the bot request previews" checked={runner.outreachPicksPreviews} />
+        <SettingText name="send.callLink" label="Backup booking page, used when our calendars can't take a call at defect.tech/call" value={outreach.callLink} placeholder="https://calendar.app.google/..." inputMode="url" />
       </Block>
 
       {LADDER.filter((step) => step === "setting_up" || step === "live").map((step) => (

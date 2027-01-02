@@ -25,7 +25,7 @@ export default async function PipelineColumns({ selected, period, readAt, childr
         <div className={stepIsOpen ? "max-lg:hidden" : ""}>
           <Ladder rows={rows} closed={closed} selected={selected} period={period} />
         </div>
-        <div className={`max-w-2xl min-w-0 ${stepIsOpen ? "" : "max-lg:hidden"}`}>{children ?? <p className="text-ink-faint grid min-h-64 place-items-center text-center">Select a step. Its businesses open here.</p>}</div>
+        <div className={`max-w-2xl min-w-0 ${stepIsOpen ? "" : "max-lg:hidden"}`}>{children ?? <p className="text-ink-faint grid min-h-64 place-items-center text-center">Select a step to see its businesses</p>}</div>
       </div>
     </>
   );

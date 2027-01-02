@@ -30,7 +30,7 @@ export default function GoodLeadSummary({ counts, shown }: { counts: GoodLeadCou
     <Card as="section" aria-label="Good leads" className="flex flex-wrap items-end gap-x-8 gap-y-2 p-3">
       <div className="flex items-end">
         <Count label="Good leads" count={counts.good} query="good=1" shown={shown} size="main" />
-        <InfoTip className="mb-1.5">Has a name, a website and an email, needs a redesign and did not opt out.</InfoTip>
+        <InfoTip className="mb-1.5">They have a name, a website and an email address, need a redesign, and haven&apos;t opted out.</InfoTip>
       </div>
       <div className="flex items-end gap-x-2">
         <Count label="In Pipeline" count={counts.inPipeline} query="good=1&lead=yes" shown={shown} />

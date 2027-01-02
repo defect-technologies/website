@@ -16,7 +16,7 @@ type Props = { leadId: string; photos: InspoTile[]; heading?: "h2" | "h3"; hint?
 
 type Progress = { done: number; total: number } | null;
 
-const DEFAULT_HINT = "Photos of the look you want: another site, a poster, a shop front. The next designs and the build follow them. Paste, drop or pick them.";
+const DEFAULT_HINT = "Paste, drop or pick photos of the look you want, like another site, a poster or a shop front. The builder follows them.";
 
 async function uploadOne(leadId: string, file: File): Promise<string | null> {
   const photo = await shrinkPhoto(file).catch(() => null);

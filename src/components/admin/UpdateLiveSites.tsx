@@ -29,7 +29,7 @@ export function UpdateLiveSitesButton() {
       label="Update all live sites"
       icon={<ArrowsClockwise size={16} weight="bold" aria-hidden="true" />}
       variant="soft"
-      warning="This relaunches every site that is safe to update."
+      warning="This relaunches every site that's safe to update."
       confirmLabel="Update sites"
       onConfirm={update}
     />
@@ -51,7 +51,7 @@ export function UpdateLiveSitesResult() {
             </ul>
           </section>
           <section className="flex flex-col gap-3">
-            <SectionHeading count={result.skipped.length}>Left as they are</SectionHeading>
+            <SectionHeading count={result.skipped.length}>Not updated</SectionHeading>
             <KeyValue rows={result.skipped.map(({ name, why }) => [name, why])} />
           </section>
         </Card>

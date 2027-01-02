@@ -55,7 +55,7 @@ export type CardParts = { say: string; warn?: string; sub?: ReactNode; actions?:
 function Shell({ stuck, say, warn, sub, actions, body, more, moreTitle = "More actions" }: CardParts & { stuck: boolean }) {
   return (
     <Card as="section" className="flex flex-col gap-3 p-5">
-      {stuck && <StatusMark icon={WarningCircle} tone="bad" label="Stuck" detail="Nothing moves this business until a founder acts." />}
+      {stuck && <StatusMark icon={WarningCircle} tone="bad" label="Stuck" detail="It won't continue until one of you fixes it." />}
       {warn && <StatusMark icon={WarningCircle} tone="warn" label={warn} />}
       <h4 className="text-2xl leading-tight font-semibold text-balance">{say}</h4>
       {sub && <div className="text-ink-soft max-w-prose text-pretty">{sub}</div>}
@@ -100,9 +100,9 @@ function NoteBuild({ context: { row, detail }, label }: { context: StepContext; 
   const busy = detail.build?.kind === "queued" || detail.build?.kind === "current";
   return (
     <form action={requestPreviewAction} className="flex flex-col gap-3">
-      {busy && <p className="text-ink-soft text-sm text-pretty">A build is already on its way. This note is built with it or right after it.</p>}
+      {busy && <p className="text-ink-soft text-sm text-pretty">A build is already in the queue or running. Your note goes into it or into the next one.</p>}
       <input type="hidden" name="id" value={business.id} />
-      <TextAreaField label="What the builder must change" name="note" id={`note-${business.id}`} rows={3} required maxLength={2000} />
+      <TextAreaField label="What should change?" name="note" id={`note-${business.id}`} rows={3} required maxLength={2000} />
       <SubmitButton className="w-fit" icon={<ArrowsClockwise size={18} aria-hidden="true" />}>
         {label}
       </SubmitButton>
@@ -114,7 +114,7 @@ function OwnComputer({ command }: { command: string | null }) {
   if (!command) return null;
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-ink-soft text-sm">To build it on your computer, run this command.</p>
+      <p className="text-ink-soft text-sm">Or build it on your own computer:</p>
       <CopyCommand command={command} />
     </div>
   );
@@ -145,8 +145,8 @@ function noEmailCard(context: StepContext): CardParts {
   const asked = context.detail.jobs[0]?.status === "queued";
   return {
     warn: "On hold",
-    say: bounced ? "Their email address bounced" : "We don't know how to email them",
-    sub: asked ? "The work you asked for is saved. It starts once they have an address." : "Nothing is designed or built for them until they have an address.",
+    say: bounced ? "Their email bounced" : "No email address",
+    sub: asked ? "Your build starts once you add an address." : "Add an address and we'll start on their site.",
     body: (
       <>
         <AddEmail businessId={business.id} />
@@ -168,15 +168,15 @@ function foundCard(context: StepContext): CardParts {
   const { row, command } = context;
   const { business } = row;
   const note = <NoteBuild context={context} label="Start with this note" />;
-  if (row.place.cause === "found_no_website") return { say: "It has no website", sub: "The runner starts only a business with a website to work from. Add a note that says what the site needs, or pass on this business.", body: note };
+  if (row.place.cause === "found_no_website") return { say: "No website", sub: "There's nothing to work from, so tell the builder what the site needs, or pass on this business.", body: note };
   const more = (
     <>
       {note}
       <OwnComputer command={command} />
     </>
   );
-  if (row.place.cause === "found_idle") return { say: "It was not started again", sub: "A build was asked for before, so the runner does not start this business by itself.", actions: startNow(business), more };
-  return { say: "It waits for the runner", sub: "The runner starts the most outdated site first. You can start this one now.", actions: startNow(business), more };
+  if (row.place.cause === "found_idle") return { say: "Needs a manual start", sub: "We've tried to build this one before, so it won't start automatically.", actions: startNow(business), more };
+  return { say: "Not started yet", sub: "We start with the most outdated sites. You can start this one now.", actions: startNow(business), more };
 }
 
 /** The runner turned a build down. A founder builds it anyway with one press, with a note if there is something to say. */
@@ -202,8 +202,8 @@ function PassOn({ business }: { business: Business }) {
 }
 
 const cancelledCard = ({ row }: StepContext): CardParts => ({
-  say: "The build was cancelled because they opted out",
-  sub: "Their email, website or Google listing is on the do-not-contact list, so nothing is built for them or sent to them.",
+  say: "Build cancelled because they opted out",
+  sub: "They're on the do-not-contact list, so we won't build or send anything.",
   actions: row.place.step !== "closed" && <PassOn business={row.business} />,
 });
 
@@ -213,7 +213,7 @@ function skippedCard(context: StepContext): CardParts {
   const { because, words } = skipReason(detail.jobs[0]?.criticVerdict ?? "");
   const asked = row.place.cause === "build_skipped";
   return {
-    say: asked ? `The runner skipped your build because ${because}` : `Skipped because ${because}`,
+    say: asked ? `We skipped your build because ${because}` : `Skipped because ${because}`,
     sub: words,
     body: <BuildAnyway business={row.business} />,
     actions: asked && <PassOn business={row.business} />,
@@ -229,12 +229,12 @@ function startWords({ job, position }: { job: QueuedBuild; position: number }, n
 function buildInWork({ row, detail }: StepContext, drawing: boolean): CardParts {
   const build = detail.build;
   const what = drawing ? "three designs" : "the site";
-  if (build?.kind === "current") return { say: drawing ? "The runner draws three designs now" : "The runner builds the site now", body: <BuildProgress step={build.job.step} eta={build.job.eta} now={detail.now} drawing={drawing} /> };
+  if (build?.kind === "current") return { say: drawing ? "Drawing three designs" : "Building the site", body: <BuildProgress step={build.job.step} eta={build.job.eta} now={detail.now} drawing={drawing} /> };
   if (build?.kind === "queued") {
     const first = build.position === 1;
     return {
       say: `Number ${build.position} in the queue`,
-      sub: `The runner starts ${what} ${startWords(build, detail.now)}.`,
+      sub: `We start ${what} ${startWords(build, detail.now)}.`,
       actions: first ? undefined : (
         <Action action={runNextAction} id={build.job.id} variant="soft" icon={<ArrowLineUp size={18} weight="bold" aria-hidden="true" />}>
           Move to the front
@@ -242,16 +242,16 @@ function buildInWork({ row, detail }: StepContext, drawing: boolean): CardParts 
       ),
     };
   }
-  return { say: drawing ? "New designs are due" : "The build is due", sub: `The runner takes ${what} on its next turn.`, actions: startNow(row.business, "Put it in the queue") };
+  return { say: drawing ? "New designs are up next" : "The build is up next", sub: `We start on ${what} next.`, actions: startNow(row.business, "Put it in the queue") };
 }
 
 function failedCard(context: StepContext): CardParts {
   const { row, detail, command } = context;
   const job = detail.jobs[0];
   if (isCancelled(job)) return cancelledCard(context);
-  const verdict = job?.criticVerdict || failureReason(job?.logTail ?? "") || "The runner stopped and gave no reason.";
+  const verdict = job?.criticVerdict || failureReason(job?.logTail ?? "") || "It stopped without giving a reason.";
   return {
-    say: "The build failed",
+    say: "Build failed",
     sub: (
       <>
         <p>{verdict}</p>
@@ -278,10 +278,10 @@ function failedCard(context: StepContext): CardParts {
 
 function abandonedCard({ detail }: StepContext): CardParts {
   const job = detail.build?.kind === "abandoned" ? detail.build.job : detail.jobs[0];
-  if (!job) return { say: "The runner left this build" };
+  if (!job) return { say: "Build stopped partway" };
   return {
-    say: "The runner left this build",
-    sub: "It builds one site at a time, and it took another site before it finished this one.",
+    say: "Build stopped partway",
+    sub: "It never finished. Put it back in the queue to try again.",
     actions: (
       <Action action={settleAbandonedJobAction} id={job.id} fields={{ intent: "requeue" }} icon={<ArrowCounterClockwise size={18} aria-hidden="true" />}>
         Put back in the queue
@@ -295,15 +295,15 @@ function abandonedCard({ detail }: StepContext): CardParts {
   };
 }
 
-const CHECK_SAY: Partial<Record<Cause, string>> = { check_repair: "The repair is done and waits for your check", check_held: "The outside reviewer wants changes", check_waiting: "The site is built and waits for your check" };
+const CHECK_SAY: Partial<Record<Cause, string>> = { check_repair: "Your fixes are ready to check", check_held: "The design reviewer wants changes", check_waiting: "Ready for you to check" };
 
 function checkCard(context: StepContext): CardParts {
   const { row } = context;
   const { business } = row;
   const held = row.place.cause === "check_held";
   return {
-    say: CHECK_SAY[row.place.cause] ?? "It waits for your check",
-    sub: "You approve it, or you send notes to the builder. The first email goes out only after an approval.",
+    say: CHECK_SAY[row.place.cause] ?? "Ready for you to check",
+    sub: "Approve it, or send notes to the builder. We don't email the owner until you approve.",
     actions: (
       <>
         <AdminLink href={reviewPath(business.id, businessPath(business.id))} className={buttonClasses("solid")}>
@@ -317,7 +317,7 @@ function checkCard(context: StepContext): CardParts {
       <>
         {held && (
           <Action action={approvePreviewAction} id={business.id} variant="soft" icon={<PaperPlaneTilt size={18} aria-hidden="true" />}>
-            Approve it as it is
+            Approve as it is
           </Action>
         )}
         <NoteBuild context={context} label="Rebuild with this note" />
@@ -336,33 +336,33 @@ function BlockerList({ blockers }: { blockers: string[] }) {
   );
 }
 
-const SEND_SAY: Partial<Record<Cause, string>> = { send_blocked: "The email cannot go out", send_manual: "It waits for you to send", send_ready: "The email goes out in work hours" };
+const SEND_SAY: Partial<Record<Cause, string>> = { send_blocked: "Can't send yet", send_manual: "Ready for you to send", send_ready: "Sending automatically" };
 
 function sendCard({ row, queueItem, limitReached, outreach }: StepContext): CardParts {
   const cause = row.place.cause;
   const capped = limitReached && queueItem?.kind !== "requested";
   const blocked = cause === "send_blocked";
   const email = queueItem && <QueueCard {...queueItem} limitReached={capped} plain />;
-  const pace = `Auto-send sends ${outreach.dailyLimit} emails each day, Monday to Friday, 9 to 4 in Los Angeles.`;
+  const pace = `Up to ${outreach.dailyLimit} emails a day, Monday to Friday, 9 to 4 Pacific.`;
   return {
-    say: SEND_SAY[cause] ?? "It waits for its first email",
+    say: SEND_SAY[cause] ?? "First email not sent yet",
     body: blocked && email,
-    sub: blocked ? <BlockerList blockers={row.sendBlockers} /> : cause === "send_ready" ? pace : capped ? `Today's ${outreach.dailyLimit} emails are sent. This one can go tomorrow.` : undefined,
+    sub: blocked ? <BlockerList blockers={row.sendBlockers} /> : cause === "send_ready" ? pace : capped ? `You've sent today's ${outreach.dailyLimit} emails. This one can go tomorrow.` : undefined,
     actions: queueItem && !blocked && <SendNow kind={queueItem.kind} businessId={row.business.id} to={row.business.email} disabled={capped} />,
     more: !blocked && email,
-    moreTitle: "Read or change the email",
+    moreTitle: "Read or edit the email",
   };
 }
 
 function emailedSay(business: Business, cause: Cause): string {
-  if (cause === "emailed_opened") return business.clickCount === 1 ? "They opened the preview one time" : `They opened the preview ${business.clickCount} times`;
-  return cause === "emailed_followed_up" ? "They got the follow-up" : "We emailed them and wait for a reply";
+  if (cause === "emailed_opened") return business.clickCount === 1 ? "They opened the preview once" : `They opened the preview ${business.clickCount} times`;
+  return cause === "emailed_followed_up" ? "Follow-up sent, waiting for a reply" : "Waiting for a reply";
 }
 
 function emailedCard(context: StepContext): CardParts {
   const { row, queueItem, limitReached, outreach } = context;
   const { business } = row;
-  const followUp = business.followUpSentAt ? "No more email goes out by itself." : `One follow-up goes out ${outreach.followUpAfterDays} days after the first email.`;
+  const followUp = business.followUpSentAt ? "We won't email them again automatically." : `We'll follow up once, ${outreach.followUpAfterDays} days after the first email.`;
   return {
     say: emailedSay(business, row.place.cause),
     sub: followUp,
@@ -374,11 +374,11 @@ function emailedCard(context: StepContext): CardParts {
 function followUpCard({ row, queueItem, limitReached }: StepContext): CardParts {
   const blocked = queueItem?.blockers ?? [];
   return {
-    say: "A follow-up waits for you to send",
+    say: "Follow-up ready for you to send",
     sub: blocked.length > 0 ? <BlockerList blockers={blocked} /> : undefined,
     actions: queueItem && blocked.length === 0 && <SendNow kind="follow_up" businessId={row.business.id} to={row.business.email} disabled={limitReached} />,
     more: queueItem && <QueueCard {...queueItem} limitReached={limitReached} plain />,
-    moreTitle: "Read or change the email",
+    moreTitle: "Read or edit the email",
   };
 }
 
@@ -386,12 +386,12 @@ function talkingCard(context: StepContext): CardParts {
   const { row } = context;
   const ours = row.place.cause === "talking_ours";
   return {
-    say: ours ? "They wrote to us" : "We answered and wait for them",
-    sub: context.botIsOff ? "Answer them, and send the checkout link if they are interested." : "The Outreach bot answers their emails and sends an interested owner the checkout link.",
+    say: ours ? "Waiting for our reply" : "Waiting for their reply",
+    sub: context.botIsOff ? "Reply, and send the checkout link if they're interested." : "The Outreach bot is replying, and sends the checkout link if they're interested.",
     actions: (
       <>
         <a href={`#write-${row.business.id}`} className={buttonClasses(ours ? "solid" : "soft")}>
-          Answer myself
+          Reply yourself
         </a>
         <PreviewLink context={context} />
       </>
@@ -420,8 +420,8 @@ function setupCard(context: StepContext): CardParts {
   const { business } = row;
   if (row.place.cause === "setup_launching") return buildInWorkLaunch(context);
   return {
-    say: "They paid and we set up their site",
-    sub: context.botIsOff ? "Get what the site needs from the owner, then launch it." : "The bot collects what the site needs and launches it.",
+    say: "Getting their site ready",
+    sub: context.botIsOff ? "Ask the owner for anything that's missing, then launch." : "The Onboarding bot asks for anything that's missing, then launches.",
     actions: (
       <>
         {canLaunch && !detail.build && <LaunchButton business={business} domain={launchDomain} />}
@@ -434,20 +434,20 @@ function setupCard(context: StepContext): CardParts {
 
 function cancelledSetupCard(context: StepContext): CardParts {
   const ended = planHasEnded(context.row.business);
-  return { say: "They cancelled their plan", sub: ended ? "Their site can go live once they start a new plan from Billing in their portal." : "Resume it in Stripe to launch their site.", actions: <PreviewLink context={context} /> };
+  return { say: "They cancelled their plan", sub: ended ? "They can start a new plan from Billing in their portal, and then their site can go live." : "Resume it in Stripe to launch their site.", actions: <PreviewLink context={context} /> };
 }
 
 function buildInWorkLaunch({ detail }: StepContext): CardParts {
   const build = detail.build;
-  if (build?.kind === "current") return { say: build.job.kind === "prepare" ? "The runner gets the site ready to go live" : "The site launches now", body: <BuildProgress step={build.job.step} eta={build.job.eta} now={detail.now} /> };
-  return { say: "The launch is in the queue", sub: "The runner launches the site on its next turn." };
+  if (build?.kind === "current") return { say: build.job.kind === "prepare" ? "Getting the site ready to go live" : "Going live now", body: <BuildProgress step={build.job.step} eta={build.job.eta} now={detail.now} /> };
+  return { say: "Launch is in the queue", sub: "We launch it next." };
 }
 
-const LIVE_SAY: Partial<Record<Cause, string>> = { live_cancelled: "They cancelled their plan", live_request: "Their email waits for an answer", live_ok: "Their site is live" };
+const LIVE_SAY: Partial<Record<Cause, string>> = { live_cancelled: "They cancelled their plan", live_request: "Waiting for our reply", live_ok: "Their site is live" };
 
 function liveWords({ row, botIsOff }: StepContext): string | undefined {
   if (row.place.cause !== "live_request") return undefined;
-  return botIsOff ? "Answer them, and make the changes that they ask for." : "The Client care bot answers their emails and makes the changes that they ask for.";
+  return botIsOff ? "Reply, and make the changes they asked for." : "The Client care bot is replying and making the changes they asked for.";
 }
 
 function liveCard(context: StepContext): CardParts {
@@ -478,10 +478,10 @@ function liveCard(context: StepContext): CardParts {
 }
 
 const CLOSED_SUB: Partial<Record<Cause, string>> = {
-  closed_by_you: "Nothing more is built or sent for this business.",
-  closed_lost: "Nothing more is sent to this business.",
-  closed_cancelled: "They were a client and stopped their plan.",
-  closed_opted_out: "They asked us to stop. Nobody at their address is emailed again.",
+  closed_by_you: "We won't build or send them anything else.",
+  closed_lost: "We won't email them again.",
+  closed_cancelled: "They were a client and cancelled their plan.",
+  closed_opted_out: "They asked us to stop, so we won't email them again.",
 };
 
 function closedCard(context: StepContext): CardParts {
@@ -503,13 +503,13 @@ function founderCard(context: StepContext): CardParts {
   const { row } = context;
   const waits = row.place.cause === "yours_to_answer";
   return {
-    say: waits ? "Their email waits for your answer" : "A founder answers them",
-    sub: row.business.founderAnswers ? "You took over the emails of this business. Its bot sends it nothing." : "Their bot is not going to answer in time.",
+    say: waits ? "Waiting for your reply" : "Handled by a founder",
+    sub: row.business.founderAnswers ? "You're answering this business yourself, so the bot won't." : "The bot won't get to this in time.",
     actions: (
       <>
         {waits && (
           <a href={`#write-${row.business.id}`} className={buttonClasses("solid")}>
-            Write the answer
+            Write a reply
           </a>
         )}
         <PreviewLink context={context} />
@@ -519,7 +519,7 @@ function founderCard(context: StepContext): CardParts {
 }
 
 const CARDS: Record<Cause, (context: StepContext) => CardParts> = {
-  asks_you: () => ({ say: "A bot asks you" }),
+  asks_you: () => ({ say: "Needs your help" }),
   yours_to_answer: founderCard,
   founder_handles: founderCard,
   setup_cancelled: cancelledSetupCard,
@@ -528,11 +528,11 @@ const CARDS: Record<Cause, (context: StepContext) => CardParts> = {
   found_no_website: foundCard,
   found_idle: foundCard,
   design_choose: ({ row }) => ({
-    say: "Three designs wait for you",
-    sub: "The runner builds the one that you choose.",
+    say: "Pick a design",
+    sub: "We build the one you pick.",
     actions: row.boardId && (
       <AdminLink href={`/admin/designs/${row.boardId}`} className={buttonClasses("solid")}>
-        Choose a design
+        See the three designs
         <ArrowRight size={18} aria-hidden="true" />
       </AdminLink>
     ),
@@ -542,7 +542,7 @@ const CARDS: Record<Cause, (context: StepContext) => CardParts> = {
   build_failed: failedCard,
   build_skipped: skippedCard,
   build_abandoned: abandonedCard,
-  build_paused: () => ({ say: "It waits for Claude usage", sub: "The runner reached Claude's usage limit. It continues this build when the pause ends." }),
+  build_paused: () => ({ say: "Paused by Claude's usage limit", sub: "The build picks up again when the limit resets." }),
   building: (context) => buildInWork(context, false),
   build_queued: (context) => buildInWork(context, false),
   check_repair: checkCard,

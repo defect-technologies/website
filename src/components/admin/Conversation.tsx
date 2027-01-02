@@ -34,7 +34,7 @@ function MessageBlock({ message, business, gmailUrl }: { message: Message; busin
       <header className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
         <span className="flex flex-wrap items-center gap-x-3">
           <span className="font-semibold">{authorOf(message, business)}</span>
-          {message.senderCheck === "unverified" && <StatusMark icon={WarningCircle} tone="warn" label="Sender not verified" detail="Google could not confirm that this address sent it." />}
+          {message.senderCheck === "unverified" && <StatusMark icon={WarningCircle} tone="warn" label="Sender not verified" detail="Google couldn't confirm this address sent it." />}
         </span>
         <span className="text-ink-faint">
           {message.direction === "out" ? `to ${message.toAddress}` : message.fromAddress}, <When date={message.at} />
@@ -66,9 +66,9 @@ export default function Conversation({ business, thread, mailboxes, heading = tr
         )}
         {business.stage !== "opted_out" && !isClient(business) && <OptOutButton businessId={business.id} domain={domainOf(business.email)} suggested={suggestOptOut} />}
       </header>
-      {suggestOptOut && <Notice tone="warn">Their last message reads like a no. Mark them opted out?</Notice>}
+      {suggestOptOut && <Notice tone="warn">Their last message sounds like a no. Mark them opted out?</Notice>}
       {business.stage === "opted_out" ? (
-        <Notice tone="bad">Opted out. Nothing more can be sent.</Notice>
+        <Notice tone="bad">They opted out, so you can&apos;t email them.</Notice>
       ) : (
         <Card className="p-4">
           <ReplyBox key={business.id} businessId={business.id} to={to} from={mailbox?.email ?? null} />

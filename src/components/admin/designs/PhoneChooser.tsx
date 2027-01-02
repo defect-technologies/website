@@ -102,7 +102,7 @@ function NewSlide({ businessName, inspo, clearance }: SlideProps & { businessNam
       <div className="flex max-w-sm flex-col gap-3">
         <ArrowsClockwise size={40} aria-hidden="true" className="text-ink-soft" />
         <h2 className="heading-card">Three new designs</h2>
-        <p className="text-ink-soft text-pretty">The builder draws three more for {businessName}. It follows what you say or type first.</p>
+        <p className="text-ink-soft text-pretty">We&rsquo;ll draw three more for {businessName}. Say or type what you want first.</p>
         {inspo && <div className="mt-4">{inspo}</div>}
       </div>
     </section>
@@ -122,13 +122,13 @@ function NoteCard({ note, onEdit }: { note: string; onEdit: () => void }) {
 /** What the founder is about to decide, with the option's first screen and their note, so the second tap is an informed one. */
 function DecisionPreview({ option, businessName, note }: { option: BoardOption | undefined; businessName: string; note: string }) {
   const words = note.trim();
-  if (!option) return <p className="text-ink-soft text-pretty">{words ? `The builder draws three more for ${businessName} and follows your note: ${words}` : `The builder draws three more for ${businessName}.`}</p>;
+  if (!option) return <p className="text-ink-soft text-pretty">{words ? `We'll draw three more for ${businessName} from your note: ${words}` : `We'll draw three more for ${businessName}.`}</p>;
   return (
     <div className="flex items-start gap-3">
       <span className="w-14 shrink-0">
         <BoardPicture src={option.pictures.phone} alt="" className="aspect-[390/844] rounded-picture object-cover object-top" />
       </span>
-      <p className={`line-clamp-5 text-sm text-pretty ${words ? "text-ink" : "text-ink-soft"}`}>{words || "No note. The site is built from this design as it is."}</p>
+      <p className={`line-clamp-5 text-sm text-pretty ${words ? "text-ink" : "text-ink-soft"}`}>{words || "No note, so we'll build this design as it is."}</p>
     </div>
   );
 }
@@ -164,7 +164,7 @@ function TopBar({ businessName, claimedBy, slides, slide, onShow, close, canSear
         </Link>
         <span className="flex min-w-0 flex-col pr-4">
           <h1 className="truncate text-sm font-semibold">{businessName}</h1>
-          {claimedBy && <span className="text-ink-soft truncate text-xs">{claimedBy}&rsquo;s to choose</span>}
+          {claimedBy && <span className="text-ink-soft truncate text-xs">{claimedBy} is picking</span>}
         </span>
         {canSearch && <SearchButton variant="plain" size="icon-lg" className="shrink-0" />}
       </div>
@@ -202,7 +202,7 @@ function useSlides(slides: Segment<Slide>[]) {
 
 /** What the dock says went wrong. A decision that did not arrive comes before the microphone's trouble. */
 function dockProblem(failed: boolean, microphone: string | null | undefined) {
-  const text = failed ? "Your choice didn't reach us. Your note is still here, so try again." : microphone;
+  const text = failed ? "Your pick didn't send. Your note is still here, so try again." : microphone;
   return text ? { text, bad: true } : null;
 }
 

@@ -20,10 +20,10 @@ const SPEC_BOTS = BOTS.filter((bot) => bot !== "runner");
 /** Whether the bot has fetched the instructions now on main. It fetches them at the start of every run. */
 function InstructionsLine({ status }: { status: InstructionsStatus | undefined }) {
   if (!status || status.kind === "unconfigured") return null;
-  if (status.kind === "unavailable") return <StatusMark icon={Warning} tone="warn" label="Instructions unavailable" detail={status.reason} />;
+  if (status.kind === "unavailable") return <StatusMark icon={Warning} tone="warn" label="Can't read its instructions" detail={status.reason} />;
   if (status.kind === "current") return <StatusMark icon={CheckCircle} tone="good" label="Latest instructions" detail={status.latest} />;
-  if (status.kind === "never") return <StatusMark icon={Clock} label="No instructions yet" detail={`It gets ${status.latest} on its next run.`} />;
-  return <StatusMark icon={ArrowsClockwise} label="Runs old instructions" detail={`It is still on ${status.loaded}. The answer to its next check-in tells it to load ${status.latest}.`} />;
+  if (status.kind === "never") return <StatusMark icon={Clock} label="Hasn't loaded its instructions" detail={`It loads ${status.latest} on its next run.`} />;
+  return <StatusMark icon={ArrowsClockwise} label="Using old instructions" detail={`It's on ${status.loaded}, and loads ${status.latest} after its next check-in.`} />;
 }
 
 function KeyRow({ botKey }: { botKey: BotKey }) {
@@ -38,7 +38,7 @@ function KeyRow({ botKey }: { botKey: BotKey }) {
           action={revokeBotKeyAction}
           fields={{ id: botKey.id }}
           trigger="Revoke"
-          question={botKey.bot === "runner" ? `Revoke ${botKey.name}? Builds stop until Boris puts a new key on the runner machine.` : `Revoke ${botKey.name}? It stops working at once.`}
+          question={botKey.bot === "runner" ? `Revoke ${botKey.name}? Builds stop until Boris adds a new key on the build computer.` : `Revoke ${botKey.name}? It stops working right away.`}
           confirmLabel="Revoke it"
           variant="danger"
           triggerVariant="ghost"
@@ -58,9 +58,9 @@ function BotTitle({ bot, keys, now, behind }: { bot: Bot; keys: BotKey[]; now: D
     <span className="flex min-w-0 flex-col">
       <span className="text-ink truncate font-medium">{BOT_LABEL[bot]}</span>
       <span className={`truncate text-sm font-normal ${late || keys.length === 0 ? "text-warn" : "text-ink-faint"}`}>
-        {keys.length === 0 ? "No key, so it does no work" : seen ? <>{late ? "Late: its last check-in was " : "Checked in "}<When date={seen} /></> : "Never checked in"}
+        {keys.length === 0 ? "No key, so it isn't running" : seen ? <>{late ? "Last check-in " : "Checked in "}<When date={seen} /></> : "Never checked in"}
       </span>
-      {behind && <span className="text-warn truncate text-sm font-normal">Runs old instructions</span>}
+      {behind && <span className="text-warn truncate text-sm font-normal">Using old instructions</span>}
     </span>
   );
 }
@@ -84,7 +84,7 @@ export default async function Connections({ mailbox }: { mailbox?: string }) {
         <h2 id="bots" className="heading-section pb-1">
           Bots
         </h2>
-        {statuses.some((status) => status.kind === "unconfigured") && <Notice tone="warn">Set GITHUB_READ_TOKEN in Vercel (read-only Contents on defect-technologies/defect-tech) so that the bots can get their instructions.</Notice>}
+        {statuses.some((status) => status.kind === "unconfigured") && <Notice tone="warn">Set GITHUB_READ_TOKEN in Vercel (read-only Contents on defect-technologies/defect-tech) so the bots can read their instructions.</Notice>}
         <div className="divide-ink/8 divide-y">
           {BOTS.map((bot) => {
             const own = keys.filter((botKey) => botKey.bot === bot);

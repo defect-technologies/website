@@ -52,7 +52,7 @@ export default function PhoneDock({ pointing, onPoint, typing, talk, spoken, spl
           onConfirm={onConfirm}
           onCancel={onCancel}
         >
-          <p className="text-ink-soft text-sm text-pretty">{count ? "The builder repairs the site, and it comes back to you with a before and after of each note." : "It goes to outreach with no changes."}</p>
+          <p className="text-ink-soft text-sm text-pretty">{count ? "You'll get the site back with a before and after for each note." : "We'll email the owner without changing anything."}</p>
         </DockConfirm>
       )}
       {typingOpen && <DockTypeField id="phone-note" label="Type a note" text={typing.text} onChange={typing.onChange} onKeep={keepTyped} keepLabel="Add note" />}

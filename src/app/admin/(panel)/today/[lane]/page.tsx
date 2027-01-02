@@ -24,7 +24,7 @@ import AdminLink from "@/components/admin/shell/AdminLink";
 
 type Props = { params: Promise<{ lane: string }>; searchParams: Promise<{ at?: string; passed?: string }> };
 
-const TITLE: Record<Lane, string> = { designs: "Choose designs", sites: "Check sites", replies: "Answer owners", questions: "Answer the bots", builds: "Fix builds", emails: "Send emails", ratings: "Rate sites", settle: "Settle up" };
+const TITLE: Record<Lane, string> = { designs: "Choose designs", sites: "Check sites", replies: "Answer owners", questions: "Help the bots", builds: "Fix builds", emails: "Send emails", ratings: "Rate sites", settle: "Settle up" };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { lane } = await params;
@@ -132,7 +132,7 @@ export default async function LanePage({ params, searchParams }: Props) {
       <div className="flex max-w-3xl flex-col gap-6">
         <Top title={TITLE[lane]} pager={null} />
         <PassedRow id={passed} />
-        <EmptyState title="Nothing more waits here" action={<ButtonLink href="/admin" variant="soft" icon={<ArrowRight size={18} aria-hidden="true" />}>Back to Today</ButtonLink>} />
+        <EmptyState title="All done here" action={<ButtonLink href="/admin" variant="soft" icon={<ArrowRight size={18} aria-hidden="true" />}>Back to Today</ButtonLink>} />
       </div>
     );
   }

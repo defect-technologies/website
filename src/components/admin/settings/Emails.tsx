@@ -21,11 +21,11 @@ const MADE_UP: TemplateValues = {
 
 /** Every other email that goes out, with who writes it. None of them has a template here. */
 const OTHER_MESSAGES: [string, string][] = [
-  ["Answers to an owner's emails", "The Outreach bot writes them"],
-  ["Call invitation", "Google Calendar sends it when an owner books at defect.tech/call"],
+  ["Replies to owners", "Written by the Outreach bot"],
+  ["Call invitation", "Sent by Google Calendar when an owner books at defect.tech/call"],
   ["Welcome after the first payment", "Fixed text"],
-  ["Emails that set a client up", "The Onboarding bot writes them"],
-  ["Answers to clients", "The Client care bot writes them"],
+  ["Setup emails to new clients", "Written by the Onboarding bot"],
+  ["Replies to clients", "Written by the Client care bot"],
   ["Monthly report to clients", "Fixed text"],
   ["Sign-in links for the portal and the editor", "Fixed text"],
   ["Emails to the founders", "Fixed text"],
@@ -38,7 +38,7 @@ export default async function Emails() {
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       <EmailsEditor settings={settings} sample={next ? templateValues(next, settings, undefined, firstKindFor(next)) : MADE_UP} sampleName={next ? next.businessName : "a made-up bakery"} />
-      <Fold title={`${OTHER_MESSAGES.length} other messages that go out`}>
+      <Fold title={`${OTHER_MESSAGES.length} other emails we send`}>
         <ul className="divide-ink/8 divide-y">
           {OTHER_MESSAGES.map(([message, writer]) => (
             <li key={message} className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 py-2">

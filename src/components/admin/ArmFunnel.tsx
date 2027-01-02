@@ -35,7 +35,7 @@ function Bar({ count, of, arm }: { count: number; of: number; arm: number }) {
  * and the counts stay visible because at this sample size one sale matters.
  */
 export default function ArmFunnel({ arms }: { arms: Funnel[] }) {
-  if (arms.length === 0) return <p className="text-ink-soft">No lead has a price arm yet. Arms are assigned when leads are imported.</p>;
+  if (arms.length === 0) return <p className="text-ink-soft">No prices to compare yet. We set a price when a business is added.</p>;
   return (
     <div className="flex flex-col gap-4">
       <ul className="flex flex-wrap gap-5 text-sm" aria-label="Legend">
@@ -48,7 +48,7 @@ export default function ArmFunnel({ arms }: { arms: Funnel[] }) {
         ))}
       </ul>
       <table className="w-full border-collapse">
-        <caption className="sr-only">Leads reaching each step, by price arm</caption>
+        <caption className="sr-only">Businesses at each step, by price</caption>
         <thead className="sr-only">
           <tr>
             <th scope="col">Step</th>

@@ -22,8 +22,8 @@ after(closeDatabase);
 it("says a bot with a key and no check-in has one", async () => {
   await (await db()).insert(botKeys).values({ bot: "outreach", name: "Outreach", keyHash: "hash", stages: ["new"], createdBy: "founder@defect.tech" });
   const checkIns = await lastCheckIns();
-  assert.equal(botWorker("outreach", checkIns, new Date()).problem, "No check-in");
-  assert.equal(botWorker("onboarding", checkIns, new Date()).problem, "No bot");
+  assert.equal(botWorker("outreach", checkIns, new Date()).problem, "Bot never checked in");
+  assert.equal(botWorker("onboarding", checkIns, new Date()).problem, "Bot isn't running");
 });
 
 it("does not report a bot that keeps calling the admin but leaves out its check-in", async () => {
