@@ -3,11 +3,13 @@ import type { Metadata } from "next";
 import SiteEditors from "@/components/admin/SiteEditors";
 import SubmitButton from "@/components/admin/SubmitButton";
 import { Card, Notice } from "@/components/admin/ui";
+import { Agreement, RecordingButton } from "@/components/portal/RecordingQuestion";
 import PasswordForm from "@/components/portal/PasswordForm";
 import PortalShell from "@/components/portal/PortalShell";
 import { siteName } from "@/server/editor/signInLinks";
 import { hasPassword } from "@/server/portal/accounts";
 import { isOwnerOf, portalContext, type PortalContext } from "@/server/portal/context";
+import { ownsASite, recordingChoice } from "@/server/portal/recordingChoice";
 import { editorsOf } from "@/server/sites/siteEditors";
 import { addEditorAction, removeEditorAction, signOutAction } from "../../actions";
 
@@ -53,6 +55,20 @@ async function EditorsSection({ context, result }: { context: PortalContext; res
   );
 }
 
+/** Until it is answered, the question is already at the foot of the page. */
+async function RecordingSection({ email }: { email: string }) {
+  const choice = await recordingChoice(email);
+  if (choice === "unasked" || !(await ownsASite(email))) return null;
+  const agreed = choice === "agreed";
+  return (
+    <Card className="flex flex-col items-start gap-4 p-6">
+      <h2 className="text-xl font-semibold">{agreed ? "We record your visits" : "We don't record your visits"}</h2>
+      <Agreement agreed={agreed} />
+      <RecordingButton choice={agreed ? "declined" : "agreed"}>{agreed ? "Stop recording" : "Agree to recording"}</RecordingButton>
+    </Card>
+  );
+}
+
 export default async function AccountPage({ searchParams }: { searchParams: Promise<{ site?: string; editors?: string }> }) {
   const query = await searchParams;
   const context = await portalContext(query.site);
@@ -77,6 +93,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           {!passwordSet && <p className="text-ink-soft text-pretty">Set one to sign in with your email and password instead of a link.</p>}
           <PasswordForm hasPassword={passwordSet} email={context.user.email} />
         </Card>
+        <RecordingSection email={context.user.email} />
         <EditorsSection context={context} result={query.editors} />
         <p className="text-ink-soft text-pretty">
           To change the email you sign in with, or who owns your website, email <a href="mailto:hello@defect.tech" className="underline decoration-ink/30 underline-offset-4">hello@defect.tech</a>.

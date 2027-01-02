@@ -8,6 +8,7 @@ const send = (path: string, cookie = "", method = "POST") => proxy(new NextReque
 test("a visitor's event goes to PostHog without our cookies or keys", () => {
   const response = send("/relay/e/?ip=0", "defect_portal=secret");
   assert.equal(response.headers.get("x-middleware-rewrite"), "https://us.i.posthog.com/e/?ip=0");
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
   const passedOn = response.headers.get("x-middleware-override-headers")!.split(",");
   assert.ok(passedOn.includes("host"));
   assert.ok(!passedOn.includes("cookie") && !passedOn.includes("authorization"));

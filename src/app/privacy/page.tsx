@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   ...pageAddress("/privacy"),
 };
 
-const EFFECTIVE = "January 1, 2027";
+const EFFECTIVE = "January 2, 2027";
 
 const EMAIL = <a href="mailto:hello@defect.tech">hello@defect.tech</a>;
 
@@ -74,7 +74,7 @@ const CATEGORIES: React.ReactNode[][] = [
   ],
   [
     "defect.tech, Client Portal and Site Editor analytics",
-    "Pages viewed, links and buttons clicked, the website or campaign that referred you, your browser and device type, your approximate location based on your IP address, recordings of visits, including how people use our pages and forms, and errors that occur during a visit",
+    "Pages viewed, links and buttons clicked, the website or campaign that referred you, your browser and device type, your approximate location based on your IP address, errors that occur during a visit, and, for Client Site owners who agree, recordings of their visits to the Client Portal and Site Editor",
     "Collected automatically, without cookies",
     "Measuring and improving defect.tech, our sign-up process, the Client Portal and the Site Editor, and finding and fixing problems with them",
   ],
@@ -243,15 +243,25 @@ const SECTIONS: LegalSection[] = [
       {
         title: "defect.tech",
         body: (
-          <p>
-            Browsing defect.tech does not set cookies, and the site runs no advertising or cross-site tracking technology. We use an
-            analytics service provider, PostHog, to count and record visits to our public and sign-up pages, the Client Portal and
-            the Site Editor, including how people use our pages and forms and any errors that occur. To tell one visit from another,
-            we keep a random identifier in your browser’s session storage, which your browser deletes when you close the tab. We do
-            not count or record visits to our administrative tools. When you sign in to the Client Portal, the Site Editor or our
-            administrative tools, we set strictly necessary cookies that keep you signed in and protect the sign-in process. These
-            cookies expire when you sign out or after a fixed period.
-          </p>
+          <>
+            <p>
+              Browsing defect.tech does not set cookies, and the site runs no advertising or cross-site tracking technology. We use an
+              analytics service provider, PostHog, to count visits to our public and sign-up pages and the Client Portal, and to report
+              errors that occur there. To tell one visit from another, we keep a random identifier in your browser’s session storage, which
+              your browser deletes when you close the tab.
+            </p>
+            <p>
+              If you own a Client Site, we ask in the Client Portal whether we may also record your visits to the Client Portal and the Site
+              Editor, including how you use our pages and forms, so that we can find and fix problems. We record those visits only if you
+              agree, and you can change your answer on your account page at any time. We do not record visits to any other page, or visits by
+              anyone else. Unless you agree to be recorded, we do not send PostHog your name, your email address or what you type into our
+              forms.
+            </p>
+            <p>
+              When you sign in to the Client Portal, the Site Editor or our administrative tools, we set strictly necessary cookies that keep
+              you signed in and protect the sign-in process. These cookies expire when you sign out or after a fixed period.
+            </p>
+          </>
         ),
       },
       {

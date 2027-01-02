@@ -41,7 +41,8 @@ function passEventsOn(request: NextRequest) {
   headers.delete("cookie");
   headers.delete("authorization");
   headers.set("host", target.host);
-  return NextResponse.rewrite(target, { request: { headers } });
+  // Client sites' editors send here too, from their own addresses. Their requests carry none of our cookies.
+  return NextResponse.rewrite(target, { request: { headers }, headers: { "Access-Control-Allow-Origin": "*" } });
 }
 
 /**

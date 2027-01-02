@@ -1,5 +1,5 @@
 import type { CaptureResult, PostHog, PostHogConfig } from "posthog-js";
-import { CLICK_PAGES, EVENTS_PATH, isMeasuredPath, scrubProperties, withoutSecrets } from "./measuredVisit";
+import { CLICK_PAGES, EVENTS_PATH, isMeasuredPath, isRecordedPath, scrubProperties, withoutSecrets } from "./measuredVisit";
 
 /** Every event we send by name. Page views, and clicks on the public pages, are recorded by PostHog itself. */
 type Events = {
@@ -17,6 +17,9 @@ const TOKEN = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN ?? "";
 
 let loading: Promise<PostHog> | null = null;
 
+/** Whether the portal is showing for an owner who agreed to be recorded. Nobody has until the portal says so. */
+let agreed = false;
+
 function keepPrivate(event: CaptureResult | null): CaptureResult | null {
   if (!event || !isMeasuredPath(window.location.pathname)) return null;
   const path = event.properties.$pathname;
@@ -31,7 +34,7 @@ function keepPrivate(event: CaptureResult | null): CaptureResult | null {
 
 /** Our own addresses can appear in any attribute of a recorded page, and in the address bar the recording shows. */
 const RECORDING: PostHogConfig["session_recording"] = {
-  // We watch people fill in our forms to find what goes wrong. Card fields are in Stripe's frame, which can't be recorded.
+  // We watch owners fill in the portal's forms to find what goes wrong.
   maskAllInputs: false,
   maskInputOptions: { password: true },
   maskAttributeFn: (_name, value) => withoutSecrets(value),
@@ -41,8 +44,8 @@ const RECORDING: PostHogConfig["session_recording"] = {
 
 /**
  * No cookies and no named people, as the privacy policy says. A visit's random id is kept in the browser tab, and goes
- * when the tab closes. PostHog's cookieless mode would keep nothing at all, but it can't record. Whether we record is
- * the "Record user sessions" switch in the PostHog project.
+ * when the tab closes. PostHog's cookieless mode would keep nothing at all, but it can't record. Recording starts only
+ * from the portal, and also needs the "Record user sessions" switch in the PostHog project.
  */
 const SETTINGS: Partial<PostHogConfig> = {
   api_host: EVENTS_PATH,
@@ -54,6 +57,7 @@ const SETTINGS: Partial<PostHogConfig> = {
   autocapture: { url_allowlist: CLICK_PAGES },
   capture_pageview: "history_change",
   capture_pageleave: true,
+  disable_session_recording: true,
   session_recording: RECORDING,
   enable_recording_console_log: false,
   capture_heatmaps: false,
@@ -67,8 +71,7 @@ const SETTINGS: Partial<PostHogConfig> = {
 };
 
 async function load(): Promise<PostHog> {
-  // The recorder comes from our own files, so the page never runs a script from another site.
-  const [{ default: posthog }] = await Promise.all([import("posthog-js"), import("posthog-js/dist/posthog-recorder")]);
+  const { default: posthog } = await import("posthog-js");
   posthog.init(TOKEN, SETTINGS);
   return posthog;
 }
@@ -85,8 +88,27 @@ export function track<Name extends keyof Events>(name: Name, ...[properties]: Ev
   loading?.then((posthog) => posthog.capture(name, properties)).catch(() => {});
 }
 
-/** Recording stops before a private area opens without a page load, and starts again on the way out. */
+async function startRecording() {
+  if (!loading) return;
+  // The recorder comes from our own files, so the page never runs a script from another site. No other page loads it.
+  const [posthog] = await Promise.all([loading, import("posthog-js/dist/posthog-recorder")]);
+  // They may have left the portal while it loaded.
+  if (agreed) posthog.startSessionRecording();
+}
+
+function stopRecording() {
+  agreed = false;
+  loading?.then((posthog) => posthog.stopSessionRecording()).catch(() => {});
+}
+
+/** The portal says whether its owner agreed, and takes it back when they leave, sign out or change their mind. */
+export function setRecordingAgreed(value: boolean) {
+  if (!value) return stopRecording();
+  agreed = true;
+  startRecording().catch(() => {});
+}
+
+/** Recording stops before a page outside the portal opens without a page load, so no part of that page is recorded. */
 export function followNavigation(url: string) {
-  const measured = isMeasuredPath(new URL(url, window.location.href).pathname);
-  loading?.then((posthog) => (measured ? posthog.startSessionRecording() : posthog.stopSessionRecording())).catch(() => {});
+  if (agreed && !isRecordedPath(new URL(url, window.location.href).pathname)) stopRecording();
 }

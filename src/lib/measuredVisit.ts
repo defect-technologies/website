@@ -9,6 +9,9 @@ export const NEVER_RECORDED = "ph-no-capture";
 /** Our own tools show every client's and lead's details, so nothing there is counted. */
 const PRIVATE_AREAS = ["/admin", "/designer"];
 
+/** The only pages we record, and only for a site's owner who agreed to it. */
+const RECORDED_AREA = "/portal";
+
 /** Clicks are recorded with the text of what was clicked, so only on pages that read the same for everyone. */
 export const CLICK_PAGES = [/^https?:\/\/[^/]+\/(?:(?:start|call|team|terms|privacy)\/?)?(?:[?#].*)?$/];
 
@@ -21,6 +24,8 @@ const CAMPAIGN = /^utm_(source|medium|campaign|term|content)=/;
 const inArea = (path: string, area: string) => path === area || path.startsWith(`${area}/`);
 
 export const isMeasuredPath = (path: string) => !PRIVATE_AREAS.some((area) => inArea(path, area));
+
+export const isRecordedPath = (path: string) => inArea(path, RECORDED_AREA);
 
 /** Campaign tags stay. Everything else goes, such as sign-in tokens and Stripe's checkout ids. */
 function campaignOnly(_query: string, pairs: string) {

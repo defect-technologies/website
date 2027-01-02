@@ -113,6 +113,10 @@ function PaymentForm({ checkout, code, suggestedEmail, emailHint = "You'll sign 
           I agree to the{" "}
           <a href="/terms" target="_blank" rel="noopener" className="decoration-ink/30 hover:decoration-ink underline underline-offset-4">
             Terms of Service
+          </a>{" "}
+          and the{" "}
+          <a href="/privacy" target="_blank" rel="noopener" className="decoration-ink/30 hover:decoration-ink underline underline-offset-4">
+            Privacy Policy
           </a>
           .
         </span>

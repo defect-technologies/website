@@ -72,7 +72,7 @@ test("a removed editor and a previous owner lose access", async () => {
 
 test("the access route answers a signed request and refuses any other", async () => {
   const allowed = await access.POST(ask("access", await bearer("editor-access", EDITOR)));
-  assert.deepEqual([allowed.status, await allowed.json()], [200, { allowed: true }]);
+  assert.deepEqual([allowed.status, await allowed.json()], [200, { allowed: true, recording: null }]);
   assert.equal((await access.POST(ask("access", {}))).status, 401);
   assert.equal((await access.POST(ask("access", await bearer("upload", EDITOR)))).status, 401);
 });

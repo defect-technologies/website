@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CLICK_PAGES, isMeasuredPath, scrubProperties } from "./measuredVisit";
+import { CLICK_PAGES, isMeasuredPath, isRecordedPath, scrubProperties } from "./measuredVisit";
 
 test("our own tools are never counted, and everywhere a client goes is", () => {
   for (const path of ["/admin", "/admin/leads/4", "/designer"]) assert.equal(isMeasuredPath(path), false, path);
@@ -29,4 +29,9 @@ test("clicks are recorded only on pages that read the same for everyone", () => 
   const records = (url: string) => CLICK_PAGES.some((page) => page.test(url));
   for (const url of ["https://defect.tech/", "https://defect.tech/start?utm_source=email", "https://defect.tech/call#top"]) assert.ok(records(url), url);
   for (const url of ["https://defect.tech/welcome/abc", "https://defect.tech/portal", "https://defect.tech/starter"]) assert.ok(!records(url), url);
+});
+
+test("only the portal is ever recorded", () => {
+  for (const path of ["/portal", "/portal/account"]) assert.equal(isRecordedPath(path), true, path);
+  for (const path of ["/", "/start", "/welcome/abc", "/edit/open", "/admin", "/portals"]) assert.equal(isRecordedPath(path), false, path);
 });
