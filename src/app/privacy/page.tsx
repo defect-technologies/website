@@ -74,20 +74,20 @@ const CATEGORIES: React.ReactNode[][] = [
   ],
   [
     "defect.tech, Client Portal and Site Editor analytics",
-    "Pages viewed, links and buttons clicked, the website or campaign that referred you, your browser and device type, your approximate location based on your IP address, errors that occur during a visit, and, for Client Site owners who agree, recordings of their visits to the Client Portal and Site Editor",
-    "Collected automatically, without cookies",
-    "Measuring and improving defect.tech, our sign-up process, the Client Portal and the Site Editor, and finding and fixing problems with them",
+    "Pages viewed, links and buttons clicked, the website or campaign that referred you, your browser, device and approximate location, errors, and recordings of Client Site owners’ visits to the Client Portal and Site Editor",
+    "Collected automatically",
+    "Improving defect.tech, the Client Portal and the Site Editor, and fixing problems",
   ],
   [
     "Error reports",
-    "When a page of defect.tech or the Client Portal fails: the page, a technical description of the failure, which is designed to leave out what you typed, and, if you are signed in, your email address",
+    "The page that failed, technical details of the error and, if you are signed in, your email address",
     "Collected automatically",
-    "Finding and fixing the failure, and telling signed-in clients when it is fixed",
+    "Fixing the error and telling you when it is fixed",
   ],
   [
     "Client Site analytics",
     "Aggregate counts of visitor interactions with a Client Site",
-    "Collected automatically, without cookies",
+    "Collected automatically",
     "Reporting to our clients",
   ],
 ];
@@ -251,17 +251,16 @@ const SECTIONS: LegalSection[] = [
         body: (
           <>
             <p>
-              Browsing defect.tech does not set cookies, and the site runs no advertising or cross-site tracking technology. We use an
-              analytics service provider, PostHog, to count visits to our public and sign-up pages and the Client Portal, and to report
-              errors that occur there. To tell one visit from another, we keep a random identifier in your browser’s session storage, which
-              your browser deletes when you close the tab.
+              We use an analytics service provider, PostHog, to count visits to our public and sign-up pages and the Client Portal,
+              and to report errors there. Browsing defect.tech does not set cookies. We keep a random identifier in your browser’s
+              session storage, which your browser deletes when you close the tab. We do not use advertising or cross-site tracking
+              technology.
             </p>
             <p>
-              If you own a Client Site, we ask in the Client Portal whether we may also record your visits to the Client Portal and the Site
-              Editor, including how you use our pages and forms, so that we can find and fix problems. We record those visits only if you
-              agree, and you can change your answer on your account page at any time. We do not record visits to any other page, or visits by
-              anyone else. Unless you agree to be recorded, we do not send PostHog your name, your email address or what you type into our
-              forms.
+              If you own a Client Site, by accepting this Privacy Policy at checkout or in the Client Portal you agree that we may
+              record your visits to the Client Portal and the Site Editor, including how you use our pages and forms. We use the
+              recordings to find and fix problems, and you can turn them off on your account page at any time. We do not record
+              anyone else, or any other page.
             </p>
             <p>
               When you sign in to the Client Portal, the Site Editor or our administrative tools, we set strictly necessary cookies that keep
@@ -347,7 +346,7 @@ const SECTIONS: LegalSection[] = [
             "suppression list entries, indefinitely, so that an opt-out does not lapse;",
             "information about Prospects, for no more than twenty-four (24) months after we last reviewed or contacted the business, or until you ask us to delete it, whichever is earlier;",
             "client records, for the duration of the Subscription and afterward for as long as required by tax, accounting and other legal obligations;",
-            "error reports, for ninety (90) days after the failure last occurred;",
+            "error reports, for ninety (90) days after the error last occurred;",
             "Client Site content, as provided in Section 13.5 of our Terms of Service; and",
             "server logs, in accordance with our hosting provider’s retention schedule.",
           ]}

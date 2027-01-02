@@ -20,6 +20,11 @@ export async function ownsASite(email: string): Promise<boolean> {
   return (await portalSitesFor(email)).some((site) => site.role === "owner");
 }
 
+/** A new owner's yes from the checkout. An answer they already gave in the portal stands, so a no is never undone. */
+export async function agreeAtCheckout(email: string) {
+  if (email && (await recordingChoice(email)) === "unasked") await saveRecordingChoice(email, "agreed");
+}
+
 /** The row holds the latest answer and its time. The activity log keeps every answer, as our proof of what they agreed to. */
 export async function saveRecordingChoice(email: string, choice: RecordingChoice) {
   const answer = { value: choice, updatedAt: new Date(), updatedBy: email };

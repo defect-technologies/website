@@ -118,7 +118,7 @@ function PaymentForm({ checkout, code, suggestedEmail, emailHint = "You'll sign 
           <a href="/privacy" target="_blank" rel="noopener" className="decoration-ink/30 hover:decoration-ink underline underline-offset-4">
             Privacy Policy
           </a>
-          .
+          , and Defect can record my visits to the portal and editor to find and fix problems.
         </span>
       </label>
       {problem && <Notice tone="bad">{problem}</Notice>}
