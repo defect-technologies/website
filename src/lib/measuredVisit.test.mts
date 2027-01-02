@@ -35,3 +35,8 @@ test("only the portal is ever recorded", () => {
   for (const path of ["/portal", "/portal/account"]) assert.equal(isRecordedPath(path), true, path);
   for (const path of ["/", "/start", "/welcome/abc", "/edit/open", "/admin", "/portals"]) assert.equal(isRecordedPath(path), false, path);
 });
+
+test("a recording's compressed data is sent exactly as it is", () => {
+  const compressed = [{ type: 2, data: "\u001f\u008b?k=\u0003/p/\u0000x" }];
+  assert.deepEqual(scrubProperties({ $snapshot_data: compressed, $current_url: "/p/abc" }), { $snapshot_data: compressed, $current_url: "/p/[code]" });
+});

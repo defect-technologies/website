@@ -42,8 +42,11 @@ function scrub(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, scrub(inner)]));
 }
 
+/** The recorder cleaned these already, as RECORDING in analytics.ts asks, and then compressed them. Editing the result breaks the recording. */
+const RECORDED_DATA = "$snapshot_data";
+
 /** A welcome page's title names the business, so no event carries a title. */
 export function scrubProperties(properties: Record<string, unknown>): Record<string, unknown> {
-  const untitled = Object.entries(properties).filter(([key]) => key !== "title");
-  return scrub(Object.fromEntries(untitled)) as Record<string, unknown>;
+  const sent = Object.entries(properties).filter(([key]) => key !== "title");
+  return Object.fromEntries(sent.map(([key, value]) => [key, key === RECORDED_DATA ? value : scrub(value)]));
 }
