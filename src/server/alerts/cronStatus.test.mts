@@ -19,7 +19,6 @@ stand("../reports/monthlyReport.ts", { sendMonthlyReports: async () => reports }
 stand("./analyticsSpend.ts", { checkAnalyticsSpend: async () => ({ failed: uncounted }) });
 stand("./siteCheck.ts", { checkSites: async () => ({ down }) });
 stand("../leads/retention.ts", { applyRetention: async () => ({ failed: undeleted }) });
-stand("../errors/store.ts", { deleteOldErrors: async () => 0 });
 
 const statusOf = async (name: string) => {
   const { GET } = await import(new URL(`../../app/api/cron/${name}/route.ts`, import.meta.url).href);
