@@ -35,7 +35,6 @@ const { db } = await import("../db/client");
 const { businesses, messages } = await import("../db/schema");
 const { acceptTermsAction, startCheckoutAction } = await import("@/app/welcome/[code]/actions");
 const { finishWelcomeCheckout, syncPayments } = await import("./stripe");
-const { recordingChoice, saveRecordingChoice } = await import("../portal/recordingChoice");
 const database = await db();
 
 async function addLead(code: string, fields: Record<string, unknown> = {}) {
@@ -79,21 +78,4 @@ test("the return page and the sync record one payment and one welcome", async ()
   assert.equal((await syncPayments()).state, "ok");
   const sent = await database.select().from(messages).where(eq(messages.businessId, lead.id));
   assert.deepEqual([sent.length, welcomes], [1, 1]);
-});
-
-/** Pays for a new lead as this owner, with or without the box that names recording. */
-async function payAs(owner: string, ticked: boolean) {
-  const lead = await addLead(owner.split("@")[0], { priceArm: 59 });
-  await startCheckoutAction(lead.linkCode);
-  if (ticked) await acceptTermsAction(lead.linkCode, stripe.sessionId);
-  stripe.completeCheckout(owner);
-  await finishWelcomeCheckout(stripe.sessionId, lead);
-  return recordingChoice(owner);
-}
-
-test("paying with the box ticked agrees to recording, and never undoes a no", async () => {
-  assert.equal(await payAs("ticked@shop.example", true), "agreed");
-  assert.equal(await payAs("earlier@shop.example", false), "unasked");
-  await saveRecordingChoice("refused@shop.example", "declined");
-  assert.equal(await payAs("refused@shop.example", true), "declined");
 });

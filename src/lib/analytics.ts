@@ -17,8 +17,8 @@ const TOKEN = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN ?? "";
 
 let loading: Promise<PostHog> | null = null;
 
-/** Whether the portal is showing for an owner who agreed to be recorded. Nobody has until the portal says so. */
-let agreed = false;
+/** Whether the portal is showing for an owner. */
+let recording = false;
 
 function onlyCountedPages(event: CaptureResult | null): CaptureResult | null {
   if (!event || !isMeasuredPath(window.location.pathname)) return null;
@@ -28,24 +28,20 @@ function onlyCountedPages(event: CaptureResult | null): CaptureResult | null {
 }
 
 /**
- * No cookies and no named people, as the privacy policy says. A visit's random id is kept in the browser tab, and goes
- * when the tab closes. PostHog's cookieless mode would keep nothing at all, but it can't record. Recording starts only
- * from the portal, and also needs the "Record user sessions" switch in the PostHog project.
+ * A browser's id is kept in its local storage. Recording starts only from the portal, and also needs the "Record user
+ * sessions" switch in the PostHog project.
  */
 const SETTINGS: Partial<PostHogConfig> = {
   api_host: EVENTS_PATH,
   ui_host: "https://us.posthog.com",
   defaults: "2026-08-30",
-  persistence: "sessionStorage",
-  person_profiles: "never",
+  persistence: "localStorage",
   before_send: onlyCountedPages,
   capture_pageview: "history_change",
   capture_pageleave: true,
   disable_session_recording: true,
   // We watch owners fill in the portal's forms to find what goes wrong. PostHog hides passwords itself.
   session_recording: { maskAllInputs: false },
-  enable_recording_console_log: false,
-  capture_heatmaps: false,
   capture_dead_clicks: false,
   // An error is saved beside the recording of the visit it happened in. ErrorScreen logs what broke a page.
   capture_exceptions: { capture_unhandled_errors: true, capture_unhandled_rejections: true, capture_console_errors: true },
@@ -78,22 +74,22 @@ async function startRecording() {
   // The recorder comes from our own files, so the page never runs a script from another site. No other page loads it.
   const [posthog] = await Promise.all([loading, import("posthog-js/dist/posthog-recorder")]);
   // They may have left the portal while it loaded.
-  if (agreed) posthog.startSessionRecording();
+  if (recording) posthog.startSessionRecording();
 }
 
 function stopRecording() {
-  agreed = false;
+  recording = false;
   loading?.then((posthog) => posthog.stopSessionRecording()).catch(() => {});
 }
 
-/** The portal says whether its owner agreed, and takes it back when they leave, sign out or change their mind. */
-export function setRecordingAgreed(value: boolean) {
+/** The portal turns this on for an owner, and off when they leave or sign out. */
+export function setRecording(value: boolean) {
   if (!value) return stopRecording();
-  agreed = true;
+  recording = true;
   startRecording().catch(() => {});
 }
 
 /** Recording stops before a page outside the portal opens without a page load, so no part of that page is recorded. */
 export function followNavigation(url: string) {
-  if (agreed && !isRecordedPath(new URL(url, window.location.href).pathname)) stopRecording();
+  if (recording && !isRecordedPath(new URL(url, window.location.href).pathname)) stopRecording();
 }

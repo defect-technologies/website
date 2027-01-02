@@ -173,7 +173,7 @@ const SECTIONS: LegalSection[] = [
         body: (
           <p>
             We will provide Client with a monthly report of the number of times visitors selected the Site’s call, booking, directions and
-            email controls. We collect these counts without cookies, as described in our <Link href="/privacy">Privacy Policy</Link>.
+            email controls. We collect these counts without cookies.
           </p>
         ),
       },

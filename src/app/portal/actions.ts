@@ -6,7 +6,6 @@ import { z } from "zod";
 import { emailPortalLink, safeNext, setPassword, signInWithLink, signInWithPassword, type PasswordChange } from "@/server/portal/accounts";
 import { currentCallerKey } from "@/server/portal/callerKey";
 import { chooseDomain } from "@/server/portal/chooseDomain";
-import { ownsASite, saveRecordingChoice } from "@/server/portal/recordingChoice";
 import { isOwnerOf, portalSite } from "@/server/portal/context";
 import { oneClickForSite } from "@/server/portal/goingLive";
 import { endPortalSession, requirePortalUser } from "@/server/portal/session";
@@ -51,14 +50,6 @@ export async function setPasswordAction(_previous: PasswordState, form: FormData
   const user = await requirePortalUser();
   const status = await setPassword(user.email, String(form.get("current") ?? ""), String(form.get("password") ?? ""));
   return { status };
-}
-
-/** Whether we may record this owner's visits. They can change their answer on the account page. */
-export async function chooseRecordingAction(form: FormData) {
-  const user = await requirePortalUser();
-  if (!(await ownsASite(user.email))) return;
-  await saveRecordingChoice(user.email, form.get("choice") === "agreed" ? "agreed" : "declined");
-  revalidatePath("/portal", "layout");
 }
 
 /** The one-click button when we know the site: the link goes to its owner and opens that site's editor. */

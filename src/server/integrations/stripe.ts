@@ -22,7 +22,6 @@ import {
   flagUnrecordedPayment,
   tellFoundersOfPayment,
 } from "../alerts/money";
-import { agreeAtCheckout } from "../portal/recordingChoice";
 import { stagesBefore } from "@/lib/stages";
 import { getJson, integration, OUTSIDE_CALL_TIMEOUT_MS } from "./result";
 
@@ -31,8 +30,6 @@ const SYNC_KEY = "sync.stripe";
 const CHECKOUT_SESSION_ID = /^cs_[A-Za-z0-9_]+$/;
 /** The checkout's metadata key that holds when the owner agreed to the Terms of Service. */
 export const TERMS_ACCEPTED_KEY = "terms_accepted_at";
-/** When the owner ticked the box that also names the Privacy Policy and recording. Earlier checkouts, whose box named only the Terms, lack it. */
-export const RECORDING_AGREED_KEY = "recording_agreed_at";
 
 type Price = { unit_amount: number | null; recurring: { interval: "month" | "year" } | null };
 type PlanItem = { price: Price; quantity?: number };
@@ -53,7 +50,6 @@ type CheckoutSession = {
   subscription: string | CreatedSubscription | null;
   amount_total: number | null;
   customer_details: { email: string | null } | null;
-  metadata?: Record<string, string> | null;
 };
 
 export function stripe<T>(path: string) {
@@ -189,16 +185,7 @@ async function markPaid(session: CheckoutSession, business: Business) {
   if (claimed.length === 0) return;
   await record("stripe sync", "paid", { businessId: business.id, detail: planFor(session) });
   await tellFoundersOfPayment(business, planFor(session));
-  await keepRecordingAnswer(session, business);
   await finishPaidFollowUps(business, payerEmail || business.ownerEmail);
-}
-
-/** The payer ticked the box, so the answer is theirs. It matters only once they own a site. */
-async function keepRecordingAnswer(session: CheckoutSession, business: Business) {
-  if (!session.metadata?.[RECORDING_AGREED_KEY]) return;
-  const payer = session.customer_details?.email ?? "";
-  // The portal asks anyone with no answer, so a failure here must not hold up their payment.
-  await agreeAtCheckout(payer).catch((error) => console.error("[welcome] Recording answer not kept", business.slug, error));
 }
 
 const isCanceled = ({ subscription }: CheckoutSession) => typeof subscription === "object" && subscription?.status === "canceled";
@@ -209,8 +196,7 @@ function isComeback({ subscription }: CheckoutSession, client: Business): boolea
   return CHARGING_STATUSES.includes(subscription.status) && subscription.created * 1000 > client.planEndsAt!.getTime();
 }
 
-async function comeBack(session: CheckoutSession, client: Business) {
-  await keepRecordingAnswer(session, client);
+function comeBack(session: CheckoutSession, client: Business) {
   const plan = { subscriptionId: subscriptionIdOf(session)!, customerId: session.customer!, label: planFor(session), startedAt: completedAt(session) };
   return welcomeBack(client, plan, (session.customer_details?.email ?? "").toLowerCase());
 }
@@ -371,15 +357,12 @@ export async function startWelcomeCheckout(business: Business, returnUrl: string
   return created.body.client_secret;
 }
 
-/** The owner ticked the box: the time goes in the checkout's metadata, as the record of what they agreed to. */
+/** The owner ticked the terms box: the time goes in the checkout's metadata, as the record of it. */
 export async function recordTermsAccepted(sessionId: string, business: Business, acceptedAt = new Date()): Promise<void> {
   if (!CHECKOUT_SESSION_ID.test(sessionId)) throw new Error("That isn't a checkout.");
   const session = await stripe<CheckoutSession>(`/checkout/sessions/${sessionId}`);
   if (session.client_reference_id !== business.id) throw new Error("That checkout is for another business.");
-  const updated = await stripePost<object>(`/checkout/sessions/${sessionId}`, {
-    [`metadata[${TERMS_ACCEPTED_KEY}]`]: acceptedAt.toISOString(),
-    [`metadata[${RECORDING_AGREED_KEY}]`]: acceptedAt.toISOString(),
-  });
+  const updated = await stripePost<object>(`/checkout/sessions/${sessionId}`, { [`metadata[${TERMS_ACCEPTED_KEY}]`]: acceptedAt.toISOString() });
   if (!updated.ok) throw new Error(`Stripe didn't keep the terms answer: ${updated.body.error?.message ?? "no reason given"}`);
 }
 
