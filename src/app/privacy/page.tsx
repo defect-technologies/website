@@ -192,10 +192,7 @@ const SECTIONS: LegalSection[] = [
         title: "Service providers",
         body: (
           <>
-            <p>
-              We disclose personal information to service providers that process it on our behalf and only to provide their services to us,
-              in the following categories:
-            </p>
+            <p>We share personal information with the companies we use to run our Services, only as needed for the work they do for us:</p>
             <Items>
               {[
                 "website hosting and analytics providers;",
@@ -205,7 +202,6 @@ const SECTIONS: LegalSection[] = [
                 "artificial intelligence service providers.",
               ]}
             </Items>
-            <p>A list of our current service providers is available on request at {EMAIL}.</p>
           </>
         ),
       },
