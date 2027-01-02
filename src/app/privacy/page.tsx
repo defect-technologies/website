@@ -79,6 +79,12 @@ const CATEGORIES: React.ReactNode[][] = [
     "Measuring and improving defect.tech, our sign-up process, the Client Portal and the Site Editor, and finding and fixing problems with them",
   ],
   [
+    "Error reports",
+    "When a page of defect.tech or the Client Portal fails: the page, a technical description of the failure, which is designed to leave out what you typed, and, if you are signed in, your email address",
+    "Collected automatically",
+    "Finding and fixing the failure, and telling signed-in clients when it is fixed",
+  ],
+  [
     "Client Site analytics",
     "Aggregate counts of visitor interactions with a Client Site",
     "Collected automatically, without cookies",
@@ -341,6 +347,7 @@ const SECTIONS: LegalSection[] = [
             "suppression list entries, indefinitely, so that an opt-out does not lapse;",
             "information about Prospects, for no more than twenty-four (24) months after we last reviewed or contacted the business, or until you ask us to delete it, whichever is earlier;",
             "client records, for the duration of the Subscription and afterward for as long as required by tax, accounting and other legal obligations;",
+            "error reports, for ninety (90) days after the failure last occurred;",
             "Client Site content, as provided in Section 13.5 of our Terms of Service; and",
             "server logs, in accordance with our hosting provider’s retention schedule.",
           ]}
