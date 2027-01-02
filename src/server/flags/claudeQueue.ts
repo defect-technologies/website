@@ -80,7 +80,7 @@ export async function reportClaudeFlag(id: string, outcome: ClaudeOutcome, summa
   return flag ?? null;
 }
 
-/** A founder hands any open flag to Claude from the review queue. Only this puts a flag in Claude's queue. */
-export async function handFlagToClaude(id: string, founderEmail: string): Promise<void> {
-  await (await db()).update(flags).set({ fixer: CLAUDE, reviewer: founderEmail, updatedAt: new Date() }).where(and(eq(flags.id, id), eq(flags.status, "open")));
+/** Puts an open flag in Claude's queue. A founder does it from the review queue, and the website does it for a customer's error (server/errors). */
+export async function handFlagToClaude(id: string, handedBy: string): Promise<void> {
+  await (await db()).update(flags).set({ fixer: CLAUDE, reviewer: handedBy, updatedAt: new Date() }).where(and(eq(flags.id, id), eq(flags.status, "open")));
 }

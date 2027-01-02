@@ -6,6 +6,7 @@ import { record } from "../activity";
 import { takeSlots, type Cap } from "../attempts";
 import { db } from "../db/client";
 import { businesses } from "../db/schema";
+import { keepHandledError } from "../errors/serverErrors";
 import { emailFounders } from "../flags/notify";
 import { addCall, busyTimes, callSetup, type CallRequest } from "./calendar";
 
@@ -28,6 +29,7 @@ export async function openCallDays(now = Date.now()): Promise<CallDay[] | null> 
     return busy ? callDays(now, busy) : null;
   } catch (error) {
     console.error("[call]", error);
+    await keepHandledError(error, "/call");
     return null;
   }
 }
@@ -92,6 +94,7 @@ export async function bookCall(call: CallRequest, callerKey?: string, now = Date
     });
   } catch (error) {
     console.error("[call]", error);
+    await keepHandledError(error, "/call");
     await record(CALLS_ACTOR, "could not book a call", { detail: `${call.email}: ${(error as Error).message}`, priority: "review" });
     return { booked: false, reason: "unavailable" };
   }

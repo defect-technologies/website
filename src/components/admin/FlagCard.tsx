@@ -121,7 +121,7 @@ const CLAUDE_STATUS: Record<ClaudeState, (flag: Flag) => ReactNode> = {
   working: (flag) => <StatusMark icon={Robot} tone="ink" label={<>Claude since <When date={new Date(claimStartedAt(flag.note) ?? flag.updatedAt)} /></>} />,
 };
 
-/** Claude works only the flags a founder hands it: this offers that, or says how far Claude is. */
+/** Claude works the flags a founder hands it, and customers' errors by itself: this offers that, or says how far Claude is. */
 function ClaudeStatus({ flag }: { flag: Flag }) {
   return CLAUDE_STATUS[flag.fixer === "claude" ? claudeState(flag) : "unhanded"](flag);
 }

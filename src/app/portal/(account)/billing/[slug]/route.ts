@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { env } from "@/server/env";
+import { keepHandledError } from "@/server/errors/serverErrors";
 import { billingPortalLink } from "@/server/integrations/stripe";
 import { isOwnerOf, portalSite } from "@/server/portal/context";
 import { currentPortalUser } from "@/server/portal/session";
@@ -23,6 +24,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
     return NextResponse.redirect(await billingPortalLink(site.stripeCustomerId, billingPage(slug).toString()));
   } catch (error) {
     console.error(`[portal] Billing link for ${slug} failed`, error);
+    await keepHandledError(error, "/portal/billing/[slug]", user.email);
     return NextResponse.redirect(billingPage(slug, "failed"));
   }
 }

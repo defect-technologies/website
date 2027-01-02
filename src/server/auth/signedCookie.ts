@@ -28,7 +28,11 @@ export async function writeSessionCookie(session: CookieSession, subject: string
 }
 
 export async function readSessionCookie(session: CookieSession): Promise<JWTPayload | null> {
-  const token = (await cookies()).get(session.cookie)?.value;
+  return readSessionToken(session, (await cookies()).get(session.cookie)?.value);
+}
+
+/** For a request whose cookies arrive as text, outside a page or an action. */
+export async function readSessionToken(session: CookieSession, token: string | undefined): Promise<JWTPayload | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secretKey(), { algorithms: ["HS256"], audience: session.cookie });

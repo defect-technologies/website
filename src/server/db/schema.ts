@@ -334,6 +334,47 @@ export const flags = pgTable(
 );
 
 /**
+ * One row for each way the site broke for a customer, with what lib/errorReport.ts lets through. The daily job deletes
+ * a row 90 days after the error last happened.
+ */
+export const customerErrors = pgTable(
+  "customer_errors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fingerprint: text("fingerprint").notNull(),
+    source: text("source").$type<"server" | "browser">().notNull(),
+    name: text("name").notNull(),
+    message: text("message").notNull(),
+    stack: text("stack").notNull().default(""),
+    route: text("route").notNull(),
+    times: integer("times").notNull().default(1),
+    firstAt: timestamp("first_at", { withTimezone: true }).notNull().defaultNow(),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The card about it, which Claude or a founder works from. */
+    flagId: uuid("flag_id").references(() => flags.id),
+    /** Set once the fix is live. The same error after this opens a new card. */
+    fixedAt: timestamp("fixed_at", { withTimezone: true }),
+    fixCommit: text("fix_commit").notNull().default(""),
+  },
+  (table) => [uniqueIndex("customer_errors_fingerprint").on(table.fingerprint), index("customer_errors_flag").on(table.flagId)],
+);
+
+/** The signed-in clients an error happened to, so we can tell them once it's fixed. */
+export const customerErrorPeople = pgTable(
+  "customer_error_people",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    errorId: uuid("error_id")
+      .notNull()
+      .references(() => customerErrors.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+    toldAt: timestamp("told_at", { withTimezone: true }),
+  },
+  (table) => [uniqueIndex("customer_error_people_once").on(table.errorId, table.email)],
+);
+
+/**
  * The preview build queue. A founder or the Outreach bot queues a lead; the
  * preview runner claims one job at a time, builds it and reports back.
  */
@@ -770,6 +811,7 @@ export type Activity = typeof activity.$inferSelect;
 export type ClientSite = typeof clientSites.$inferSelect;
 export type ClientSiteEditor = typeof clientSiteEditors.$inferSelect;
 export type BotKey = typeof botKeys.$inferSelect;
+export type CustomerError = typeof customerErrors.$inferSelect;
 export type Flag = typeof flags.$inferSelect;
 export type PreviewJob = typeof previewJobs.$inferSelect;
 export type Expense = typeof expenses.$inferSelect;

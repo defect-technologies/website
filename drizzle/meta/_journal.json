@@ -246,6 +246,13 @@
       "when": 1798012189536,
       "tag": "0034_full_review_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798868494438,
+      "tag": "0035_customer_errors",
+      "breakpoints": true
     }
   ]
 }

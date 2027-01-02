@@ -6,7 +6,7 @@ import { clearSessionCookie, readSessionCookie, writeSessionCookie, type CookieS
 import { PORTAL_SIGNED_IN_HINT } from "@/content/siteLinks";
 import { hasPortalAccess } from "../sites/clientSites";
 
-const PORTAL_SESSION: CookieSession = { cookie: "defect_portal", days: 30 };
+export const PORTAL_SESSION: CookieSession = { cookie: "defect_portal", days: 30 };
 
 /** Someone signed in to the portal: a site's owner, an editor, or both on different sites. */
 export type PortalUser = { email: string };
